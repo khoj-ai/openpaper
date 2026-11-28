@@ -124,6 +124,7 @@ class ConversationOperations(BaseLLMClient):
             contents=message_content,
             system_prompt=RENAME_CONVERSATION_SYSTEM_PROMPT,
             model_type=ModelType.FAST,
+            reasoning_effort="low",
         )
 
         if response and response.text:
@@ -179,6 +180,7 @@ class DataTableOperations(BaseLLMClient):
             contents=message_content,
             system_prompt=NAME_DATA_TABLE_SYSTEM_PROMPT,
             model_type=ModelType.FAST,
+            reasoning_effort="low",
         )
 
         if response and response.text:

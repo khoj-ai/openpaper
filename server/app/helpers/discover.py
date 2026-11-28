@@ -48,6 +48,7 @@ def decompose_query(question: str) -> list[str]:
         model_type=ModelType.FAST,
         enable_thinking=False,
         schema=DecomposeResponse.model_json_schema(),
+        reasoning_effort="low",
     )
 
     parsed = DecomposeResponse.model_validate(json.loads(response.text))

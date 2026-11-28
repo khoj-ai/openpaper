@@ -303,6 +303,24 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
             ("a fallback answer", LLMProvider.OPENAI),
         )
 
+    def test_a_call_s_effort_overrides_every_model_s_own(self):
+        """A light call, like naming a conversation, asks for low effort
+        whichever model ends up serving it."""
+        client = self.make_client(
+            [gemini_status(503, "UNAVAILABLE")],
+            default_models=[
+                GEMINI_DEFAULT,
+                ModelEntry(LLMProvider.OPENAI, "openai-default", "high"),
+            ],
+        )
+
+        client.generate_content("q", reasoning_effort="low")
+
+        self.assertEqual(
+            self.primary.requests + self.secondary.requests,
+            [("gemini-default", "low"), ("openai-default", "low")],
+        )
+
     def test_a_failure_another_provider_cannot_fix_is_not_handed_off(self):
         client = self.make_client([gemini_status(400, "INVALID_ARGUMENT")])
 

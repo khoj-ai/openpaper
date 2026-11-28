@@ -4,7 +4,12 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Union
 
 from app.database.models import Message
 from app.database.telemetry import track_event
-from app.llm.model_config import ModelEntry, ModelType, model_chains_from_env
+from app.llm.model_config import (
+    ModelEntry,
+    ModelType,
+    ReasoningEffort,
+    model_chains_from_env,
+)
 from app.llm.provider import (
     PROVIDERS,
     BaseLLMProvider,
@@ -61,6 +66,7 @@ class BaseLLMClient:
         model_type: ModelType = ModelType.DEFAULT,
         enable_thinking: bool = True,
         schema: Optional[Union[Dict, type[BaseModel]]] = None,
+        reasoning_effort: Optional[ReasoningEffort] = None,
         **kwargs,
     ) -> LLMResponse:
         """Generate content on the role's first model.
@@ -75,6 +81,9 @@ class BaseLLMClient:
                 pydantic model class. When provided, the LLM response will be
                 constrained to match this schema via the provider's native
                 structured output support.
+            reasoning_effort: Overrides each model's configured effort for
+                this call, e.g. "low" for one as light as naming a
+                conversation. "low" is a level every provider takes.
         """
         chain = self.models[model_type]
         for i, entry in enumerate(chain):
@@ -90,6 +99,7 @@ class BaseLLMClient:
                     model_type=model_type,
                     enable_thinking=enable_thinking,
                     schema=schema,
+                    reasoning_effort=reasoning_effort or entry.reasoning_effort,
                     **kwargs,
                 )
             except Exception as e:
@@ -114,12 +124,12 @@ class BaseLLMClient:
         model_type: ModelType,
         enable_thinking: bool,
         schema: Optional[Union[Dict, type[BaseModel]]],
+        reasoning_effort: Optional[ReasoningEffort],
         **kwargs,
     ) -> LLMResponse:
         """One model's attempt at generate_content."""
         start_time = time.time()
         provider, model = entry.provider, entry.model
-        reasoning_effort = entry.reasoning_effort
 
         # Gemini's SDK accepts a pydantic class directly (and handles nested
         # models, which its Schema type can't express as a dict via $refs).
@@ -215,6 +225,7 @@ class BaseLLMClient:
         system_prompt: str,
         file: FileContent | None = None,
         model_type: ModelType = ModelType.DEFAULT,
+        reasoning_effort: Optional[ReasoningEffort] = None,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         """Send a message and stream the response from the role's first model.
@@ -225,6 +236,8 @@ class BaseLLMClient:
         failed outright and the same request went to the role's next model. A
         failure another model cannot fix — a stable content block, a
         malformed request, a bug — is raised as-is (see is_provider_outage).
+        `reasoning_effort` overrides each model's configured effort, as in
+        generate_content.
         """
         chain = self.models[model_type]
         for i, entry in enumerate(chain):
@@ -232,7 +245,13 @@ class BaseLLMClient:
             emitted = False
             try:
                 async for chunk in self._stream(
-                    entry, message, history, system_prompt, file, **kwargs
+                    entry,
+                    message,
+                    history,
+                    system_prompt,
+                    file,
+                    reasoning_effort or entry.reasoning_effort,
+                    **kwargs,
                 ):
                     emitted = True
                     yield chunk
@@ -289,6 +308,7 @@ class BaseLLMClient:
         history: List[Message],
         system_prompt: str,
         file: FileContent | None,
+        reasoning_effort: Optional[ReasoningEffort],
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         """One model's answer stream. Once it completes, it counts towards
@@ -300,7 +320,7 @@ class BaseLLMClient:
             history,
             system_prompt,
             file,
-            reasoning_effort=entry.reasoning_effort,
+            reasoning_effort=reasoning_effort,
             **kwargs,
         ):
             if chunk.usage is not None:

@@ -851,6 +851,7 @@ class EvidenceOperations(BaseLLMClient):
             contents=message_content,
             model_type=ModelType.FAST,
             schema=KEYWORD_EXTRACTION_SCHEMA,
+            reasoning_effort="low",
         )
 
         if llm_response and llm_response.text:
