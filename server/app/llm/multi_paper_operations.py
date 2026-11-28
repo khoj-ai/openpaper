@@ -21,7 +21,7 @@ from app.llm.prompts import (
     GENERATE_MULTI_PAPER_NARRATIVE_SUMMARY,
     format_scope,
 )
-from app.llm.provider import LLMProvider, StreamChunk, SupplementaryContent, TextContent
+from app.llm.provider import StreamChunk, SupplementaryContent, TextContent
 from app.schemas.artifact import CitationArtifactPayload
 from app.schemas.message import EvidenceCollection
 from app.schemas.responses import AudioOverviewForLLM
@@ -45,7 +45,6 @@ class MultiPaperOperations(EvidenceOperations):
         current_user: CurrentUser,
         all_papers: List[Paper],
         evidence_gathered: EvidenceCollection,
-        llm_provider: Optional[LLMProvider] = None,
         user_references: Optional[Sequence[str]] = None,
         mentioned_highlights: Optional[List[dict]] = None,
         project_title: Optional[str] = None,
@@ -172,7 +171,6 @@ class MultiPaperOperations(EvidenceOperations):
                     message=message_content,
                     system_prompt=formatted_system_prompt,
                     history=conversation_history,
-                    provider=llm_provider,
                 ):
                     await queue.put(chunk)
             finally:
@@ -360,7 +358,6 @@ class MultiPaperOperations(EvidenceOperations):
         async for result in self.gather_evidence(
             question=f"{summary_request}",
             current_user=current_user,
-            llm_provider=LLMProvider.GEMINI,
             project_id=project_id,
             db=db,
         ):
@@ -405,7 +402,6 @@ class MultiPaperOperations(EvidenceOperations):
             self.generate_content,
             contents=message_content,
             model_type=ModelType.DEFAULT,
-            provider=LLMProvider.GEMINI,
             schema=AudioOverviewForLLM,
         )
 

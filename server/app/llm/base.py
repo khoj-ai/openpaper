@@ -52,23 +52,20 @@ class BaseLLMClient:
         for provider in LLMProvider:
             self._initialize_provider(provider)
 
-    def get_chat_model_options(
-        self, exclude: Optional[List[LLMProvider]] = None
-    ) -> Dict[LLMProvider, str]:
-        def _get_display_name(model_name: str) -> str:
-            """Format model name for display"""
-            split_by_dash = model_name.split("-")
-            if len(split_by_dash) > 1:
-                return "-".join([part.lower() for part in split_by_dash[:2]])
-            return model_name.lower()
-
-        excluded = set(exclude or [])
+    def configured_models(self) -> Dict[str, List[Dict[str, str]]]:
+        """The provider and model each role runs on, in fallback order."""
+        chain = [self.default_provider]
+        if self.fallback_provider and self.fallback_provider != self.default_provider:
+            chain.append(self.fallback_provider)
         return {
-            provider: _get_display_name(
-                self._get_model_for_type(ModelType.DEFAULT, provider)
-            )
-            for provider in self._providers.keys()
-            if provider not in excluded
+            model_type.value: [
+                {
+                    "provider": provider.value,
+                    "model": self._get_model_for_type(model_type, provider),
+                }
+                for provider in chain
+            ]
+            for model_type in ModelType
         }
 
     def _initialize_provider(self, provider: LLMProvider) -> None:

@@ -17,7 +17,7 @@ from app.llm.prompts import (
     GENERATE_NARRATIVE_SUMMARY,
     NORMAL_MODE_INSTRUCTIONS,
 )
-from app.llm.provider import FileContent, LLMProvider, TextContent
+from app.llm.provider import FileContent, TextContent
 from app.llm.utils import LLMBlockedError
 from app.schemas.message import ResponseStyle
 from app.schemas.responses import AudioOverviewForLLM
@@ -122,7 +122,6 @@ class PaperOperations(BaseLLMClient):
         conversation_id: str,
         question: str,
         current_user: CurrentUser,
-        llm_provider: Optional[LLMProvider] = None,
         user_references: Optional[Sequence[str]] = None,
         response_style: Optional[str] = "normal",
         model_type: ModelType = ModelType.DEFAULT,
@@ -195,7 +194,6 @@ class PaperOperations(BaseLLMClient):
             ),
             system_prompt=formatted_system_prompt,
             history=conversation_history,
-            provider=llm_provider,
             model_type=model_type,
         ):
             if chunk.is_restart:

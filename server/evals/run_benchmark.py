@@ -43,7 +43,7 @@ from app.database.models import ConversableType, SubscriptionStatus
 from app.helpers.s3 import s3_service
 from app.llm.base import ModelType
 from app.llm.operations import operations
-from app.llm.provider import LLMProvider, TextContent
+from app.llm.provider import TextContent
 from app.llm.usage import mark_answer_started, start_usage_meter
 from app.schemas.responses import FileContent
 from app.schemas.user import CurrentUser
@@ -387,7 +387,6 @@ async def run_single_question(
     current_user: CurrentUser,
     paper_id: str,
     question: str,
-    provider: Optional[LLMProvider] = None,
     model_type: ModelType = ModelType.DEFAULT,
 ) -> dict:
     """Run a single question through chat_with_paper and return the result."""
@@ -412,7 +411,6 @@ async def run_single_question(
         conversation_id=str(conversation.id),
         question=question,
         current_user=current_user,
-        llm_provider=provider,
         response_style="normal",
         model_type=model_type,
         db=db,
@@ -447,7 +445,6 @@ def run_single_question_baseline(
     db,
     paper_id: str,
     question: str,
-    provider: Optional[LLMProvider] = None,
     model_type: ModelType = ModelType.DEFAULT,
 ) -> dict:
     """Run a single question directly against the LLM with the PDF, no harness."""
@@ -476,7 +473,6 @@ def run_single_question_baseline(
     response = operations.generate_content(
         contents=message_content,
         system_prompt=BASELINE_SYSTEM_PROMPT,
-        provider=provider,
         model_type=model_type,
     )
 
@@ -495,7 +491,6 @@ async def _run_single_row(
     total_rows: int,
     current_user: CurrentUser,
     paper_id: str,
-    provider: Optional[LLMProvider],
     max_retries: int,
     baseline: bool,
     model_type: ModelType = ModelType.DEFAULT,
@@ -521,7 +516,6 @@ async def _run_single_row(
                     db,
                     paper_id,
                     row["question"],
-                    provider,
                     model_type,
                 )
             else:
@@ -530,7 +524,6 @@ async def _run_single_row(
                     current_user,
                     paper_id,
                     row["question"],
-                    provider,
                     model_type,
                 )
             elapsed = time.time() - start
@@ -607,7 +600,6 @@ async def run_eval_questions(
     url_to_paper_id: dict,
     results: dict,
     results_path: str,
-    provider: Optional[LLMProvider] = None,
     limit: Optional[int] = None,
     max_retries: int = 3,
     baseline: bool = False,
@@ -676,7 +668,6 @@ async def run_eval_questions(
                 total_rows=len(rows),
                 current_user=current_user,
                 paper_id=paper_id,
-                provider=provider,
                 max_retries=max_retries,
                 baseline=baseline,
                 model_type=model_type,
@@ -926,7 +917,7 @@ def build_judge_prompt(result: dict) -> str:
     return "\n".join(parts)
 
 
-def judge_single_result(result: dict, provider: Optional[LLMProvider] = None) -> dict:
+def judge_single_result(result: dict) -> dict:
     """Use LLM-as-judge to score a single result. Returns scores dict."""
     if not result.get("actual_answer"):
         return {
@@ -943,7 +934,6 @@ def judge_single_result(result: dict, provider: Optional[LLMProvider] = None) ->
         response = operations.generate_content(
             contents=[TextContent(text=prompt)],
             system_prompt=JUDGE_SYSTEM_PROMPT,
-            provider=provider,
             enable_thinking=False,
         )
 
@@ -998,7 +988,6 @@ def judge_premise_rejection(result: dict) -> Optional[float]:
         response = operations.generate_content(
             contents=[TextContent(text="\n\n".join(parts))],
             system_prompt=PREMISE_JUDGE_SYSTEM_PROMPT,
-            provider=LLMProvider.GEMINI,
             enable_thinking=False,
             schema=PremiseVerdict,
         )
@@ -1022,7 +1011,6 @@ def grade_results(
     results: dict,
     results_path: str,
     paper_raw_content_by_id: Optional[dict[str, str]] = None,
-    provider: Optional[LLMProvider] = None,
     skip_judge: bool = False,
     baseline: bool = False,
 ):
@@ -1056,7 +1044,7 @@ def grade_results(
         judged = False
         if row_id not in already_judged:
             logger.info(f"Grading [{i + 1}/{len(rows)}] {row_id}")
-            judge_scores = judge_single_result(result, LLMProvider.GEMINI)
+            judge_scores = judge_single_result(result)
             result.update(judge_scores)
             logger.info(
                 f"  Scores: accuracy={judge_scores.get('factual_accuracy')}, "
@@ -1234,22 +1222,21 @@ def _sanitize_for_filename(name: str) -> str:
     return name.replace("/", "-").replace(":", "-")
 
 
+def configured_model(model_type: ModelType) -> dict:
+    """The model the role answers on first: the one this run measures."""
+    return operations.configured_models()[model_type.value][0]
+
+
 def get_results_path(
     output_dir: str,
-    provider: LLMProvider,
     model_type: ModelType,
     baseline: bool = False,
 ) -> str:
-    """Return a stable results file path keyed by the resolved model name.
-
-    The model name is looked up from (provider, model_type) at call time, so
-    `--provider gemini` and `--provider gemini --fast` write to distinct files
-    because their underlying model names differ. The `_fast` suffix is no
-    longer encoded in the filename — the model name conveys it.
-    """
+    """Return a stable results file path keyed by the configured model name,
+    so runs against different models, or a role's default and fast models,
+    write to distinct files."""
     os.makedirs(output_dir, exist_ok=True)
-    model_name = operations._get_model_for_type(model_type, provider)
-    safe_model = _sanitize_for_filename(model_name)
+    safe_model = _sanitize_for_filename(configured_model(model_type)["model"])
     baseline_suffix = "_baseline" if baseline else ""
     return os.path.join(output_dir, f"eval_{safe_model}{baseline_suffix}.json")
 
@@ -1765,19 +1752,6 @@ def print_all_providers_comparison(
         logger.info(f"Wrote comparison CSV: {csv_path}")
 
 
-def parse_provider(name: str) -> Optional[LLMProvider]:
-    """Convert a provider string to LLMProvider enum."""
-    if not name:
-        return None
-    try:
-        return LLMProvider(name.lower())
-    except ValueError:
-        valid = [p.value for p in LLMProvider]
-        raise argparse.ArgumentTypeError(
-            f"Invalid provider '{name}'. Choose from: {valid}"
-        )
-
-
 def main():
     parser = argparse.ArgumentParser(
         description="Run OpenPaper single-paper QA benchmark",
@@ -1793,12 +1767,6 @@ def main():
         help="Path to the benchmark manifest JSON, for paper titles, abstracts and "
         "authors. Optional: papers sync without it (default: "
         "evals/benchmark_manifest.json)",
-    )
-    parser.add_argument(
-        "--provider",
-        type=str,
-        default=None,
-        help="LLM provider: gemini, openai, anthropic (default: gemini)",
     )
     parser.add_argument(
         "--skip-setup",
@@ -1842,7 +1810,12 @@ def main():
     parser.add_argument(
         "--compare",
         action="store_true",
-        help="Compare harness vs baseline results for the selected provider and exit",
+        help="Compare harness vs baseline results for the configured model and exit",
+    )
+    parser.add_argument(
+        "--compare-all",
+        action="store_true",
+        help="Compare every model with results on disk and exit",
     )
     parser.add_argument(
         "--output",
@@ -1852,40 +1825,27 @@ def main():
     parser.add_argument(
         "--fast",
         action="store_true",
-        help="Use the provider's fast model instead of its default model",
+        help="Answer on the fast role's model instead of the default role's",
     )
     args = parser.parse_args()
 
-    provider = parse_provider(args.provider) if args.provider else LLMProvider.GEMINI
-    if not provider:
-        logger.error("No valid provider specified. Use --provider to select one.")
-        sys.exit(1)
-    provider_name = provider.value
     model_type = ModelType.FAST if args.fast else ModelType.DEFAULT
-    # Resolved model name drives the results filename (so default vs fast write
-    # to distinct files automatically).
-    model_name = operations._get_model_for_type(model_type, provider)
+    model = configured_model(model_type)
+    model_name = model["model"]
     safe_model = _sanitize_for_filename(model_name)
 
-    # Handle --compare: print comparison and exit
     if args.compare:
+        harness_path = get_results_path(args.output, model_type, baseline=False)
+        baseline_path = get_results_path(args.output, model_type, baseline=True)
+        csv_path = os.path.join(args.output, f"comparison_{safe_model}.csv")
+        print_comparison(harness_path, baseline_path, csv_path=csv_path)
+        return
+    if args.compare_all:
         os.makedirs(args.output, exist_ok=True)
-        if args.provider:
-            # Single provider: harness vs baseline for the selected model
-            harness_path = get_results_path(
-                args.output, provider, model_type, baseline=False
-            )
-            baseline_path = get_results_path(
-                args.output, provider, model_type, baseline=True
-            )
-            csv_path = os.path.join(args.output, f"comparison_{safe_model}.csv")
-            print_comparison(harness_path, baseline_path, csv_path=csv_path)
-        else:
-            # No provider specified: compare every model with results on disk
-            csv_path = os.path.join(args.output, "comparison_all.csv")
-            print_all_providers_comparison(
-                args.output, dataset_path=args.dataset, csv_path=csv_path
-            )
+        csv_path = os.path.join(args.output, "comparison_all.csv")
+        print_all_providers_comparison(
+            args.output, dataset_path=args.dataset, csv_path=csv_path
+        )
         return
 
     # Resolve sample size: --full means no limit, --limit N overrides, default is 100
@@ -1913,12 +1873,10 @@ def main():
         f"{dataset.get('total_papers_processed', '?')} papers"
     )
 
-    # Load or create results file (stable path per (provider, model_type) for resumability)
-    results_path = get_results_path(
-        args.output, provider, model_type, baseline=args.baseline
-    )
+    # Load or create results file (stable path per model for resumability)
+    results_path = get_results_path(args.output, model_type, baseline=args.baseline)
     results = load_results(results_path)
-    results["llm_provider"] = provider_name
+    results["llm_provider"] = model["provider"]
     results["model_type"] = model_type.value
     results["model_name"] = model_name
     results["mode"] = "baseline" if args.baseline else "harness"
@@ -1976,7 +1934,6 @@ def main():
                 url_to_paper_id,
                 results,
                 results_path,
-                provider,
                 effective_limit,
                 max_retries=args.retries,
                 baseline=args.baseline,
@@ -2011,7 +1968,6 @@ def main():
             results,
             results_path,
             paper_raw_content_by_id=paper_raw_content_by_id,
-            provider=provider,
             skip_judge=args.skip_grading,
             baseline=args.baseline,
         )

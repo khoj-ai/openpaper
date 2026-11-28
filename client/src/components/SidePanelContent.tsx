@@ -14,19 +14,8 @@ import {
     Share2Icon,
     LockIcon,
     Sparkle,
-    Check,
-    Route,
 } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-    DropdownMenuSub,
-    DropdownMenuSubTrigger,
-    DropdownMenuSubContent,
-} from "@/components/ui/dropdown-menu";
 import { Input } from '@/components/ui/input';
 import { ChatHistorySkeleton } from '@/components/ChatHistorySkeleton';
 import { Button } from '@/components/ui/button';
@@ -47,7 +36,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback, FormEvent } f
 import { toast } from "sonner";
 import { fetchFromApi, fetchStreamFromApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { isPaidPlan, useSubscription, getChatCreditUsagePercentage, isChatCreditAtLimit, isChatCreditNearLimit } from '@/hooks/useSubscription';
+import { useSubscription, getChatCreditUsagePercentage, isChatCreditAtLimit, isChatCreditNearLimit } from '@/hooks/useSubscription';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { getAlphaHashToBackgroundColor, getInitials } from '@/lib/utils';
 
@@ -82,7 +71,6 @@ interface ChatRequestBody {
     conversation_id: string | null;
     paper_id: string;
     user_references: string[];
-    llm_provider?: string;
 }
 
 export function SidePanelContent({
@@ -120,8 +108,6 @@ export function SidePanelContent({
     const [streamingReferences, setStreamingReferences] = useState<Reference | undefined>(undefined);
     const [creditUsage, setCreditUsage] = useState<CreditUsage | null>(null);
     const { subscription, refetch: refetchSubscription } = useSubscription();
-    const [selectedModel, setSelectedModel] = useState<string>('');
-    const [availableModels, setAvailableModels] = useState<Record<string, string>>({});
     const [nextMonday, setNextMonday] = useState(new Date());
     const [pendingStarterQuestion, setPendingStarterQuestion] = useState<string | null>(null);
     const [pageNumberConversationHistory, setPageNumberConversationHistory] = useState(1);
@@ -271,27 +257,6 @@ export function SidePanelContent({
             fetchMoreMessages();
         }
     }, [user, fetchMoreMessages]);
-
-    useEffect(() => {
-        // Only fetch data when id is available
-        if (!id) return;
-
-        async function fetchAvailableModels() {
-            try {
-                const response = await fetchFromApi(`/api/message/models`);
-                if (response.models && Object.keys(response.models).length > 0) {
-                    setAvailableModels(response.models);
-                    if (response.default && response.models[response.default]) {
-                        setSelectedModel((current) => current || response.default);
-                    }
-                }
-            } catch (error) {
-                console.error('Error fetching available models:', error);
-            }
-        }
-
-        fetchAvailableModels();
-    }, [id]);
 
     const handleScroll = () => {
         if (messagesContainerRef.current?.scrollTop === 0) {
@@ -457,10 +422,6 @@ export function SidePanelContent({
             user_references: userMessageReferences,
         };
 
-        if (selectedModel) {
-            requestBody.llm_provider = selectedModel;
-        }
-
         try {
             const stream = await fetchStreamFromApi('/api/message/chat/paper', {
                 method: 'POST',
@@ -591,7 +552,7 @@ export function SidePanelContent({
         } finally {
             setIsStreaming(false);
         }
-    }, [currentMessage, isStreaming, conversationId, id, userMessageReferences, selectedModel, transformReferencesToFormat, refetchSubscription]);
+    }, [currentMessage, isStreaming, conversationId, id, userMessageReferences, transformReferencesToFormat, refetchSubscription]);
 
 
     const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -1121,81 +1082,7 @@ export function SidePanelContent({
                                                     }
                                                 }}
                                             />
-                                            <div className="flex flex-row justify-between gap-2">
-                                                <div className="flex flex-row gap-2">
-                                                    <DropdownMenu>
-                                                        <DropdownMenuTrigger asChild>
-                                                            <Button
-                                                                variant="ghost"
-                                                                className="w-fit text-sm gap-1.5"
-                                                                title='Settings - Configure chat model'
-                                                                disabled={isStreaming}
-                                                            >
-                                                                <Route
-                                                                    className="h-4 w-4 text-secondary-foreground"
-                                                                />
-                                                                {selectedModel && availableModels[selectedModel] && (
-                                                                    <span className="text-xs text-secondary-foreground truncate max-w-[10rem]">
-                                                                        {availableModels[selectedModel]}
-                                                                    </span>
-                                                                )}
-                                                            </Button>
-                                                        </DropdownMenuTrigger>
-                                                        <DropdownMenuContent className="w-56">
-                                                            <DropdownMenuSub>
-                                                                <DropdownMenuSubTrigger className="flex items-center">
-                                                                    <Sparkle className="mr-2 h-4 w-4" />
-                                                                    <span className="flex-1">Model {selectedModel ? `(${availableModels[selectedModel]})` : ''}</span>
-                                                                    {subscription && !isPaidPlan(subscription.plan) && (
-                                                                        <LockIcon className="ml-2 h-3 w-3 text-muted-foreground" />
-                                                                    )}
-                                                                </DropdownMenuSubTrigger>
-                                                                <DropdownMenuSubContent>
-                                                                    {subscription && !isPaidPlan(subscription.plan) ? (
-                                                                        <>
-                                                                            {Object.entries(availableModels).map(([modelKey, modelName]) => (
-                                                                                <DropdownMenuItem
-                                                                                    key={modelKey}
-                                                                                    onClick={() => {
-                                                                                        window.location.href = '/pricing';
-                                                                                    }}
-                                                                                    className="flex items-center justify-between text-muted-foreground"
-                                                                                >
-                                                                                    <span>{modelName}</span>
-                                                                                    <LockIcon className="h-3 w-3" />
-                                                                                </DropdownMenuItem>
-                                                                            ))}
-                                                                            <DropdownMenuItem
-                                                                                onClick={() => {
-                                                                                    window.location.href = '/pricing';
-                                                                                }}
-                                                                                className="flex items-center justify-center mt-1 bg-blue-500 text-white focus:bg-blue-400 focus:text-white font-medium"
-                                                                            >
-                                                                                Upgrade to select models
-                                                                            </DropdownMenuItem>
-                                                                        </>
-                                                                    ) : (
-                                                                        Object.entries(availableModels).map(([modelKey, modelName]) => (
-                                                                            <DropdownMenuItem
-                                                                                key={modelKey}
-                                                                                onClick={() => {
-                                                                                    setSelectedModel(modelKey);
-                                                                                    setRightSideFunction('Chat');
-                                                                                }}
-                                                                                className="flex items-center justify-between"
-                                                                            >
-                                                                                <span>{modelName}</span>
-                                                                                {modelKey === selectedModel && (
-                                                                                    <Check className="h-4 w-4 text-green-500" />
-                                                                                )}
-                                                                            </DropdownMenuItem>
-                                                                        ))
-                                                                    )}
-                                                                </DropdownMenuSubContent>
-                                                            </DropdownMenuSub>
-                                                        </DropdownMenuContent>
-                                                    </DropdownMenu>
-                                                </div>
+                                            <div className="flex flex-row justify-end gap-2">
                                                 <Button
                                                     type="submit"
                                                     onKeyDown={(e) => {

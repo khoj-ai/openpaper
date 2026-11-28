@@ -36,9 +36,6 @@ from evals.corpus_qa.paths import ENV_PATH
 load_dotenv(ENV_PATH)
 
 from app.database.database import SessionLocal
-from app.llm.base import ModelType
-from app.llm.operations import operations
-from app.llm.provider import LLMProvider
 from evals.corpus_qa import grading, ingest, llm_util, report
 from evals.corpus_qa.harness import (
     DEFAULT_BASE_URL,
@@ -88,29 +85,26 @@ def git_sha() -> str:
 USAGE_FIELDS = TOKEN_KEYS + ["llm_calls", "answer_model", "answer_provider"]
 
 
-def server_models(client: OpenPaperClient) -> dict[str, str]:
-    """Which models this run is actually measuring.
-
-    The API exposes the default provider; the concrete model names come from the
-    same provider config the server uses, so a run records what it ran against
-    rather than just "gemini". Multi-paper chat uses two: the fast model drives
-    the evidence-gathering agent loop, the default model writes the answer.
-    """
+def server_models(client: OpenPaperClient) -> dict[str, Any]:
+    """Which models this run is actually measuring, as the server reports them
+    to an admin. Multi-paper chat uses two roles: the fast role drives the
+    evidence-gathering agent loop, the default role writes the answer. Each
+    role lists the models it falls back to after its first."""
     try:
-        provider_name = str(
-            client._request("GET", "/api/message/models").json().get("default", "")
-        )
-        provider = LLMProvider(provider_name)
-    except Exception:  # noqa: BLE001
+        models = client._request("GET", "/api/message/models").json()
+        answer, evidence = models["default"][0], models["fast"][0]
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Could not read the server's models: {e}")
         return {
             "provider": "unknown",
             "answer_model": "unknown",
             "evidence_model": "unknown",
         }
     return {
-        "provider": provider_name,
-        "answer_model": operations._get_model_for_type(ModelType.DEFAULT, provider),
-        "evidence_model": operations._get_model_for_type(ModelType.FAST, provider),
+        "provider": answer["provider"],
+        "answer_model": answer["model"],
+        "evidence_model": evidence["model"],
+        "models": models,
     }
 
 
