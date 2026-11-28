@@ -14,14 +14,12 @@ Usage:
 import argparse
 import asyncio
 import csv
-import difflib
 import json
 import logging
 import os
 import re
 import sys
 import time
-import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -46,6 +44,13 @@ from app.llm.operations import operations
 from app.llm.provider import LLMProvider, TextContent
 from app.schemas.responses import FileContent
 from app.schemas.user import CurrentUser
+from evals.text_match import (
+    citation_appears_in,
+    citation_matches,
+    compact_text,
+    normalize_citation_ref,
+    normalize_text,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,7 +64,6 @@ logger = logging.getLogger(__name__)
 
 EVAL_USER_EMAIL = "eval@openpaper.ai"
 EVAL_USER_NAME = "Eval Benchmark"
-SIMILARITY_THRESHOLD = 0.5  # for citation matching
 
 
 def fix_s3_url(url: str) -> str:
@@ -70,8 +74,6 @@ def fix_s3_url(url: str) -> str:
     """
     # https://assets.openpaper.ai.s3.us-east-1.amazonaws.com/key
     # -> https://s3.us-east-1.amazonaws.com/assets.openpaper.ai/key
-    import re
-
     m = re.match(r"https://(.+?)\.s3\.([^/]+)\.amazonaws\.com/(.+)", url)
     if m:
         bucket, region, key = m.groups()
@@ -639,93 +641,6 @@ async def run_eval_questions(
 # ---------------------------------------------------------------------------
 
 
-def fuzzy_match(text_a: str, text_b: str) -> float:
-    """Return similarity ratio between two strings."""
-    return difflib.SequenceMatcher(None, text_a.lower(), text_b.lower()).ratio()
-
-
-_WHITESPACE_RE = re.compile(r"\s+")
-# Straight + smart quote chars that LLMs wrap citations in but PDFs don't contain
-# around the same passage; stripped from citation edges before substring matching.
-_CITATION_EDGE_CHARS = "\"'“”‘’ \t.,;:"
-
-# Unicode chars that LLMs and PDFs disagree on mid-string. NFKD handles ligatures
-# (ﬁ → fi) and many compatibility forms automatically; this table covers the
-# punctuation NFKD leaves alone.
-_UNICODE_FOLD = str.maketrans(
-    {
-        "‘": "'",
-        "’": "'",
-        "‚": "'",
-        "‛": "'",  # single quotes
-        "“": '"',
-        "”": '"',
-        "„": '"',
-        "‟": '"',  # double quotes
-        "–": "-",
-        "—": "-",
-        "−": "-",  # en/em/minus
-        " ": " ",  # non-breaking space
-    }
-)
-
-
-def _normalize_for_substring(s: str) -> str:
-    """Lowercase, fold unicode punctuation/ligatures, and collapse whitespace.
-
-    PyPDF2 extracts text with newlines at the PDF's visual line endings, while
-    LLM-emitted citations are continuous text. PDFs also contain ligatures
-    (ﬁ, ﬂ) and straight quotes; LLMs emit decomposed letters and smart quotes.
-    Without folding, literal substring matching misses nearly everything.
-    """
-    folded = unicodedata.normalize("NFKD", s).translate(_UNICODE_FOLD)
-    return _WHITESPACE_RE.sub(" ", folded.lower()).strip()
-
-
-def _normalize_citation_ref(s: str) -> str:
-    """Normalize a citation reference for substring matching against raw paper text.
-
-    Strips wrapping quotes/punctuation that LLMs add when emitting citations
-    but that don't appear in the source PDF text.
-    """
-    return _normalize_for_substring(s).strip(_CITATION_EDGE_CHARS)
-
-
-_PDF_HYPHEN_BREAK_RE = re.compile(r"-\s+")
-
-
-def _strip_all_whitespace(s: str) -> str:
-    """Remove every whitespace char, plus PDF line-break hyphenation. Used
-    as a last-resort substring fallback to absorb PyPDF2 artifacts:
-      - stray mid-word spaces ('o ther' → 'other')
-      - inner punctuation spacing ('(n= 3297)' vs '(n = 3297)')
-      - end-of-line hyphenation ('walkingdis- tance' → 'walkingdistance')
-    """
-    return _WHITESPACE_RE.sub("", _PDF_HYPHEN_BREAK_RE.sub("", s))
-
-
-def _citation_appears_in(ref_norm: str, raw_norm: str, raw_no_ws: str) -> bool:
-    """Best-effort substring check: full string, then 80-char prefix, then
-    no-whitespace fallback for both. The model often appends context past
-    what's verbatim in the paper, so prefix matching is intentional."""
-    if not ref_norm:
-        return False
-    if ref_norm in raw_norm:
-        return True
-    prefix = ref_norm[:80]
-    if len(prefix) >= 20 and prefix in raw_norm:
-        return True
-    # Whitespace-stripped fallback. Use a longer prefix here because once you
-    # remove spaces, 80 chars covers more meaningful tokens.
-    ref_no_ws = _strip_all_whitespace(ref_norm)
-    if len(ref_no_ws) >= 20 and ref_no_ws in raw_no_ws:
-        return True
-    prefix_no_ws = ref_no_ws[:120]
-    if len(prefix_no_ws) >= 20 and prefix_no_ws in raw_no_ws:
-        return True
-    return False
-
-
 def _evidence_groups(expected_refs: list) -> list[tuple[str, list[str]]]:
     """Normalize expected_references into [(section_label, alternatives), ...]."""
     groups: list[tuple[str, list[str]]] = []
@@ -758,6 +673,9 @@ def compute_citation_metrics(
       alternative in SOME section.
     - citation_accuracy: fraction of the model's citations that appear in the
       paper's raw text (only when paper_raw_content is provided).
+
+    A citation matches an alternative as `citation_matches` decides: one
+    quotes the other, or the two are similar overall.
     """
     actual_refs = [c.get("reference", "") for c in result.get("actual_citations", [])]
     expected_refs = result.get("expected_references", [])
@@ -772,10 +690,10 @@ def compute_citation_metrics(
             # Can't check grounding without the paper text — leave the metric
             # absent rather than assigning a misleading score.
             return {}
-        raw_norm = _normalize_for_substring(paper_raw_content)
-        raw_no_ws = _strip_all_whitespace(raw_norm)
+        raw_norm = normalize_text(paper_raw_content)
+        raw_no_ws = compact_text(raw_norm)
         all_grounded = all(
-            _citation_appears_in(_normalize_citation_ref(ref), raw_norm, raw_no_ws)
+            citation_appears_in(normalize_citation_ref(ref), raw_norm, raw_no_ws)
             for ref in actual_refs
         )
         return {"refusal_correctness": 1.0 if all_grounded else 0.0}
@@ -795,12 +713,7 @@ def compute_citation_metrics(
         sections_satisfied = sum(
             1
             for _, alts in groups
-            if any(
-                any(
-                    fuzzy_match(alt, act) >= SIMILARITY_THRESHOLD for act in actual_refs
-                )
-                for alt in alts
-            )
+            if any(citation_matches(alt, act) for alt in alts for act in actual_refs)
         )
         section_coverage = sections_satisfied / len(groups)
     else:
@@ -818,10 +731,7 @@ def compute_citation_metrics(
         matched_actual = sum(
             1
             for act in actual_refs
-            if any(
-                fuzzy_match(alt, act) >= SIMILARITY_THRESHOLD
-                for alt in flat_alternatives
-            )
+            if any(citation_matches(alt, act) for alt in flat_alternatives)
         )
         precision = matched_actual / len(actual_refs)
 
@@ -836,12 +746,12 @@ def compute_citation_metrics(
     if not actual_refs:
         metrics["citation_accuracy"] = 1.0
     elif paper_raw_content:
-        raw_norm = _normalize_for_substring(paper_raw_content)
-        raw_no_ws = _strip_all_whitespace(raw_norm)
+        raw_norm = normalize_text(paper_raw_content)
+        raw_no_ws = compact_text(raw_norm)
         found = sum(
             1
             for ref in actual_refs
-            if _citation_appears_in(_normalize_citation_ref(ref), raw_norm, raw_no_ws)
+            if citation_appears_in(normalize_citation_ref(ref), raw_norm, raw_no_ws)
         )
         metrics["citation_accuracy"] = round(found / len(actual_refs), 3)
 
@@ -1253,8 +1163,6 @@ def discover_models(output_dir: str) -> list[str]:
     Each model becomes a column in the cross-provider comparison. Harness vs
     baseline modes are loaded separately for each model.
     """
-    import re
-
     seen: set[str] = set()
     if not os.path.isdir(output_dir):
         return []

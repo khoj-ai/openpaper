@@ -78,8 +78,8 @@ Results are saved to `evals/results/` as `eval_{provider}.json` and `eval_{provi
 | Factual accuracy | LLM judge (1-5) | Are the facts correct? |
 | Completeness | LLM judge (1-5) | Does the answer cover all key points? |
 | Groundedness | LLM judge (1-5) | Is the answer grounded in paper content? |
-| Citation precision | Automated | Fraction of returned citations matching expected |
-| Citation recall | Automated | Fraction of expected citations found |
+| Citation precision | Automated | Fraction of returned citations that match an expected passage: one quotes the other, or the two are similar overall |
+| Citation recall | Automated | Fraction of the expected sections cited, by the same match |
 | Citation accuracy | Automated | Do cited passages actually exist in the paper? |
 
 ## Citation
