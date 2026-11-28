@@ -19,6 +19,7 @@ from app.llm.provider import (
     ToolCallResult,
     strict_json_schema,
 )
+from app.llm.usage import LLMUsage, current_usage_meter
 from app.llm.utils import is_provider_outage
 from langfuse import get_client, observe
 from pydantic import BaseModel
@@ -241,7 +242,10 @@ class BaseLLMClient:
             end_time = time.time()
             duration_ms = (end_time - start_time) * 1000
 
-            # Track the event with model and timing information
+            meter = current_usage_meter()
+            if meter is not None:
+                meter.add_call(response.usage)
+
             track_event(
                 "llm_generate_content",
                 {
@@ -251,6 +255,7 @@ class BaseLLMClient:
                     "duration_ms": duration_ms,
                     "has_function_declarations": function_declarations is not None,
                     "enable_thinking": enable_thinking,
+                    **(response.usage or LLMUsage()).as_properties(),
                 },
             )
 
@@ -344,7 +349,7 @@ class BaseLLMClient:
         ):
             yield chunk
 
-    def _stream(
+    async def _stream(
         self,
         provider: LLMProvider,
         message: MessageParam,
@@ -354,10 +359,20 @@ class BaseLLMClient:
         model_type: ModelType,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
+        """One provider's answer stream. Once it completes, it counts towards
+        the current usage meter as the answer."""
         model = self._get_model_for_type(model_type, provider)
-        return self._get_provider(provider).send_message_stream(
+        usage: Optional[LLMUsage] = None
+        async for chunk in self._get_provider(provider).send_message_stream(
             model, message, history, system_prompt, file, **kwargs
-        )
+        ):
+            if chunk.usage is not None:
+                usage = chunk.usage
+            yield chunk
+
+        meter = current_usage_meter()
+        if meter is not None:
+            meter.add_answer(usage, model=model, provider=provider.value)
 
     # Convenience properties for backward compatibility
     @property
