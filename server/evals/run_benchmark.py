@@ -14,16 +14,13 @@ Usage:
 import argparse
 import asyncio
 import csv
-import dataclasses
 import json
 import logging
-import math
 import os
 import re
 import sys
 import time
 import uuid
-from collections import Counter
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from typing import Optional
@@ -47,9 +44,10 @@ from app.helpers.s3 import s3_service
 from app.llm.base import ModelType
 from app.llm.operations import operations
 from app.llm.provider import LLMProvider, TextContent
-from app.llm.usage import LLMUsage, mark_answer_started, start_usage_meter
+from app.llm.usage import mark_answer_started, start_usage_meter
 from app.schemas.responses import FileContent
 from app.schemas.user import CurrentUser
+from evals.efficiency import answer_models, efficiency_summary
 from evals.text_match import (
     citation_appears_in,
     citation_matches,
@@ -1110,44 +1108,6 @@ def _csv_delta(h: dict, b: dict, key: str):
     return round(h_val - b_val, 3) if h_val is not None and b_val is not None else ""
 
 
-def _percentile(values: list[float], pct: float) -> Optional[float]:
-    """Nearest-rank percentile, or None for no values."""
-    if not values:
-        return None
-    ranked = sorted(values)
-    return ranked[max(math.ceil(pct / 100 * len(ranked)) - 1, 0)]
-
-
-TOKEN_KEYS = [f.name for f in dataclasses.fields(LLMUsage)]
-
-
-def efficiency_summary(items: list[dict]) -> dict:
-    """Token and latency figures over the rows that got an answer. A figure no
-    row reported, such as TTFA for the non-streaming baseline, is left out."""
-    answered = [r for r in items if not r.get("error")]
-    out: dict = {}
-    for key in TOKEN_KEYS:
-        vals = [r[key] for r in answered if r.get(key) is not None]
-        if vals:
-            out[f"avg_{key}"] = round(sum(vals) / len(vals))
-
-    cached = [r for r in answered if r.get("cached_input_tokens") is not None]
-    total_input = sum(r.get("input_tokens") or 0 for r in cached)
-    if total_input:
-        out["cache_hit_rate"] = round(
-            sum(r["cached_input_tokens"] for r in cached) / total_input, 3
-        )
-
-    ttfa = [r["ttfa_seconds"] for r in answered if r.get("ttfa_seconds") is not None]
-    if ttfa:
-        out["avg_ttfa_seconds"] = round(sum(ttfa) / len(ttfa), 3)
-        out["p95_ttfa_seconds"] = _percentile(ttfa, 95)
-    p95_latency = _percentile([r["latency_seconds"] for r in answered], 95)
-    if p95_latency is not None:
-        out["p95_latency_seconds"] = p95_latency
-    return out
-
-
 def _csv_cell(d: dict, key: str):
     """Return a metric value or empty string for CSV output when absent."""
     v = d.get(key)
@@ -1205,12 +1165,9 @@ def compute_summary(graded_results: list[dict]) -> dict:
     overall["total_rows"] = len(graded_results)
     overall["errors"] = sum(1 for r in graded_results if r.get("error"))
     overall["avg_latency_seconds"] = avg(graded_results, "latency_seconds")
-    # More than one model here means some answers came from a fallback provider.
-    answer_models = Counter(
-        r["answer_model"] for r in graded_results if r.get("answer_model")
-    )
-    if answer_models:
-        overall["answer_models"] = dict(answer_models)
+    models = answer_models(graded_results)
+    if models:
+        overall["answer_models"] = models
 
     per_type = {}
     for qt, items in by_type.items():
@@ -1243,9 +1200,9 @@ def print_summary(summary: dict):
     logger.info(f"Total rows: {overall.get('total_rows', 0)}")
     logger.info(f"Errors: {overall.get('errors', 0)}")
     logger.info(f"Avg latency: {overall.get('avg_latency_seconds', 0):.1f}s")
-    answer_models = overall.get("answer_models", {})
-    if len(answer_models) > 1:
-        logger.warning(f"Answers came from more than one model: {answer_models}")
+    models = overall.get("answer_models", {})
+    if len(models) > 1:
+        logger.warning(f"Answers came from more than one model: {models}")
 
     header = f"{'Metric':<25} {'Overall':>10}"
     for qt in sorted(by_type.keys()):

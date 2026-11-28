@@ -249,6 +249,7 @@ class MultiPaperChatRequest(BaseModel):
     mentioned_paper_ids: Optional[List[str]] = None
     mentioned_project_ids: Optional[List[str]] = None
     mentioned_highlight_ids: Optional[List[str]] = None
+    include_usage: bool = False
 
 
 def _resolve_mention_scope(
@@ -694,6 +695,9 @@ async def chat_message_multipaper(
                         request.conversation_id,
                         exc_info=True,
                     )
+
+                if request.include_usage and current_user.is_admin:
+                    yield f"{json.dumps({'type': 'usage', 'content': usage_meter.as_properties()})}{END_DELIMITER}"
 
                 # @-mention scoping usage: whether the client asked to scope,
                 # what actually resolved (by entity type), and the effective

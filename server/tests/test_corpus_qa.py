@@ -467,7 +467,9 @@ class TestGrading(unittest.TestCase):
         self.assertEqual(graded.detail["error"], "boom")
 
 
-def _rows(scores: dict[str, list[float]], qtype: str = "needle") -> list[dict]:
+def _rows(
+    scores: dict[str, list[float]], qtype: str = "needle", **fields: object
+) -> list[dict]:
     return [
         {
             "question_id": qid,
@@ -477,10 +479,20 @@ def _rows(scores: dict[str, list[float]], qtype: str = "needle") -> list[dict]:
             "question": qid,
             "latency_seconds": 1.0,
             "grade": {"score": s, "metrics": {}},
+            **fields,
         }
         for qid, repeats in scores.items()
         for i, s in enumerate(repeats)
     ]
+
+
+def _run_dir(root: str, name: str, rows: list[dict]) -> str:
+    path = os.path.join(root, name)
+    os.makedirs(path)
+    meta = {"dataset_version": "2.0", "corpus_size": 30}
+    with open(os.path.join(path, "report.json"), "w") as f:
+        json.dump({"run": meta, "rows": rows}, f)
+    return path
 
 
 def _failed(error: str = "boom") -> ChatResult:
@@ -517,16 +529,20 @@ class TestConversations(unittest.TestCase):
         self.assertEqual(len(graded.detail["turns"]), 4)
         self.assertEqual(question.asked_turns(), [t["question"] for t in turns])
 
-    def test_thread_depth_averages_each_turn_across_threads(self) -> None:
-        def row(scores: list[float]) -> dict:
+    def test_thread_depth_lines_up_each_turn_with_its_context_size(self) -> None:
+        def row(scores: list[float], tokens: list[int]) -> dict:
             return {
                 "type": "conversation",
                 "grade": {"detail": {"turns": [{"score": s} for s in scores]}},
+                "turns": [{"input_tokens": t} for t in tokens],
             }
 
-        depth = report.thread_depth([row([1.0, 0.5, 0.0]), row([1.0, 1.0])])
+        depth = report.thread_depth(
+            [row([1.0, 0.5, 0.0], [100, 300, 900]), row([1.0, 1.0], [200, 500])]
+        )
         self.assertEqual([d["count"] for d in depth], [2, 2, 1])
         self.assertEqual([d["score"] for d in depth], [1.0, 0.75, 0.0])
+        self.assertEqual([d["input_tokens"] for d in depth], [150, 400, 900])
 
 
 class TestRunStatistics(unittest.TestCase):
@@ -544,22 +560,55 @@ class TestRunStatistics(unittest.TestCase):
         better = {f"q{i}": [0.7] for i in range(12)}
         noisy = {f"q{i}": [0.5 + (0.2 if i % 2 else -0.2)] for i in range(12)}
 
-        def run_dir(root: str, name: str, scores: dict[str, list[float]]) -> str:
-            path = os.path.join(root, name)
-            os.makedirs(path)
-            meta = {"dataset_version": "2.0", "corpus_size": 30}
-            with open(os.path.join(path, "report.json"), "w") as f:
-                json.dump({"run": meta, "rows": _rows(scores)}, f)
-            return path
-
         with tempfile.TemporaryDirectory() as root:
-            a = run_dir(root, "a", base)
-            gain = compare.compare(a, run_dir(root, "b", better))["overall"]
+            a = _run_dir(root, "a", _rows(base))
+            gain = compare.compare(a, _run_dir(root, "b", _rows(better)))["overall"]
             self.assertAlmostEqual(gain["delta"], 0.2)
             self.assertTrue(gain["significant"])
-            wash = compare.compare(a, run_dir(root, "c", noisy))["overall"]
+            wash = compare.compare(a, _run_dir(root, "c", _rows(noisy)))["overall"]
             self.assertAlmostEqual(wash["delta"], 0.0)
             self.assertFalse(wash["significant"])
+
+    def test_cost_figures_count_only_what_an_answer_reported(self) -> None:
+        """A cache miss reports zero cached tokens and counts as a miss. An
+        answer the server reported no usage for, or one that errored, says
+        nothing about cost and is left out rather than averaged in as zero."""
+        reported = dict(llm_calls=4, ttfa_seconds=2.0, answer_model="gemini")
+        rows = (
+            _rows({"q1": [1.0]}, input_tokens=1000, cached_input_tokens=800, **reported)
+            + _rows({"q2": [1.0]}, input_tokens=1000, cached_input_tokens=0, **reported)
+            + _rows({"q3": [1.0]})
+            + _rows({"q4": [0.0]}, error="boom", input_tokens=9000, llm_calls=30)
+            + _rows(
+                {"q5": [1.0]}, input_tokens=1000, cached_input_tokens=0, llm_calls=7
+            )
+            + _rows({"q6": [1.0]}, answer_model="gpt")
+        )
+
+        overall = report.aggregate(rows)["overall"]
+
+        self.assertEqual(overall["avg_input_tokens"], 1000)
+        self.assertAlmostEqual(overall["cache_hit_rate"], 0.267)
+        self.assertEqual(overall["avg_llm_calls"], 5.0)
+        self.assertEqual(overall["avg_ttfa_seconds"], 2.0)
+        self.assertEqual(overall["answer_models"], {"gemini": 2, "gpt": 1})
+
+    def test_compare_pairs_cost_per_question_like_the_score(self) -> None:
+        """A candidate that reads less on every question is flagged, and a
+        figure the baseline run never recorded is not compared at all."""
+        scores = {f"q{i}": [0.5, 0.5] for i in range(12)}
+        base = _rows(scores, input_tokens=1000)
+        cand = _rows(scores, input_tokens=600, ttfa_seconds=3.0)
+
+        with tempfile.TemporaryDirectory() as root:
+            cost = compare.compare(
+                _run_dir(root, "a", base), _run_dir(root, "b", cand)
+            )["cost"]
+
+        self.assertAlmostEqual(cost["input_tokens"]["delta"], -400)
+        self.assertEqual(cost["input_tokens"]["count"], 12)
+        self.assertTrue(cost["input_tokens"]["significant"])
+        self.assertEqual(cost["ttfa_seconds"]["count"], 0)
 
 
 if __name__ == "__main__":

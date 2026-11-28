@@ -61,6 +61,10 @@ class ChatResult:
     latency_seconds: float
     conversation_id: str
     error: Optional[str] = None
+    # Seconds from sending the question to the first visible answer text.
+    ttfa_seconds: Optional[float] = None
+    # The turn's LLM usage as the server reports it in its `usage` event.
+    usage: Optional[dict[str, Any]] = None
 
     @property
     def cited_paper_ids(self) -> list[str]:
@@ -87,6 +91,8 @@ def ensure_eval_user(db) -> EvalUser:
 
     The Researcher limits are what let one user hold 90+ papers and 120-paper
     projects; on the default Basic plan ingestion would be rejected at paper 11.
+    The user is an admin, as the server reports a turn's LLM usage to admins
+    only.
     """
     user_obj = user_crud.get_by_email(db, email=EVAL_USER_EMAIL)
     if not user_obj:
@@ -94,6 +100,8 @@ def ensure_eval_user(db) -> EvalUser:
         user_obj = user_crud.create_email_user(
             db, email=EVAL_USER_EMAIL, name=EVAL_USER_NAME
         )
+    if not user_obj.is_admin:
+        user_crud.update(db, db_obj=user_obj, obj_in={"is_admin": True})
 
     user_id = uuid.UUID(str(user_obj.id))
     subscription = {
@@ -117,7 +125,7 @@ def ensure_eval_user(db) -> EvalUser:
             id=user_id,
             email=str(user_obj.email),
             name=str(user_obj.name) if user_obj.name else None,
-            is_admin=False,
+            is_admin=True,
             is_email_verified=True,
             is_active=True,
         ),
@@ -286,6 +294,8 @@ class OpenPaperClient:
         statuses: list[str] = []
         trace: Optional[dict[str, Any]] = None
         error: Optional[str] = None
+        ttfa: Optional[float] = None
+        usage: Optional[dict[str, Any]] = None
 
         with self.session.post(
             f"{self.base_url}/api/message/chat/everything",
@@ -294,6 +304,7 @@ class OpenPaperClient:
                 "conversation_id": conversation_id,
                 "user_query": question,
                 "project_id": project_id,
+                "include_usage": True,
                 **(
                     {"mentioned_paper_ids": mentioned_paper_ids}
                     if mentioned_paper_ids
@@ -325,6 +336,8 @@ class OpenPaperClient:
                     content = event.get("content")
                     if kind == "content":
                         answer_parts.append(str(content))
+                        if ttfa is None and str(content).strip():
+                            ttfa = time.time() - start
                     elif kind == "references":
                         citations = (content or {}).get("citations", [])
                     elif kind == "status":
@@ -333,6 +346,8 @@ class OpenPaperClient:
                         trace = content
                     elif kind == "error":
                         error = str(content)
+                    elif kind == "usage":
+                        usage = content
 
         return ChatResult(
             answer="".join(answer_parts).strip(),
@@ -342,6 +357,8 @@ class OpenPaperClient:
             latency_seconds=time.time() - start,
             conversation_id=conversation_id,
             error=error,
+            ttfa_seconds=ttfa,
+            usage=usage,
         )
 
     def converse(
