@@ -2,6 +2,7 @@ import logging
 import tempfile
 import os
 import asyncio
+import math
 import zlib
 from datetime import datetime, timezone
 from typing import Callable, Optional
@@ -103,6 +104,15 @@ MAX_FIT_ITERATIONS = 3
 FIT_SAFETY_MARGIN = 0.98
 
 
+async def count_tokens(content: str) -> int:
+    """Measured token count, or, with no Gemini model to measure with, the
+    most `content` could pack at MIN_CHARS_PER_TOKEN."""
+    token_count = await llm_client.count_metadata_prompt_tokens(content)
+    if token_count is None:
+        return math.ceil(len(content) / MIN_CHARS_PER_TOKEN)
+    return token_count
+
+
 async def fit_content_to_token_budget(pdf_text: str, job_id: str) -> str:
     """Truncate `pdf_text` to what actually fits the extraction model's window.
 
@@ -115,7 +125,7 @@ async def fit_content_to_token_budget(pdf_text: str, job_id: str) -> str:
         return pdf_text
 
     content = pdf_text
-    token_count = await llm_client.count_metadata_prompt_tokens(content)
+    token_count = await count_tokens(content)
 
     for _ in range(MAX_FIT_ITERATIONS):
         if token_count <= CONTENT_TOKEN_BUDGET:
@@ -132,7 +142,7 @@ async def fit_content_to_token_budget(pdf_text: str, job_id: str) -> str:
                 f"(minimum {MIN_RETAINED_FRACTION:.0%})"
             )
         content = content[:keep_chars]
-        token_count = await llm_client.count_metadata_prompt_tokens(content)
+        token_count = await count_tokens(content)
 
     if token_count > CONTENT_TOKEN_BUDGET:
         raise ExcessivePDFTextError(

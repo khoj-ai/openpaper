@@ -5,7 +5,7 @@ from typing import Callable, List, Tuple, Optional
 
 from src.schemas import DataTableRow, DataTableSchema, DataTableResult, DataTableCellValue, DocumentMapping
 from src.s3_service import s3_service
-from src.llm_client import fast_llm_client
+from src.llm_client import llm_client
 
 
 logger = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ async def _process_single_paper(
                 temp_file_path = temp_file.name
 
                 # Use LLM to extract data for the specified columns
-                paper_col_values: DataTableRow = await fast_llm_client.extract_data_table(
+                paper_col_values: DataTableRow = await llm_client.extract_data_table(
                     file_path=temp_file_path,
                     columns=columns,
                     paper_id=paper_id,
