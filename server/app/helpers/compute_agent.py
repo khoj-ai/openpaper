@@ -169,7 +169,7 @@ def _generate_script(
 ) -> Optional[str]:
     # Imported lazily: operations pulls in the LLM stack, and this helper is
     # imported by modules that load before it.
-    from app.llm.base import ModelType
+    from app.llm.model_config import ModelType
     from app.llm.operations import operations
     from app.llm.provider import TextContent
 

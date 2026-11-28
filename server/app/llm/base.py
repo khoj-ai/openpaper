@@ -1,20 +1,17 @@
 import logging
-import os
 import time
-from enum import Enum
 from typing import Any, AsyncIterator, Dict, List, Optional, Union
 
 from app.database.models import Message
 from app.database.telemetry import track_event
+from app.llm.model_config import ModelEntry, ModelType, model_chains_from_env
 from app.llm.provider import (
-    AnthropicProvider,
+    PROVIDERS,
     BaseLLMProvider,
     FileContent,
-    GeminiProvider,
     LLMProvider,
     LLMResponse,
     MessageParam,
-    OpenAIProvider,
     StreamChunk,
     ToolCallResult,
     strict_json_schema,
@@ -27,80 +24,26 @@ from pydantic import BaseModel
 logger = logging.getLogger(__name__)
 
 
-class ModelType(Enum):
-    DEFAULT = "default"
-    FAST = "fast"
-
-
-def _fallback_provider_from_env() -> Optional[LLMProvider]:
-    """LLM_FALLBACK_PROVIDER names the provider an answer stream is handed to
-    when its own provider fails outright. Defaults to OpenAI; set it empty to
-    disable the fallback."""
-    value = os.getenv("LLM_FALLBACK_PROVIDER", LLMProvider.OPENAI.value).strip()
-    return LLMProvider(value.lower()) if value else None
-
-
 class BaseLLMClient:
-    """Unified LLM client that supports multiple providers"""
+    """Unified LLM client that runs each call on its role's models, falling
+    back down the list when one fails outright."""
 
-    def __init__(self, default_provider: LLMProvider = LLMProvider.GEMINI):
-        self.default_provider = default_provider
-        self.fallback_provider = _fallback_provider_from_env()
+    def __init__(self, models: Optional[Dict[ModelType, List[ModelEntry]]] = None):
+        self.models = models if models is not None else model_chains_from_env()
+        # Only the providers some role runs on are set up, and each needs its
+        # API key.
         self._providers: Dict[LLMProvider, BaseLLMProvider] = {}
+        for chain in self.models.values():
+            for entry in chain:
+                if entry.provider not in self._providers:
+                    self._providers[entry.provider] = PROVIDERS[entry.provider]()
 
-        # Initialize all providers to ensure they are ready for use
-        for provider in LLMProvider:
-            self._initialize_provider(provider)
-
-    def configured_models(self) -> Dict[str, List[Dict[str, str]]]:
-        """The provider and model each role runs on, in fallback order."""
-        chain = [self.default_provider]
-        if self.fallback_provider and self.fallback_provider != self.default_provider:
-            chain.append(self.fallback_provider)
+    def configured_models(self) -> Dict[str, List[Dict[str, Optional[str]]]]:
+        """The models each role runs on, in fallback order."""
         return {
-            model_type.value: [
-                {
-                    "provider": provider.value,
-                    "model": self._get_model_for_type(model_type, provider),
-                }
-                for provider in chain
-            ]
-            for model_type in ModelType
+            model_type.value: [entry.as_dict() for entry in chain]
+            for model_type, chain in self.models.items()
         }
-
-    def _initialize_provider(self, provider: LLMProvider) -> None:
-        """Initialize a provider if not already done"""
-        if provider not in self._providers:
-            if provider == LLMProvider.GEMINI:
-                self._providers[provider] = GeminiProvider()
-            elif provider == LLMProvider.OPENAI:
-                self._providers[provider] = OpenAIProvider()
-            elif provider == LLMProvider.ANTHROPIC:
-                self._providers[provider] = AnthropicProvider()
-            else:
-                raise ValueError(f"Unsupported LLM provider: {provider}")
-
-    def _get_provider(self, provider: Optional[LLMProvider] = None) -> BaseLLMProvider:
-        """Get the appropriate provider, initializing if necessary"""
-        target_provider = provider or self.default_provider
-
-        if target_provider not in self._providers:
-            self._initialize_provider(target_provider)
-
-        return self._providers[target_provider]
-
-    def _get_model_for_type(
-        self, model_type: ModelType, provider: Optional[LLMProvider] = None
-    ) -> str:
-        """Get the appropriate model string for the given type and provider"""
-        provider_instance = self._get_provider(provider)
-
-        if model_type == ModelType.DEFAULT:
-            return provider_instance.get_default_model()
-        elif model_type == ModelType.FAST:
-            return provider_instance.get_fast_model()
-        else:
-            raise ValueError(f"Unsupported model type: {model_type}")
 
     @observe(
         name="generate-content",
@@ -116,16 +59,15 @@ class BaseLLMClient:
         function_declarations: Optional[List[Dict]] = None,
         tool_call_results: Optional[List[ToolCallResult]] = None,
         model_type: ModelType = ModelType.DEFAULT,
-        provider: Optional[LLMProvider] = None,
         enable_thinking: bool = True,
         schema: Optional[Union[Dict, type[BaseModel]]] = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate content using the specified provider.
+        """Generate content on the role's first model.
 
-        If the provider still fails after its client's own retries, the same
-        request is handed to `fallback_provider`, as send_message_stream does.
-        A failure another provider cannot fix is raised as-is (see
+        If a model still fails after its client's own retries, the same
+        request goes to the role's next model, as send_message_stream does.
+        A failure another model cannot fix is raised as-is (see
         is_provider_outage).
 
         Args:
@@ -134,58 +76,36 @@ class BaseLLMClient:
                 constrained to match this schema via the provider's native
                 structured output support.
         """
-
-        def generate(target: LLMProvider) -> LLMResponse:
-            return self._generate_with(
-                target,
-                contents,
-                system_prompt=system_prompt,
-                history=history,
-                function_declarations=function_declarations,
-                tool_call_results=tool_call_results,
-                model_type=model_type,
-                enable_thinking=enable_thinking,
-                schema=schema,
-                **kwargs,
-            )
-
-        primary = provider or self.default_provider
-        fallback = self.fallback_provider
-        try:
-            return generate(primary)
-        except Exception as e:
-            if fallback is None or fallback == primary or not is_provider_outage(e):
-                logger.error(
-                    f"Error generating content with {primary.value}: {e}",
-                    exc_info=True,
+        chain = self.models[model_type]
+        for i, entry in enumerate(chain):
+            fallback = chain[i + 1] if i + 1 < len(chain) else None
+            try:
+                return self._generate_with(
+                    entry,
+                    contents,
+                    system_prompt=system_prompt,
+                    history=history,
+                    function_declarations=function_declarations,
+                    tool_call_results=tool_call_results,
+                    model_type=model_type,
+                    enable_thinking=enable_thinking,
+                    schema=schema,
+                    **kwargs,
                 )
-                raise
-            failure = e
-
-        logger.warning(
-            f"{primary.value} generation failed ({type(failure).__name__}: "
-            f"{str(failure)[:120]}); generating with {fallback.value} instead"
-        )
-        track_event(
-            "llm_generate_fallback",
-            {
-                "from_provider": primary.value,
-                "to_provider": fallback.value,
-                "model_type": model_type.value,
-                "error": str(failure)[:200],
-            },
-        )
-        try:
-            return generate(fallback)
-        except Exception as e:
-            logger.error(
-                f"Error generating content with {fallback.value}: {e}", exc_info=True
-            )
-            raise
+            except Exception as e:
+                if fallback is None or not is_provider_outage(e):
+                    logger.error(
+                        f"Error generating content with {entry}: {e}", exc_info=True
+                    )
+                    raise
+                self._log_fallback(
+                    "llm_generate_fallback", entry, fallback, e, model_type
+                )
+        raise ValueError(f"No models configured for the {model_type.value} role")
 
     def _generate_with(
         self,
-        target_provider: LLMProvider,
+        entry: ModelEntry,
         contents: Any,
         system_prompt: Optional[str],
         history: Optional[List[Message]],
@@ -196,15 +116,16 @@ class BaseLLMClient:
         schema: Optional[Union[Dict, type[BaseModel]]],
         **kwargs,
     ) -> LLMResponse:
-        """One provider's attempt at generate_content."""
+        """One model's attempt at generate_content."""
         start_time = time.time()
-        model = self._get_model_for_type(model_type, target_provider)
+        provider, model = entry.provider, entry.model
+        reasoning_effort = entry.reasoning_effort
 
         # Gemini's SDK accepts a pydantic class directly (and handles nested
         # models, which its Schema type can't express as a dict via $refs).
         # The other providers need a JSON schema dict in the strict form their
         # structured outputs require.
-        if schema is not None and target_provider != LLMProvider.GEMINI:
+        if schema is not None and provider != LLMProvider.GEMINI:
             if not isinstance(schema, dict):
                 schema = schema.model_json_schema()
             schema = strict_json_schema(schema)
@@ -217,14 +138,15 @@ class BaseLLMClient:
                 "tool_result_count": len(tool_call_results or []),
             },
             metadata={
-                "provider": target_provider.value,
+                "provider": provider.value,
                 "model": model,
                 "model_type": model_type.value,
+                "reasoning_effort": reasoning_effort,
             },
         )
 
         try:
-            response = self._get_provider(target_provider).generate_content(
+            response = self._providers[provider].generate_content(
                 model,
                 contents,
                 system_prompt=system_prompt,
@@ -233,6 +155,7 @@ class BaseLLMClient:
                 history=history,
                 enable_thinking=enable_thinking,
                 schema=schema,
+                reasoning_effort=reasoning_effort,
                 **kwargs,
             )
 
@@ -247,8 +170,9 @@ class BaseLLMClient:
                 "llm_generate_content",
                 {
                     "model": model,
-                    "provider": target_provider.value,
+                    "provider": provider.value,
                     "model_type": model_type.value,
+                    "reasoning_effort": reasoning_effort,
                     "duration_ms": duration_ms,
                     "has_function_declarations": function_declarations is not None,
                     "enable_thinking": enable_thinking,
@@ -256,9 +180,7 @@ class BaseLLMClient:
                 },
             )
 
-            logger.info(
-                f"Generated content using {target_provider.value}/{model} in {duration_ms:.2f}ms"
-            )
+            logger.info(f"Generated content using {entry} in {duration_ms:.2f}ms")
 
             langfuse.update_current_span(
                 output={
@@ -277,8 +199,9 @@ class BaseLLMClient:
                 "llm_generate_content_error",
                 {
                     "model": model,
-                    "provider": target_provider.value,
+                    "provider": provider.value,
                     "model_type": model_type.value,
+                    "reasoning_effort": reasoning_effort,
                     "duration_ms": duration_ms,
                     "error": str(e),
                 },
@@ -292,76 +215,93 @@ class BaseLLMClient:
         system_prompt: str,
         file: FileContent | None = None,
         model_type: ModelType = ModelType.DEFAULT,
-        provider: Optional[LLMProvider] = None,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
-        """Send a message and stream the response.
+        """Send a message and stream the response from the role's first model.
 
         Iterate with `async for`. A chunk with `is_restart` set means the
         answer streamed so far has been abandoned and a complete replacement
-        follows: either the provider re-sent a dropped request, or it failed
-        outright and the same request was handed to `fallback_provider`. A
-        failure another provider cannot fix — a stable content block, a
+        follows: either the provider re-sent a dropped request, or the model
+        failed outright and the same request went to the role's next model. A
+        failure another model cannot fix — a stable content block, a
         malformed request, a bug — is raised as-is (see is_provider_outage).
         """
-        target = provider or self.default_provider
-        fallback = self.fallback_provider
-        emitted = False
-        failure: Exception
-        try:
-            async for chunk in self._stream(
-                target, message, history, system_prompt, file, model_type, **kwargs
-            ):
-                emitted = True
-                yield chunk
-            return
-        except Exception as e:
-            if fallback is None or fallback == target or not is_provider_outage(e):
-                raise
-            failure = e
+        chain = self.models[model_type]
+        for i, entry in enumerate(chain):
+            fallback = chain[i + 1] if i + 1 < len(chain) else None
+            emitted = False
+            try:
+                async for chunk in self._stream(
+                    entry, message, history, system_prompt, file, **kwargs
+                ):
+                    emitted = True
+                    yield chunk
+                return
+            except Exception as e:
+                if fallback is None or not is_provider_outage(e):
+                    raise
+                self._log_fallback(
+                    "llm_stream_fallback",
+                    entry,
+                    fallback,
+                    e,
+                    model_type,
+                    had_emitted=emitted,
+                )
+                if emitted:
+                    yield StreamChunk(
+                        text="",
+                        model=fallback.model,
+                        provider=fallback.provider,
+                        is_restart=True,
+                    )
 
+    @staticmethod
+    def _log_fallback(
+        event: str,
+        entry: ModelEntry,
+        fallback: ModelEntry,
+        failure: Exception,
+        model_type: ModelType,
+        **properties: Any,
+    ) -> None:
         logger.warning(
-            f"{target.value} answer stream failed ({type(failure).__name__}: "
-            f"{str(failure)[:120]}); answering with {fallback.value} instead"
+            f"{entry} failed ({type(failure).__name__}: {str(failure)[:120]}); "
+            f"falling back to {fallback}"
         )
         track_event(
-            "llm_stream_fallback",
+            event,
             {
-                "from_provider": target.value,
-                "to_provider": fallback.value,
+                "from_provider": entry.provider.value,
+                "from_model": entry.model,
+                "to_provider": fallback.provider.value,
+                "to_model": fallback.model,
                 "model_type": model_type.value,
                 "error": str(failure)[:200],
-                "had_emitted": emitted,
+                **properties,
             },
         )
-        if emitted:
-            yield StreamChunk(
-                text="",
-                model=self._get_model_for_type(model_type, fallback),
-                provider=fallback,
-                is_restart=True,
-            )
-        async for chunk in self._stream(
-            fallback, message, history, system_prompt, file, model_type, **kwargs
-        ):
-            yield chunk
 
     async def _stream(
         self,
-        provider: LLMProvider,
+        entry: ModelEntry,
         message: MessageParam,
         history: List[Message],
         system_prompt: str,
         file: FileContent | None,
-        model_type: ModelType,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
-        """One provider's answer stream. Once it completes, it counts towards
+        """One model's answer stream. Once it completes, it counts towards
         the current usage meter as the answer."""
-        model = self._get_model_for_type(model_type, provider)
         usage: Optional[LLMUsage] = None
-        async for chunk in self._get_provider(provider).send_message_stream(
-            model, message, history, system_prompt, file, **kwargs
+        async for chunk in self._providers[entry.provider].send_message_stream(
+            entry.model,
+            message,
+            history,
+            system_prompt,
+            file,
+            reasoning_effort=entry.reasoning_effort,
+            **kwargs,
         ):
             if chunk.usage is not None:
                 usage = chunk.usage
@@ -369,13 +309,4 @@ class BaseLLMClient:
 
         meter = current_usage_meter()
         if meter is not None:
-            meter.add_answer(usage, model=model, provider=provider.value)
-
-    # Convenience properties for backward compatibility
-    @property
-    def default_model(self) -> str:
-        return self._get_model_for_type(ModelType.DEFAULT)
-
-    @property
-    def fast_model(self) -> str:
-        return self._get_model_for_type(ModelType.FAST)
+            meter.add_answer(usage, model=entry.model, provider=entry.provider.value)

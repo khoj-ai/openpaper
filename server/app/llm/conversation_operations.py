@@ -6,7 +6,8 @@ from app.database.crud.conversation_crud import ConversationUpdate, conversation
 from app.database.crud.message_crud import message_crud
 from app.database.database import get_db
 from app.database.models import Conversation
-from app.llm.base import BaseLLMClient, ModelType
+from app.llm.base import BaseLLMClient
+from app.llm.model_config import ModelType
 from app.llm.prompts import (
     NAME_DATA_TABLE_SYSTEM_PROMPT,
     NAME_DATA_TABLE_USER_MESSAGE,

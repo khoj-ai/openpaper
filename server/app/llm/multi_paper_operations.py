@@ -11,10 +11,10 @@ from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.models import Paper
-from app.llm.base import ModelType
 from app.llm.citation_handler import CitationHandler
 from app.llm.evidence_operations import EvidenceOperations
 from app.llm.json_parser import JSONParser
+from app.llm.model_config import ModelType
 from app.llm.prompts import (
     ANSWER_EVIDENCE_BASED_QUESTION_MESSAGE,
     ANSWER_EVIDENCE_BASED_QUESTION_SYSTEM_PROMPT,

@@ -121,7 +121,7 @@ class TestAdversarialScoring(unittest.TestCase):
 
         fake_judge = SimpleNamespace(generate_content=generate_content)
         with tempfile.TemporaryDirectory() as tmp, patch(
-            "evals.run_benchmark.operations", fake_judge
+            "evals.run_benchmark.judge", return_value=fake_judge
         ):
             grade_results({"rows": rows}, os.path.join(tmp, "results.json"))
 

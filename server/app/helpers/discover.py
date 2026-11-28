@@ -12,7 +12,8 @@ from app.helpers.openalex_search import (
     normalize_openalex_doi,
     search_openalex,
 )
-from app.llm.base import BaseLLMClient, ModelType
+from app.llm.base import BaseLLMClient
+from app.llm.model_config import ModelType
 from app.schemas.discover import DISCOVER_SOURCES
 from pydantic import BaseModel, Field
 

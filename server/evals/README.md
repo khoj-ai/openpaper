@@ -41,7 +41,7 @@ uv run python -m evals.generate_dataset [OPTIONS]
 
 ### 3. `run_benchmark.py` -- Run and grade
 
-Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge. To run it on the published dataset, fetch it first with `bash evals/download_evals_dataset.sh`. The harness syncs the dataset's papers for an eval user and reads their PDFs from the public benchmark bucket, so a local server's own bucket needs none of them; `benchmark_manifest.json`, which only adds paper titles, abstracts and authors, is optional.
+Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge. To run it on the published dataset, fetch it first with `bash evals/download_evals_dataset.sh`. The harness syncs the dataset's papers for an eval user and reads their PDFs from the public benchmark bucket, so a local server's own bucket needs none of them; `benchmark_manifest.json`, which only adds paper titles, abstracts and authors, is optional. The judge stays on `gemini-3.8-flash` whichever models are under test, so runs score alike.
 
 ```bash
 cd server
@@ -57,6 +57,9 @@ uv run python -m evals.run_benchmark --baseline
 
 # Answer on the fast role's model
 uv run python -m evals.run_benchmark --fast
+
+# Another model or reasoning effort: set single-paper chat's models for the run
+LLM_PAPER_MODELS=openai:gpt-6.1-terra@high uv run python -m evals.run_benchmark
 
 # Compare the configured model's harness vs baseline
 uv run python -m evals.run_benchmark --compare

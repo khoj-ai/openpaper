@@ -15,7 +15,6 @@ import uuid
 from typing import Optional
 
 from app.database.crud.message_crud import message_crud
-from app.llm.base import ModelType
 from app.llm.chart_operations.text import (
     field_phrases,
     field_terms,
@@ -23,6 +22,7 @@ from app.llm.chart_operations.text import (
     plan_terms,
 )
 from app.llm.conversation_operations import DataTableOperations, FieldInvestigation
+from app.llm.model_config import ModelType
 from app.llm.prompts import (
     CHART_DISCOVERY_SYSTEM_PROMPT,
     CHART_PLAN_SYSTEM_PROMPT,

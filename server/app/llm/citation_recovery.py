@@ -21,7 +21,8 @@ from app.database.models import Paper
 from app.helpers.citations import CitationFields, bibliographic_gaps, fields_from_paper
 from app.helpers.paper_search import extract_doi_from_url
 from app.helpers.parser import parse_publication_date
-from app.llm.base import BaseLLMClient, ModelType
+from app.llm.base import BaseLLMClient
+from app.llm.model_config import ModelType
 from app.llm.tools.web_tools import (
     web_fetch,
     web_fetch_function,

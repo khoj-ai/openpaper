@@ -134,6 +134,7 @@ class BaseLLMProvider(ABC):
         tool_call_results: Optional[List[ToolCallResult]] = None,
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> LLMResponse:
         """Generate content using the provider's API
@@ -148,6 +149,9 @@ class BaseLLMProvider(ABC):
             enable_thinking: Whether to enable thinking/reasoning mode
             schema: Optional JSON schema dict for structured output. When provided,
                 the response will be constrained to match this schema.
+            reasoning_effort: How hard a reasoning model should think, passed
+                as the provider's own effort setting. None leaves the model at
+                its default.
             **kwargs: Additional provider-specific arguments
         """
         pass
@@ -160,19 +164,10 @@ class BaseLLMProvider(ABC):
         history: List[Message],
         system_prompt: str,
         file: FileContent | None = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         """Send a streaming message"""
-        pass
-
-    @abstractmethod
-    def get_default_model(self) -> str:
-        """Get the default model for this provider"""
-        pass
-
-    @abstractmethod
-    def get_fast_model(self) -> str:
-        """Get the fast model for this provider"""
         pass
 
     @abstractmethod
@@ -273,8 +268,6 @@ class GeminiProvider(BaseLLMProvider):
             # Retry once more on a 408/429/5xx or a connect/read timeout.
             http_options=HttpOptions(retry_options=HttpRetryOptions(attempts=2)),
         )
-        self._default_model = "gemini-3.8-flash"
-        self._fast_model = "gemini-3.5-flash-lite"
 
     @property
     def client(self) -> genai.Client:
@@ -290,6 +283,7 @@ class GeminiProvider(BaseLLMProvider):
         tool_call_results: Optional[List[ToolCallResult]] = None,
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> LLMResponse:
         tool_options: List[FunctionDeclaration] = []
@@ -330,10 +324,9 @@ class GeminiProvider(BaseLLMProvider):
                 disable=True  # Disable automatic function calling
             )
 
-        if enable_thinking:
-            config.thinking_config = ThinkingConfig(
-                include_thoughts=True,
-            )
+        config.thinking_config = self._thinking_config(
+            reasoning_effort, include_thoughts=enable_thinking
+        )
 
         if system_prompt:
             config.system_instruction = system_prompt
@@ -403,6 +396,17 @@ class GeminiProvider(BaseLLMProvider):
         )
 
     @staticmethod
+    def _thinking_config(
+        reasoning_effort: Optional[str], include_thoughts: bool = False
+    ) -> Optional[ThinkingConfig]:
+        if not reasoning_effort and not include_thoughts:
+            return None
+        return ThinkingConfig(
+            thinking_level=reasoning_effort.upper() if reasoning_effort else None,  # type: ignore[arg-type]
+            include_thoughts=include_thoughts or None,
+        )
+
+    @staticmethod
     def _raise_for_empty_response(
         response: Optional[GenerateContentResponse], model: str
     ) -> None:
@@ -454,6 +458,7 @@ class GeminiProvider(BaseLLMProvider):
         history: List[Message],
         system_prompt: str,
         file: FileContent | None = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         """Send streaming message to Gemini.
@@ -465,6 +470,7 @@ class GeminiProvider(BaseLLMProvider):
 
         config = GenerateContentConfig(
             system_instruction=system_prompt,
+            thinking_config=self._thinking_config(reasoning_effort),
         )
 
         # Start with file content for caching if present
@@ -662,12 +668,6 @@ class GeminiProvider(BaseLLMProvider):
 
         return messages  # type: ignore
 
-    def get_default_model(self) -> str:
-        return self._default_model
-
-    def get_fast_model(self) -> str:
-        return self._fast_model
-
     def _convert_chat_history_to_api_format(
         self,
         messages: List[Message],
@@ -730,8 +730,6 @@ class OpenAIProvider(BaseLLMProvider):
         self,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
-        default_model: Optional[str] = None,
-        fast_model: Optional[str] = None,
         supports_pdf_input: bool = True,
     ):
 
@@ -758,8 +756,6 @@ class OpenAIProvider(BaseLLMProvider):
             max_retries=1,
             timeout=MODEL_TIMEOUT_SECONDS,
         )
-        self._default_model = default_model or "gpt-6.1-terra"
-        self._fast_model = fast_model or "gpt-6-luna"
         # Some OpenAI-compatible endpoints reject `file` content blocks.
         # When False, FileContent for PDFs uses text_fallback inline.
         self.supports_pdf_input = supports_pdf_input
@@ -778,6 +774,7 @@ class OpenAIProvider(BaseLLMProvider):
         tool_call_results: Optional[List[ToolCallResult]] = None,
         enable_thinking: bool = True,
         schema: Optional[Dict] = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> LLMResponse:
         # Convert to OpenAI format
@@ -797,6 +794,8 @@ class OpenAIProvider(BaseLLMProvider):
             else None
         )
 
+        if reasoning_effort:
+            kwargs["reasoning_effort"] = reasoning_effort
         if tools:
             kwargs["tools"] = tools
             # gpt-5 and gpt-6 reasoning models reject function tools on
@@ -804,7 +803,7 @@ class OpenAIProvider(BaseLLMProvider):
             # migrating to /v1/responses). Other models don't match the
             # prefix and are unaffected.
             if model.startswith(("gpt-5", "gpt-6")):
-                kwargs.setdefault("reasoning_effort", "none")
+                kwargs["reasoning_effort"] = "none"
 
         # Apply structured output schema if provided
         if schema:
@@ -816,11 +815,6 @@ class OpenAIProvider(BaseLLMProvider):
                     "schema": schema,
                 },
             }
-
-        if enable_thinking:
-            logger.debug(
-                "Thinking requested, but reasoning models not yet enabled for OpenAI provider"
-            )
 
         response = self.client.chat.completions.create(
             model=model, messages=all_messages, **kwargs
@@ -861,10 +855,13 @@ class OpenAIProvider(BaseLLMProvider):
         history: List[Message],
         system_prompt: str,
         file: FileContent | None = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         """Send streaming message to OpenAI"""
         messages = self._prepare_openai_messages(history, message, system_prompt, file)
+        if reasoning_effort:
+            kwargs["reasoning_effort"] = reasoning_effort
 
         # Same tally the Gemini path keeps: a stream that ends having produced
         # no text is a failure, and returning it quietly hands the user a blank
@@ -1102,12 +1099,6 @@ class OpenAIProvider(BaseLLMProvider):
             },
         }
 
-    def get_default_model(self) -> str:
-        return self._default_model
-
-    def get_fast_model(self) -> str:
-        return self._fast_model
-
 
 class AnthropicProvider(BaseLLMProvider):
     """Anthropic (Claude) LLM provider implementation.
@@ -1122,12 +1113,7 @@ class AnthropicProvider(BaseLLMProvider):
     DEFAULT_MAX_TOKENS_NONSTREAM = 16000
     DEFAULT_MAX_TOKENS_STREAM = 64000
 
-    def __init__(
-        self,
-        api_key: Optional[str] = None,
-        default_model: Optional[str] = None,
-        fast_model: Optional[str] = None,
-    ):
+    def __init__(self, api_key: Optional[str] = None):
         self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
         if not self.api_key:
             raise ValueError("ANTHROPIC_API_KEY environment variable is required")
@@ -1141,8 +1127,6 @@ class AnthropicProvider(BaseLLMProvider):
         self._async_client = anthropic.AsyncAnthropic(
             api_key=self.api_key, max_retries=1, timeout=MODEL_TIMEOUT_SECONDS
         )
-        self._default_model = default_model or "claude-sonnet-5-5"
-        self._fast_model = fast_model or "claude-haiku-5-5"
 
     @property
     def client(self) -> anthropic.Anthropic:
@@ -1158,6 +1142,7 @@ class AnthropicProvider(BaseLLMProvider):
         tool_call_results: Optional[List[ToolCallResult]] = None,
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> LLMResponse:
         params: Dict[str, Any] = {
@@ -1182,14 +1167,16 @@ class AnthropicProvider(BaseLLMProvider):
             tool_call_results=tool_call_results,
         )
 
-        # Sonnet 5.5 and Haiku 5.5 think adaptively by default, and Sonnet 5.5
-        # rejects disabling thinking, so "off" is low effort. "summarized"
-        # makes the thinking text visible (the default is "omitted").
+        # Claude models think adaptively by default, and some reject
+        # disabling thinking, so with no effort set "off" is low effort.
+        # "summarized" makes the thinking text visible (the default is
+        # "omitted").
         output_config: Dict[str, Any] = {}
         if enable_thinking:
             params["thinking"] = {"type": "adaptive", "display": "summarized"}
-        else:
-            output_config["effort"] = "low"
+        effort = reasoning_effort or (None if enable_thinking else "low")
+        if effort:
+            output_config["effort"] = effort
 
         if function_declarations:
             # Sonnet 5.5 rejects a forced tool_choice, so the model decides
@@ -1248,12 +1235,15 @@ class AnthropicProvider(BaseLLMProvider):
         history: List[Message],
         system_prompt: str,
         file: FileContent | None = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         params: Dict[str, Any] = {
             "model": model,
             "max_tokens": kwargs.pop("max_tokens", self.DEFAULT_MAX_TOKENS_STREAM),
         }
+        if reasoning_effort:
+            params["output_config"] = {"effort": reasoning_effort}
 
         if system_prompt:
             params["system"] = [
@@ -1329,12 +1319,6 @@ class AnthropicProvider(BaseLLMProvider):
                 is_done=True,
                 usage=usage,
             )
-
-    def get_default_model(self) -> str:
-        return self._default_model
-
-    def get_fast_model(self) -> str:
-        return self._fast_model
 
     def _convert_tool_declaration(self, func_decl: Dict[str, Any]) -> Dict[str, Any]:
         """Convert the generic tool-declaration shape to Anthropic's.
@@ -1496,3 +1480,10 @@ class AnthropicProvider(BaseLLMProvider):
             messages.append({"role": "user", "content": converted})
 
         return messages
+
+
+PROVIDERS: Dict[LLMProvider, type[BaseLLMProvider]] = {
+    LLMProvider.GEMINI: GeminiProvider,
+    LLMProvider.OPENAI: OpenAIProvider,
+    LLMProvider.ANTHROPIC: AnthropicProvider,
+}

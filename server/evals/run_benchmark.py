@@ -22,6 +22,7 @@ import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from io import BytesIO
 from typing import Optional
 
@@ -41,9 +42,10 @@ from app.database.crud.user_crud import user as user_crud
 from app.database.database import SessionLocal
 from app.database.models import ConversableType, SubscriptionStatus
 from app.helpers.s3 import s3_service
-from app.llm.base import ModelType
+from app.llm.base import BaseLLMClient
+from app.llm.model_config import ModelEntry, ModelType
 from app.llm.operations import operations
-from app.llm.provider import TextContent
+from app.llm.provider import LLMProvider, TextContent
 from app.llm.usage import mark_answer_started, start_usage_meter
 from app.schemas.responses import FileContent
 from app.schemas.user import CurrentUser
@@ -68,6 +70,10 @@ logger = logging.getLogger(__name__)
 
 EVAL_USER_EMAIL = "eval@openpaper.ai"
 EVAL_USER_NAME = "Eval Benchmark"
+
+# The judge stays the same whichever models the server answers with, so runs
+# against different models are scored alike.
+JUDGE_MODEL = ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash")
 
 
 # A virtual-hosted S3 URL, as collect_papers.py records each benchmark PDF's.
@@ -387,7 +393,7 @@ async def run_single_question(
     current_user: CurrentUser,
     paper_id: str,
     question: str,
-    model_type: ModelType = ModelType.DEFAULT,
+    model_type: ModelType = ModelType.PAPER,
 ) -> dict:
     """Run a single question through chat_with_paper and return the result."""
     # Create a fresh conversation for isolation
@@ -445,7 +451,7 @@ def run_single_question_baseline(
     db,
     paper_id: str,
     question: str,
-    model_type: ModelType = ModelType.DEFAULT,
+    model_type: ModelType = ModelType.PAPER,
 ) -> dict:
     """Run a single question directly against the LLM with the PDF, no harness."""
     import httpx
@@ -493,7 +499,7 @@ async def _run_single_row(
     paper_id: str,
     max_retries: int,
     baseline: bool,
-    model_type: ModelType = ModelType.DEFAULT,
+    model_type: ModelType = ModelType.PAPER,
 ) -> dict:
     """Run a single eval row with retries, using its own DB session.
 
@@ -604,7 +610,7 @@ async def run_eval_questions(
     max_retries: int = 3,
     baseline: bool = False,
     batch_size: int = 5,
-    model_type: ModelType = ModelType.DEFAULT,
+    model_type: ModelType = ModelType.PAPER,
 ):
     """Run eval questions in parallel batches, writing results to disk after each batch.
 
@@ -917,6 +923,11 @@ def build_judge_prompt(result: dict) -> str:
     return "\n".join(parts)
 
 
+@cache
+def judge() -> BaseLLMClient:
+    return BaseLLMClient({ModelType.DEFAULT: [JUDGE_MODEL]})
+
+
 def judge_single_result(result: dict) -> dict:
     """Use LLM-as-judge to score a single result. Returns scores dict."""
     if not result.get("actual_answer"):
@@ -931,7 +942,7 @@ def judge_single_result(result: dict) -> dict:
     try:
         from app.llm.json_parser import JSONParser
 
-        response = operations.generate_content(
+        response = judge().generate_content(
             contents=[TextContent(text=prompt)],
             system_prompt=JUDGE_SYSTEM_PROMPT,
             enable_thinking=False,
@@ -985,7 +996,7 @@ def judge_premise_rejection(result: dict) -> Optional[float]:
     try:
         from app.llm.json_parser import JSONParser
 
-        response = operations.generate_content(
+        response = judge().generate_content(
             contents=[TextContent(text="\n\n".join(parts))],
             system_prompt=PREMISE_JUDGE_SYSTEM_PROMPT,
             enable_thinking=False,
@@ -1227,16 +1238,23 @@ def configured_model(model_type: ModelType) -> dict:
     return operations.configured_models()[model_type.value][0]
 
 
+def results_key(model_type: ModelType) -> str:
+    """The configured model and its reasoning effort, safe for a filename, so
+    runs against different models or efforts, or a role's default and fast
+    models, write to distinct files."""
+    model = configured_model(model_type)
+    effort = f"@{model['reasoning_effort']}" if model["reasoning_effort"] else ""
+    return _sanitize_for_filename(f"{model['model']}{effort}")
+
+
 def get_results_path(
     output_dir: str,
     model_type: ModelType,
     baseline: bool = False,
 ) -> str:
-    """Return a stable results file path keyed by the configured model name,
-    so runs against different models, or a role's default and fast models,
-    write to distinct files."""
+    """Return a stable results file path keyed by results_key."""
     os.makedirs(output_dir, exist_ok=True)
-    safe_model = _sanitize_for_filename(configured_model(model_type)["model"])
+    safe_model = results_key(model_type)
     baseline_suffix = "_baseline" if baseline else ""
     return os.path.join(output_dir, f"eval_{safe_model}{baseline_suffix}.json")
 
@@ -1829,15 +1847,16 @@ def main():
     )
     args = parser.parse_args()
 
-    model_type = ModelType.FAST if args.fast else ModelType.DEFAULT
+    model_type = ModelType.FAST if args.fast else ModelType.PAPER
     model = configured_model(model_type)
     model_name = model["model"]
-    safe_model = _sanitize_for_filename(model_name)
 
     if args.compare:
         harness_path = get_results_path(args.output, model_type, baseline=False)
         baseline_path = get_results_path(args.output, model_type, baseline=True)
-        csv_path = os.path.join(args.output, f"comparison_{safe_model}.csv")
+        csv_path = os.path.join(
+            args.output, f"comparison_{results_key(model_type)}.csv"
+        )
         print_comparison(harness_path, baseline_path, csv_path=csv_path)
         return
     if args.compare_all:
@@ -1879,6 +1898,8 @@ def main():
     results["llm_provider"] = model["provider"]
     results["model_type"] = model_type.value
     results["model_name"] = model_name
+    results["reasoning_effort"] = model["reasoning_effort"]
+    results["judge_model"] = str(JUDGE_MODEL)
     results["mode"] = "baseline" if args.baseline else "harness"
     logger.info(
         f"Results file: {results_path} (model={model_name}, "

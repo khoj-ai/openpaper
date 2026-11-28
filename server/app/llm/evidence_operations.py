@@ -15,7 +15,7 @@ from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.telemetry import track_event
-from app.llm.base import BaseLLMClient, ModelType
+from app.llm.base import BaseLLMClient
 from app.llm.chart_agent import (
     ChartRequest,
     create_chart_function,
@@ -23,6 +23,7 @@ from app.llm.chart_agent import (
 )
 from app.llm.citation_agent import find_citation_function, run_find_citation
 from app.llm.json_parser import JSONParser
+from app.llm.model_config import ModelType
 from app.llm.prompts import (
     EVIDENCE_COMPACTION_PROMPT,
     EVIDENCE_GATHERING_MESSAGE,
