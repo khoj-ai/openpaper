@@ -89,6 +89,11 @@ Results are saved to `evals/results/` as `eval_{provider}.json` and `eval_{provi
 | Citation recall | Automated | Fraction of the expected sections cited, by the same match |
 | Citation accuracy | Automated | Do cited passages actually exist in the paper? Every question type, adversarial included |
 | Premise rejection | LLM judge (0/1) | Adversarial questions only: does the answer reject the false premise rather than answer the question as posed? |
+| Latency | Automated | Average and p95 seconds per question |
+| TTFA | Automated | Seconds to the first visible answer token, average and p95. Harness only, as the baseline doesn't stream |
+| Tokens | Provider usage | Average input, cache write, output and reasoning tokens per question, and the cache hit rate: the share of input tokens read from the provider's cache |
+
+Each row also records the model and provider that answered it, and the summary counts answers per model under `answer_models`. More than one model there means the fallback provider answered some questions, so the run doesn't measure a single model.
 
 ## Citation
 
