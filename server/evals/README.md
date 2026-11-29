@@ -2,6 +2,13 @@
 
 Measures how well the OpenPaper chat-with-paper pipeline answers questions about research papers, compared against a baseline of sending the raw PDF directly to an LLM.
 
+Two benchmarks live here:
+
+| benchmark | scope | entry point |
+|---|---|---|
+| **ResearchQA** (this document) | single-paper QA: factual accuracy, groundedness, citation precision/recall | `evals.run_benchmark` |
+| **[CorpusQA](corpus_qa/README.md)** | multi-paper QA over a researcher's whole library: exhaustive search, synthesis, needle-in-haystack, multi-hop, questions about figures, long threads, @-mention scoping | `evals.run_corpus_qa` |
+
 For the full write-up of the benchmark design, methods, and results, see the **ResearchQA paper** on [arXiv (2607.11074)](https://arxiv.org/abs/2607.11074) or the [blog version](https://openpaper.ai/blog/benchmark) (also kept locally as [`paper.md`](paper.md)). The dataset is published on HuggingFace at [`khoj-ai/ResearchQA`](https://huggingface.co/datasets/khoj-ai/ResearchQA).
 
 ## Why
