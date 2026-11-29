@@ -130,7 +130,9 @@ if not OPENAI_API_KEY:
         f"{DEFAULT_CHAT_MODEL} instead of OpenAI"
     )
 
-CACHE_TTL_SECONDS = 3600
+# Extraction deletes its cache once done; the TTL bounds what a worker killed
+# mid-extraction leaves behind.
+CACHE_TTL_SECONDS = 600
 
 # Gemini rejects caches below 1024 tokens. Below this many characters the content
 # is likely under that floor, so caching can't help — skip it and inline instead
@@ -267,7 +269,7 @@ class AsyncLLMClient:
                     ]
                 ),
                 display_name="Paper Metadata Cache",
-                ttl='3600s'
+                ttl=f"{CACHE_TTL_SECONDS}s"
             )
         )
 
@@ -278,6 +280,14 @@ class AsyncLLMClient:
             raise ValueError("Cache creation failed")
 
         return cached_content.name
+
+    async def delete_cache(self, cache_key: str, client: genai.Client) -> None:
+        """Delete a cache entry, logging rather than raising on failure, so
+        cleanup never fails work that already succeeded."""
+        try:
+            await client.aio.caches.delete(name=cache_key)
+        except Exception as e:
+            logger.warning(f"Failed to delete cache {cache_key}: {_format_api_error(e)}")
 
     async def create_file_cache(
         self,
@@ -311,7 +321,7 @@ class AsyncLLMClient:
             config=types.CreateCachedContentConfig(
                 contents=document,
                 display_name="Paper Metadata Cache",
-                ttl='3600s',
+                ttl=f"{CACHE_TTL_SECONDS}s",
                 system_instruction=system_instructions or SYSTEM_INSTRUCTIONS_CACHE
             ),
         )
@@ -760,6 +770,7 @@ class PaperOperations(AsyncLLMClient):
 
             # Create a fresh client for this operation
             client = self._create_client()
+            cache_key: Optional[str] = None
 
             try:
                 # Caching only pays off (and is only accepted by Gemini) above the
@@ -912,6 +923,8 @@ class PaperOperations(AsyncLLMClient):
                     status_callback(f"Error during metadata extraction: {e}")
                 raise ValueError(f"Failed to extract metadata: {str(e)}")
             finally:
+                if cache_key:
+                    await self.delete_cache(cache_key, client)
                 await self._close_client(client)
 
     async def extract_data_table(
