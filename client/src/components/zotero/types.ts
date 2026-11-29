@@ -21,6 +21,12 @@ export type ZoteroImportResponse = {
 	errors: { zotero_item_key: string; error: string }[];
 };
 
+export type ZoteroSyncResponse = {
+	synced_papers_count: number;
+	new_annotations_count: number;
+	errors: { zotero_item_key: string; title: string | null; error: string }[];
+};
+
 export type ZoteroLibraryItem = {
 	zotero_item_key: string;
 	title: string;

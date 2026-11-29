@@ -1,14 +1,18 @@
 import json
 import unittest
 from datetime import datetime, timezone
+from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 import requests
+from app.api import zotero_import_api
 from app.database.models import ZoteroImportSource, ZoteroImportStatus
 from app.services import zotero_import as zotero_import_module
 from app.services.zotero_import import (
     ATTACHMENT_MISSING_MESSAGE,
+    SYNC_FAILED_MESSAGE,
+    ZOTERO_ACCESS_DENIED_MESSAGE,
     _normalize_payload_item,
     _page_from_annotation,
     _serialize_annotations_payload,
@@ -210,7 +214,7 @@ class TestSyncBatch(unittest.IsolatedAsyncioTestCase):
             zotero_user_id="123", api_key="key"
         )
         import_row = MagicMock(zotero_item_key="ITEM1")
-        mock_import_crud.list_syncable_by_user.return_value = [import_row]
+        mock_import_crud.list_syncable_by_user.return_value = [(import_row, "Paper")]
         mock_sync_item.return_value = {
             "zotero_item_key": "ITEM1",
             "paper_id": str(uuid4()),
@@ -223,75 +227,98 @@ class TestSyncBatch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["new_annotations_count"], 2)
 
 
-def _zotero_response(url: str, status_code: int, body: bytes) -> requests.Response:
-    response = requests.Response()
-    response.url = url
-    response.status_code = status_code
-    response._content = body
-    return response
-
-
-class TestSyncBatchRemovedAttachment(unittest.IsolatedAsyncioTestCase):
-    """Zotero is faked at the HTTP layer; the client and _sync_item are real."""
+class TestManualZoteroSync(unittest.IsolatedAsyncioTestCase):
+    """Zotero is faked at the HTTP layer; the endpoint, client and sync are real."""
 
     def setUp(self) -> None:
         self.paper = MagicMock(id=uuid4())
-        self.rows = {
-            "GONE": MagicMock(
-                zotero_item_key="ITEM_GONE",
-                zotero_attachment_key="GONE",
-                paper_id=self.paper.id,
-            ),
-            "DENIED": MagicMock(
-                zotero_item_key="ITEM_DENIED",
-                zotero_attachment_key="DENIED",
-                paper_id=self.paper.id,
-            ),
+        # attachment key -> (item key, paper title, Zotero status)
+        self.items = {
+            "GONE": ("ITEM_GONE", "Removed Attachment", 404),
+            "DENIED": ("ITEM_DENIED", "Revoked Key", 403),
+            "BAD": ("ITEM_BAD", "Bad Request", 400),
         }
-        self.statuses = {"GONE": 404, "DENIED": 403}
 
     def _fake_request(
         self, method: str, url: str, **kwargs: object
     ) -> requests.Response:
         attachment_key = url.rsplit("/items/", 1)[1].split("/", 1)[0]
-        status = self.statuses[attachment_key]
-        return _zotero_response(url, status, b"[]" if status == 200 else b"Not found")
+        status = self.items[attachment_key][2]
+        response = requests.Response()
+        response.url = url
+        response.status_code = status
+        response._content = b"[]" if status == 200 else b"Error"
+        return response
 
-    async def _sync(self) -> dict:
+    async def _sync(self) -> Dict[str, Any]:
+        connection = MagicMock(zotero_user_id="123", api_key="key")
+        rows = [
+            (
+                MagicMock(
+                    zotero_item_key=item_key,
+                    zotero_attachment_key=attachment_key,
+                    paper_id=self.paper.id,
+                ),
+                title,
+            )
+            for attachment_key, (item_key, title, _) in self.items.items()
+        ]
         with (
             patch.object(requests.Session, "request", self._fake_request),
+            patch.object(zotero_import_api, "zotero_crud") as api_zotero_crud,
             patch.object(zotero_import_module, "zotero_crud") as zotero_crud,
             patch.object(zotero_import_module, "zotero_import_crud") as import_crud,
             patch.object(zotero_import_module, "paper_crud") as paper_crud,
             patch.object(zotero_import_module, "highlight_crud") as highlight_crud,
         ):
-            zotero_crud.get_by_user_id.return_value = MagicMock(
-                zotero_user_id="123", api_key="key"
-            )
-            import_crud.list_syncable_by_user.return_value = list(self.rows.values())
+            api_zotero_crud.get_by_user_id.return_value = connection
+            zotero_crud.get_by_user_id.return_value = connection
+            import_crud.list_syncable_by_user.return_value = rows
             paper_crud.get.return_value = self.paper
             highlight_crud.get_zotero_annotation_keys_for_paper.return_value = set()
-            return await sync_batch(MagicMock(), user=MagicMock(), limit=50)
+            response = await zotero_import_api.zotero_sync(
+                current_user=MagicMock(), db=MagicMock()
+            )
+        return response.model_dump()
 
-    async def test_removed_attachment_is_reported_without_an_error_record(self) -> None:
+    async def test_each_failure_reaches_the_user_with_its_reason(self) -> None:
         with self.assertLogs(level="INFO") as logs:
             result = await self._sync()
 
-        errors = {e["zotero_item_key"]: e["error"] for e in result["errors"]}
-        self.assertEqual(errors["ITEM_GONE"], ATTACHMENT_MISSING_MESSAGE)
-        # Any other failure, including a different client error, still alerts.
+        self.assertCountEqual(
+            result["errors"],
+            [
+                {
+                    "zotero_item_key": "ITEM_GONE",
+                    "title": "Removed Attachment",
+                    "error": ATTACHMENT_MISSING_MESSAGE,
+                },
+                {
+                    "zotero_item_key": "ITEM_DENIED",
+                    "title": "Revoked Key",
+                    "error": ZOTERO_ACCESS_DENIED_MESSAGE,
+                },
+                {
+                    "zotero_item_key": "ITEM_BAD",
+                    "title": "Bad Request",
+                    "error": SYNC_FAILED_MESSAGE,
+                },
+            ],
+        )
+        # A removed attachment is the user's to fix; every other failure alerts.
         error_records = [r.getMessage() for r in logs.records if r.levelname == "ERROR"]
-        self.assertEqual(len(error_records), 1)
-        self.assertIn("ITEM_DENIED", error_records[0])
+        self.assertEqual(len(error_records), 2)
+        self.assertFalse(any("ITEM_GONE" in m for m in error_records))
 
     async def test_restored_attachment_syncs_again(self) -> None:
         await self._sync()
-        self.statuses["GONE"] = 200
+        self.items["GONE"] = ("ITEM_GONE", "Removed Attachment", 200)
 
         result = await self._sync()
 
-        synced = [r["zotero_item_key"] for r in result["synced"]]
-        self.assertEqual(synced, ["ITEM_GONE"])
+        failed = {e["zotero_item_key"] for e in result["errors"]}
+        self.assertEqual(failed, {"ITEM_DENIED", "ITEM_BAD"})
+        self.assertEqual(result["synced_papers_count"], 1)
 
 
 if __name__ == "__main__":

@@ -38,7 +38,7 @@ export function defaultZoteroSelection(
 	return new Set(keys);
 }
 
-export type ImportFailureGroup = {
+export type FailureGroup = {
 	message: string;
 	/** Titles we could resolve; may be shorter than `count`. */
 	titles: string[];
@@ -46,10 +46,10 @@ export type ImportFailureGroup = {
 };
 
 /**
- * Group import failures by their message.
+ * Group import or sync failures by their message.
  *
  * A single account-level cause (Zotero File Storage not holding the files, say)
- * fails every selected paper with the same explanation, so listing them per item
+ * fails every affected paper with the same explanation, so listing them per item
  * repeats one sentence N times. Grouping states the cause once and names the
  * papers it applies to.
  *
@@ -57,11 +57,11 @@ export type ImportFailureGroup = {
  * `count` is tracked separately and callers can fall back to it rather than
  * printing an opaque Zotero item key.
  */
-export function groupImportFailures(
+export function groupFailures(
 	failures: { zotero_item_key: string; message: string }[],
 	titleFor: (key: string) => string | undefined,
-): ImportFailureGroup[] {
-	const groups = new Map<string, ImportFailureGroup>();
+): FailureGroup[] {
+	const groups = new Map<string, FailureGroup>();
 	for (const failure of failures) {
 		const group = groups.get(failure.message) ?? {
 			message: failure.message,
@@ -80,7 +80,7 @@ export function groupImportFailures(
  * Name the papers in a failure group: their titles when we have them, and a
  * plain count when the failure predates the paper row.
  */
-export function describeFailureGroup(group: ImportFailureGroup): string {
+export function describeFailureGroup(group: FailureGroup): string {
 	if (group.titles.length === group.count) return group.titles.join(", ");
 	if (group.titles.length > 0) {
 		return `${group.titles.join(", ")} and ${group.count - group.titles.length} more`;

@@ -17,6 +17,7 @@ from app.schemas.zotero import (
     ZoteroImportStatusListResponse,
     ZoteroLibraryItem,
     ZoteroLibraryResponse,
+    ZoteroSyncError,
     ZoteroSyncResponse,
 )
 from app.services.zotero_import import import_batch, list_library, sync_batch
@@ -141,6 +142,7 @@ async def zotero_sync(
     return ZoteroSyncResponse(
         synced_papers_count=result["synced_papers_count"],
         new_annotations_count=result["new_annotations_count"],
+        errors=[ZoteroSyncError(**err) for err in result["errors"]],
     )
 
 

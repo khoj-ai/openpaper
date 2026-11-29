@@ -19,14 +19,34 @@ import {
 	ZoteroLibraryItem,
 	ZoteroLibraryResponse,
 	ZoteroStatus,
+	ZoteroSyncResponse,
 } from "./types";
 import {
 	computeImportProgress,
 	defaultZoteroSelection,
 	describeFailureGroup,
+	FailureGroup,
 	formatZoteroLastSynced,
-	groupImportFailures,
+	groupFailures,
 } from "./utils";
+
+function toastFailureGroups(heading: string, groups: FailureGroup[]) {
+	toast.error(heading, {
+		description: (
+			<ul className="mt-1 space-y-2 list-none">
+				{groups.map((group) => (
+					<li key={group.message}>
+						<span className="block">{group.message}</span>
+						<span className="block text-xs mt-0.5 opacity-75">
+							{describeFailureGroup(group)}
+						</span>
+					</li>
+				))}
+			</ul>
+		),
+		duration: 15000,
+	});
+}
 
 export function ZoteroIntegrationCard() {
 	const { user } = useAuth();
@@ -133,7 +153,7 @@ export function ZoteroIntegrationCard() {
 		const keyToTitle = new Map(
 			recentImports.map((i) => [i.zotero_item_key, i.title])
 		);
-		return groupImportFailures(failures, (key) => keyToTitle.get(key));
+		return groupFailures(failures, (key) => keyToTitle.get(key));
 	}, [recentImports]);
 
 	useEffect(() => {
@@ -272,25 +292,13 @@ export function ZoteroIntegrationCard() {
 		}
 		if (hasDetailToast) {
 			const keyToTitle = new Map(libraryItems.map((i) => [i.zotero_item_key, i.title]));
-			const groups = groupImportFailures(
-				data.errors.map((e) => ({ zotero_item_key: e.zotero_item_key, message: e.error })),
-				(key) => keyToTitle.get(key),
-			);
-			toast.error(`${errorCount} paper${errorCount === 1 ? "" : "s"} could not be imported`, {
-				description: (
-					<ul className="mt-1 space-y-2 list-none">
-						{groups.map((group) => (
-							<li key={group.message}>
-								<span className="block">{group.message}</span>
-								<span className="block text-xs mt-0.5 opacity-75">
-									{describeFailureGroup(group)}
-								</span>
-							</li>
-						))}
-					</ul>
+			toastFailureGroups(
+				`${errorCount} paper${errorCount === 1 ? "" : "s"} could not be imported`,
+				groupFailures(
+					data.errors.map((e) => ({ zotero_item_key: e.zotero_item_key, message: e.error })),
+					(key) => keyToTitle.get(key),
 				),
-				duration: 15000,
-			});
+			);
 		}
 			await finishImport();
 			await refreshActivePapers();
@@ -332,13 +340,24 @@ export function ZoteroIntegrationCard() {
 	const handleZoteroSync = async () => {
 		setZoteroSyncLoading(true);
 		try {
-			const data = await fetchFromApi("/api/zotero/sync", { method: "POST" });
+			const data: ZoteroSyncResponse = await fetchFromApi("/api/zotero/sync", { method: "POST" });
+			const errors = data.errors ?? [];
 			if (data.new_annotations_count > 0) {
 				toast.success(
 					`Synced ${data.new_annotations_count} new annotation${data.new_annotations_count === 1 ? "" : "s"} across ${data.synced_papers_count} paper${data.synced_papers_count === 1 ? "" : "s"}.`
 				);
-			} else {
+			} else if (errors.length === 0) {
 				toast.success("Annotations are already up to date.");
+			}
+			if (errors.length > 0) {
+				const keyToTitle = new Map(errors.map((e) => [e.zotero_item_key, e.title ?? undefined]));
+				toastFailureGroups(
+					`${errors.length} paper${errors.length === 1 ? "" : "s"} could not be synced`,
+					groupFailures(
+						errors.map((e) => ({ zotero_item_key: e.zotero_item_key, message: e.error })),
+						(key) => keyToTitle.get(key),
+					),
+				);
 			}
 			await fetchZoteroStatus();
 		} catch (error) {

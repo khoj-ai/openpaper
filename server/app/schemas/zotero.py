@@ -60,9 +60,16 @@ class ZoteroImportStatusListResponse(BaseModel):
     items: List[ZoteroImportStatusItem]
 
 
+class ZoteroSyncError(BaseModel):
+    zotero_item_key: str
+    title: Optional[str] = None
+    error: str
+
+
 class ZoteroSyncResponse(BaseModel):
     synced_papers_count: int
     new_annotations_count: int
+    errors: List[ZoteroSyncError]
 
 
 class ZoteroLibraryItem(BaseModel):

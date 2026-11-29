@@ -135,9 +135,9 @@ class CRUDZoteroImport:
 
     def list_syncable_by_user(
         self, db: Session, *, user_id: UUID, limit: int
-    ) -> List[ZoteroImportedItem]:
+    ) -> List[Tuple[ZoteroImportedItem, Optional[str]]]:
         return (
-            db.query(ZoteroImportedItem)
+            db.query(ZoteroImportedItem, Paper.title)
             .join(Paper, ZoteroImportedItem.paper_id == Paper.id)
             .filter(
                 ZoteroImportedItem.user_id == user_id,

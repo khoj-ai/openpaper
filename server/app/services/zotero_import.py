@@ -7,6 +7,7 @@ from io import BytesIO
 from typing import Any, Dict, List, Literal, Optional, Tuple, TypedDict, Union, cast
 from uuid import UUID
 
+import requests
 from app.database.crud.annotation_crud import AnnotationCreate, annotation_crud
 from app.database.crud.highlight_crud import HighlightCreate, highlight_crud
 from app.database.crud.paper_crud import PaperCreate, PaperUpdate, paper_crud
@@ -65,6 +66,13 @@ ATTACHMENT_MISSING_MESSAGE = (
     "cannot be synced. In Zotero, restore the attachment from the trash to "
     "resume syncing."
 )
+
+ZOTERO_ACCESS_DENIED_MESSAGE = (
+    "Zotero refused OpenPaper's access to your library, so annotations cannot be "
+    "synced. Disconnect and reconnect Zotero to restore access."
+)
+
+SYNC_FAILED_MESSAGE = "Annotations could not be synced. Try syncing again later."
 
 
 class ImportErrorResult(TypedDict):
@@ -1507,6 +1515,18 @@ def _sync_item(
     }
 
 
+def _sync_failure_message(error: Exception) -> str:
+    """Explain a failed item sync to the user; the log keeps the technical detail."""
+    # Zotero answers 403 to a revoked or invalid API key, which no retry fixes.
+    if (
+        isinstance(error, requests.HTTPError)
+        and error.response is not None
+        and error.response.status_code == 403
+    ):
+        return ZOTERO_ACCESS_DENIED_MESSAGE
+    return SYNC_FAILED_MESSAGE
+
+
 async def sync_batch(
     db: Session,
     *,
@@ -1528,10 +1548,10 @@ async def sync_batch(
     )
 
     synced: List[Dict[str, Any]] = []
-    errors: List[Dict[str, str]] = []
+    errors: List[Dict[str, Optional[str]]] = []
     new_annotations_count = 0
 
-    for import_row in syncable:
+    for import_row, title in syncable:
         try:
             result = await asyncio.to_thread(
                 _sync_item, db, client=client, import_row=import_row, user=user
@@ -1557,6 +1577,7 @@ async def sync_batch(
             errors.append(
                 {
                     "zotero_item_key": str(import_row.zotero_item_key),
+                    "title": title,
                     "error": ATTACHMENT_MISSING_MESSAGE,
                 }
             )
@@ -1568,7 +1589,11 @@ async def sync_batch(
                 exc_info=True,
             )
             errors.append(
-                {"zotero_item_key": str(import_row.zotero_item_key), "error": str(e)}
+                {
+                    "zotero_item_key": str(import_row.zotero_item_key),
+                    "title": title,
+                    "error": _sync_failure_message(e),
+                }
             )
 
     unique_paper_ids = {r["paper_id"] for r in synced if r.get("paper_id")}
