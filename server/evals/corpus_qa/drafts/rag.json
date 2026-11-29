@@ -1,0 +1,3349 @@
+{
+  "tier": 30,
+  "pools": {
+    "exhaustive": [
+      {
+        "question": "Pull up my papers on training or fine-tuning the retriever in RAG systems.",
+        "intent": "The user expects papers that present methods for training, fine-tuning, or adapting the retrieval component of a retrieval-augmented generation system, such as joint training with the generator or using generator feedback.",
+        "seed_cluster": "retriever_training"
+      },
+      {
+        "question": "What do I have on context compression or reranking retrieved passages?",
+        "intent": "The user expects papers that propose or evaluate methods for compressing, filtering, or reranking retrieved context before it is fed into the generator of a retrieval-augmented system.",
+        "seed_cluster": "context_compression_reranking"
+      },
+      {
+        "question": "Pull up my papers on iterative retrieval and adaptive RAG.",
+        "intent": "The user expects papers that propose or evaluate methods where a system retrieves information multiple times per query, performs multi-hop retrieval, or dynamically decides whether and when to retrieve context.",
+        "seed_cluster": "iterative_retrieval"
+      },
+      {
+        "question": "What do I have on making RAG robust to noisy context or knowledge conflicts?",
+        "intent": "The user expects papers that measure or improve how retrieval-augmented generation models cope with irrelevant, noisy, or conflicting retrieved passages.",
+        "seed_cluster": "noisy_context_robustness"
+      },
+      {
+        "question": "Pull up my papers that apply RAG to vision-language models or visual QA.",
+        "intent": "I expect to get back papers that extend retrieval-augmented generation to multimodal tasks involving images.",
+        "seed_cluster": null
+      },
+      {
+        "question": "What do I have on multilingual or cross-lingual tasks?",
+        "intent": "I expect to see papers that specifically evaluate retrieval models or knowledge editing in multilingual settings or on cross-lingual benchmarks.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Which of my papers evaluate RAG in conversational or multi-turn settings?",
+        "intent": "I expect to see papers that apply retrieval-augmented generation or search to multi-turn dialogue and conversational contexts.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Which of my papers are about knowledge editing in language models?",
+        "intent": "I expect to get back papers that propose or benchmark methods for modifying or updating specific factual knowledge within large language models.",
+        "seed_cluster": null
+      }
+    ],
+    "absence": [
+      {
+        "question": "Do I have any papers that use speculative decoding to speed up the generator in RAG?",
+        "intent": "I want to find papers that apply speculative decoding techniques to reduce the inference latency of the generation step in RAG systems."
+      },
+      {
+        "question": "Do I have any papers that use GraphRAG or integrate knowledge graphs into the retrieval step?",
+        "intent": "I expect to see papers that explicitly use knowledge graphs or GraphRAG architectures to retrieve structured information for generation."
+      },
+      {
+        "question": "Do I have any papers on watermarking the generated text in RAG systems?",
+        "intent": "I want to find papers that discuss applying text watermarking techniques to the outputs of retrieval-augmented generation models to detect AI-generated text."
+      },
+      {
+        "question": "Do I have any papers that combine RAG with federated learning?",
+        "intent": "I expect to find papers that use federated learning techniques to train or update retrieval-augmented generation systems across distributed clients."
+      }
+    ],
+    "synthesis": [
+      {
+        "type": "synthesis",
+        "question": "What are the main strategies in my library for making RAG robust to noisy, irrelevant, or conflicting retrieved contexts?",
+        "seed_cluster": "noisy_context_robustness",
+        "rubric": [
+          {
+            "point": "Applying Information Bottleneck theory filters noise by maximizing mutual information with the ground output and minimizing it with the retrieved passage.",
+            "supporting_paper_keys": [
+              "rag-020"
+            ]
+          },
+          {
+            "point": "LLMs exhibit a Dunning-Kruger effect and confirmation bias during knowledge conflicts, which can be resolved using Conflict-Disentangle Contrastive Decoding.",
+            "supporting_paper_keys": [
+              "rag-028"
+            ]
+          },
+          {
+            "point": "Astute RAG mitigates imperfect retrieval by adaptively eliciting the LLM's internal knowledge and consolidating it with external sources.",
+            "supporting_paper_keys": [
+              "rag-031"
+            ]
+          },
+          {
+            "point": "SA-RAG filters noisy conversational data by converting it into structured tables to provide controllable grounding for generation.",
+            "supporting_paper_keys": [
+              "rag-029"
+            ]
+          },
+          {
+            "point": "KAIR helps LLMs navigate context noise in multi-hop retrieval by progressively updating an in-context anchoring index of keywords and relations.",
+            "supporting_paper_keys": [
+              "rag-024"
+            ]
+          },
+          {
+            "point": "CoRAG reduces the generator's sensitivity to reranking errors by treating the reranker and generator as cooperative decision-makers optimized via MARL.",
+            "supporting_paper_keys": [
+              "rag-019"
+            ]
+          },
+          {
+            "point": "RoRA-VLM makes Vision-Language Models resilient to extraneous visual noise by injecting adversarial noise during training and refining visual tokens.",
+            "supporting_paper_keys": [
+              "rag-030"
+            ]
+          },
+          {
+            "point": "xRAG achieves extreme context compression and noise reduction by using modality fusion to integrate document embeddings into the LLM as a single token.",
+            "supporting_paper_keys": [
+              "rag-018"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-018",
+          "rag-019",
+          "rag-020",
+          "rag-024",
+          "rag-028",
+          "rag-029",
+          "rag-030",
+          "rag-031"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "What's the current consensus in my library on managing iterative retrieval, particularly regarding the trade-off between LLM reasoning overhead and accumulating context noise?",
+        "seed_cluster": "iterative_retrieval",
+        "rubric": [
+          {
+            "point": "Notes that LLM-based uncertainty estimation for adaptive retrieval is computationally expensive and can be replaced by lightweight external features like entity popularity.",
+            "supporting_paper_keys": [
+              "rag-023"
+            ]
+          },
+          {
+            "point": "Claims that well-established uncertainty estimation methods often outperform recently published, complex adaptive retrieval pipelines in efficiency.",
+            "supporting_paper_keys": [
+              "rag-025"
+            ]
+          },
+          {
+            "point": "Describes fine-tuning LLMs to autonomously plan iterative retrievals and dynamically adjust the number of iterations based on reasoning.",
+            "supporting_paper_keys": [
+              "rag-022"
+            ]
+          },
+          {
+            "point": "Identifies that increasing the number of retrieval steps in iterative RAG introduces noisy and irrelevant information that degrades performance.",
+            "supporting_paper_keys": [
+              "rag-024"
+            ]
+          },
+          {
+            "point": "Proposes using an evolving knowledge index during iterative retrieval to anchor salient evidence and assess knowledge sufficiency.",
+            "supporting_paper_keys": [
+              "rag-024"
+            ]
+          },
+          {
+            "point": "Shows that iterative retrieval can actually decrease performance on specific tasks, such as REST API call generation under mixed documentation.",
+            "supporting_paper_keys": [
+              "rag-026"
+            ]
+          },
+          {
+            "point": "Mentions using a multi-agent system to generate diverse query reformulations that drive iterative dense retrieval.",
+            "supporting_paper_keys": [
+              "rag-021"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-021",
+          "rag-022",
+          "rag-023",
+          "rag-024",
+          "rag-025",
+          "rag-026"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "What are the main approaches in my library for compressing retrieved context and reranking documents before passing them to the generator?",
+        "seed_cluster": "context_compression_reranking",
+        "rubric": [
+          {
+            "point": "One approach uses a hierarchical parent-child architecture to retrieve fine-grained chunks but pass full parent documents to the generator.",
+            "supporting_paper_keys": [
+              "rag-001"
+            ]
+          },
+          {
+            "point": "Context can be compressed into a single token by using modality fusion to project document embeddings directly into the LLM's representation space.",
+            "supporting_paper_keys": [
+              "rag-018"
+            ]
+          },
+          {
+            "point": "Reranking can be optimized cooperatively with the generator using multi-agent reinforcement learning and a shared task-oriented reward.",
+            "supporting_paper_keys": [
+              "rag-019"
+            ]
+          },
+          {
+            "point": "Noise filtering can be optimized using the information bottleneck principle to maximize mutual information with the ground output while minimizing it with the retrieved passage.",
+            "supporting_paper_keys": [
+              "rag-020"
+            ]
+          },
+          {
+            "point": "Zero-shot large language models can be used as rerankers to perform natural-language reasoning over candidate documents.",
+            "supporting_paper_keys": [
+              "rag-021"
+            ]
+          },
+          {
+            "point": "Iterative retrieval improves exact match accuracy for combined SQL and API generation but can lower execution success in mixed-documentation settings.",
+            "supporting_paper_keys": [
+              "rag-026"
+            ]
+          },
+          {
+            "point": "Visual context compression can be achieved by filtering visual tokens to retain only those most relevant to the query.",
+            "supporting_paper_keys": [
+              "rag-030"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-001",
+          "rag-018",
+          "rag-019",
+          "rag-020",
+          "rag-021",
+          "rag-026",
+          "rag-030"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "What approaches do I have for training or optimizing the retriever to better align with the generator's actual needs?",
+        "seed_cluster": "retriever_training",
+        "rubric": [
+          {
+            "point": "Jointly trains the retriever and language model from scratch using a semantic objective that increases the probability of the next chunk.",
+            "supporting_paper_keys": [
+              "rag-013"
+            ]
+          },
+          {
+            "point": "Trains a generic retriever plug-in using the preferences of a small source model to assist unseen or black-box target models.",
+            "supporting_paper_keys": [
+              "rag-014"
+            ]
+          },
+          {
+            "point": "Optimizes retrieval for personalization through reinforcement learning or knowledge distillation from the downstream language model.",
+            "supporting_paper_keys": [
+              "rag-015"
+            ]
+          },
+          {
+            "point": "Integrates the retriever into a multi-modal model to autoregressively generate document identifiers instead of using discriminative retrieval.",
+            "supporting_paper_keys": [
+              "rag-016"
+            ]
+          },
+          {
+            "point": "Applies variational inference and the Rényi bound to estimate marginal task likelihood for end-to-end reader-retriever training.",
+            "supporting_paper_keys": [
+              "rag-017"
+            ]
+          },
+          {
+            "point": "Uses multi-agent reinforcement learning to jointly optimize the reranker and generator as cooperative decision-makers sharing a task-oriented reward.",
+            "supporting_paper_keys": [
+              "rag-019"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-013",
+          "rag-014",
+          "rag-015",
+          "rag-016",
+          "rag-017",
+          "rag-019"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "I'm writing my related work section on handling noisy context. Where do my papers disagree on whether we should filter out irrelevant documents versus keeping them and guiding the model?",
+        "seed_cluster": "noisy_context_robustness",
+        "rubric": [
+          {
+            "point": "One approach argues that filtering or summarizing retrieved passages causes information loss and fails to associate knowledge across multiple retrieval steps.",
+            "supporting_paper_keys": [
+              "rag-024"
+            ]
+          },
+          {
+            "point": "Instead of filtering, it is proposed to preserve all retrieved evidence in the context and use an evolving index of keywords and relations to guide the model.",
+            "supporting_paper_keys": [
+              "rag-024"
+            ]
+          },
+          {
+            "point": "In contrast to text-based filtering, one method argues for extreme compression by projecting dense document embeddings directly into the language model's representation space.",
+            "supporting_paper_keys": [
+              "rag-018"
+            ]
+          },
+          {
+            "point": "Another paper argues that standard log-likelihood noise filters are suboptimal and proposes an information bottleneck approach to explicitly minimize mutual information with noisy passages.",
+            "supporting_paper_keys": [
+              "rag-020"
+            ]
+          },
+          {
+            "point": "There is a disagreement with using separate, independent filtering models due to complexity, with one paper proposing an end-to-end model that jointly learns answer existence classification and generation.",
+            "supporting_paper_keys": [
+              "rag-027"
+            ]
+          },
+          {
+            "point": "Regarding how to structure noisy conversational data, one paper argues that both free-form text and rigid graph structures are brittle, advocating for tables instead.",
+            "supporting_paper_keys": [
+              "rag-029"
+            ]
+          },
+          {
+            "point": "There is a critique of the asymmetric dependency where generators rely on fixed reranking results, proposing instead that rerankers and generators should be jointly optimized as cooperative agents.",
+            "supporting_paper_keys": [
+              "rag-019"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-018",
+          "rag-019",
+          "rag-020",
+          "rag-024",
+          "rag-027",
+          "rag-029"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "Where do my papers disagree on how to trigger and control the iterative retrieval loop?",
+        "seed_cluster": "iterative_retrieval",
+        "rubric": [
+          {
+            "point": "Argues against using LLM-based uncertainty estimation to trigger retrieval due to high computational overhead, proposing external information features instead.",
+            "supporting_paper_keys": [
+              "rag-023"
+            ]
+          },
+          {
+            "point": "Claims that complex adaptive retrieval pipelines are often outperformed in efficiency by simpler, well-established uncertainty estimation methods.",
+            "supporting_paper_keys": [
+              "rag-025"
+            ]
+          },
+          {
+            "point": "Criticizes the use of manually crafted rules and few-shot prompting for iterative retrieval, advocating instead for autonomous LLM reasoning.",
+            "supporting_paper_keys": [
+              "rag-022"
+            ]
+          },
+          {
+            "point": "Argues that single-model query reformulation is insufficient for complex queries, requiring multi-agent diverse reformulations to drive iterative retrieval rounds.",
+            "supporting_paper_keys": [
+              "rag-021"
+            ]
+          },
+          {
+            "point": "Disagrees with filtering or summarizing retrieved evidence at each iteration to reduce noise, proposing instead to preserve all evidence and use an evolving anchoring index.",
+            "supporting_paper_keys": [
+              "rag-024"
+            ]
+          },
+          {
+            "point": "Argues against post-hoc retrieval and shallow fusion, advocating for jointly training the retriever and LM from scratch with deep fusion.",
+            "supporting_paper_keys": [
+              "rag-013"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-013",
+          "rag-021",
+          "rag-022",
+          "rag-023",
+          "rag-024",
+          "rag-025"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "I'm seeing conflicting views on how to handle long or noisy contexts; where exactly do my papers disagree on the right architecture for compression and reranking?",
+        "seed_cluster": "context_compression_reranking",
+        "rubric": [
+          {
+            "point": "Argues against the standard asymmetric dependency where the generator relies on a fixed reranker, proposing instead that they be jointly optimized as cooperative decision-makers.",
+            "supporting_paper_keys": [
+              "rag-019"
+            ]
+          },
+          {
+            "point": "Rejects traditional soft or hard prompt compression, arguing instead for extreme compression by directly fusing the retriever's document embedding into the language model.",
+            "supporting_paper_keys": [
+              "rag-018"
+            ]
+          },
+          {
+            "point": "Criticizes noise filters trained with a log-likelihood objective for achieving suboptimal compression, advocating for an information bottleneck approach to precisely isolate useful text.",
+            "supporting_paper_keys": [
+              "rag-020"
+            ]
+          },
+          {
+            "point": "Contrasts lightweight, unsupervised parent-child chunk aggregation with approaches that require learned hierarchical reranking or graph-structured integration.",
+            "supporting_paper_keys": [
+              "rag-001"
+            ]
+          },
+          {
+            "point": "Argues that lightweight cross-encoder rerankers lack the necessary reasoning capacity for complex tasks like legal retrieval, necessitating zero-shot LLM-based rerankers.",
+            "supporting_paper_keys": [
+              "rag-021"
+            ]
+          },
+          {
+            "point": "Shows that iterative retrieval is not universally beneficial, as it actually underperforms standard RAG for REST API call generation in mixed-documentation settings.",
+            "supporting_paper_keys": [
+              "rag-026"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-001",
+          "rag-018",
+          "rag-019",
+          "rag-020",
+          "rag-021",
+          "rag-026"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "How do my papers disagree on whether the retriever should be tightly coupled and jointly trained with the language model versus kept decoupled?",
+        "seed_cluster": "retriever_training",
+        "rubric": [
+          {
+            "point": "rag-013 argues that retrievers should be trained jointly from scratch as a native component of the LM to allow mutual adaptation.",
+            "supporting_paper_keys": [
+              "rag-013"
+            ]
+          },
+          {
+            "point": "rag-016 supports tight integration by proposing a built-in autoregressive search engine that generates document identifiers directly within the generative model.",
+            "supporting_paper_keys": [
+              "rag-016"
+            ]
+          },
+          {
+            "point": "rag-014 explicitly disagrees with joint fine-tuning, arguing it creates a closely coupled system that cannot be used with black-box LLM APIs.",
+            "supporting_paper_keys": [
+              "rag-014"
+            ]
+          },
+          {
+            "point": "To achieve decoupling, rag-014 trains a generic plug-in retriever using preferences from a small source LM to assist unseen target LMs.",
+            "supporting_paper_keys": [
+              "rag-014"
+            ]
+          },
+          {
+            "point": "rag-019 criticizes the asymmetric dependency of standard pipelines, arguing the reranker and generator should instead be optimized as cooperative peers.",
+            "supporting_paper_keys": [
+              "rag-019"
+            ]
+          },
+          {
+            "point": "rag-015 and rag-019 both propose using reinforcement learning based on downstream generation rewards to optimize the retrieval or reranking components.",
+            "supporting_paper_keys": [
+              "rag-015",
+              "rag-019"
+            ]
+          },
+          {
+            "point": "rag-017 offers an alternative end-to-end optimization approach by modeling the corpus as a latent variable and using variational inference.",
+            "supporting_paper_keys": [
+              "rag-017"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "rag-013",
+          "rag-014",
+          "rag-015",
+          "rag-016",
+          "rag-017",
+          "rag-019"
+        ]
+      }
+    ],
+    "needle": [
+      {
+        "question": "What value did they set for m (the number of visual tokens kept) for the query-oriented visual token refinement in Qi et al. 2024?",
+        "answer": "144",
+        "quote": "m= 144 for our query-oriented visual token refinement method",
+        "location": "Appendix A.4",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-030",
+        "names_paper": true
+      },
+      {
+        "question": "In my paper on augmentation-adapted retrievers, what value did they use for the negative mining depth M during training?",
+        "answer": "100",
+        "quote": "We directly set the total document number N = 10, LM-preferred document number K = 2, and the negative mining depth M = 100 in the augmentation-adapted training.",
+        "location": "Section 4.2, Implementation Details",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-014",
+        "names_paper": false
+      },
+      {
+        "question": "I'm checking the experimental setup in Salemi et al. 2024. How many items do they retrieve from the user profile to create personalized prompts?",
+        "answer": "four",
+        "quote": "In all experiments, the process of creating personalized prompts for evaluating models involves retrieving four items from the user profile.",
+        "location": "Section 6.1 Experimental Setup, Training Configurations",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-015",
+        "names_paper": true
+      },
+      {
+        "question": "In my library's paper on cooperative RAG where the reranker and generator are peer decision-makers, what learning rate did they use for the generator?",
+        "answer": "1e-5",
+        "quote": "We set the learning rate of reranker to 5e-5, and the learning rate of generator to 1e-5.",
+        "location": "Section 4.1, Implementation Details",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-019",
+        "names_paper": false
+      },
+      {
+        "question": "Which specific LLM did they use for all the experiments in the Moskvoretskii paper?",
+        "answer": "LLaMA 3.1-8b-instruct",
+        "quote": "We use the LLaMA 3.1-8b-instruct model",
+        "location": "Section 4.1 Implementation Details",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-025",
+        "names_paper": true
+      },
+      {
+        "question": "I have a paper on iterative source-aware knowledge consolidation for RAG. What was the accuracy of their confidence assignment step?",
+        "answer": "95.0%",
+        "quote": "Our experimental results show that the accuracy for knowledge consolidation is 98.2%, and for confidence assignment, it is 95.0%.",
+        "location": "Section 5.3 Analyses",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-031",
+        "names_paper": false
+      },
+      {
+        "question": "In Martins et al. 2018, how many terms did they use for the expanded query qe?",
+        "answer": "20 terms",
+        "quote": "The top-retrieved documents are then used to generate an expanded query qe with a length of 20 terms.",
+        "location": "Section 4.2 Retrieval Methods",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-012",
+        "names_paper": true
+      },
+      {
+        "question": "In the survey I saved on transformer context extension, how many total examples are in the LooGLE benchmark?",
+        "answer": "776",
+        "quote": "LooGLE (Li et al., 2023a) 0k∼24k 776 Wiki, Paper",
+        "location": "Table 1",
+        "from_table_or_figure": true,
+        "type": "needle",
+        "paper_key": "rag-002",
+        "names_paper": false
+      },
+      {
+        "question": "I'm checking the human baseline in the Ref-Long paper. What was the average time required for their annotators to complete a task?",
+        "answer": "123.95 seconds",
+        "quote": "Additionally, we calculate the average time required by annotators to complete a Ref-Long task as 123.95 seconds, which is reasonable considering the 24K input length.",
+        "location": "Section 4.3",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-009",
+        "names_paper": true
+      },
+      {
+        "question": "In that paper where they built a conversational search dataset using a Wizard-of-Oz setup, how many valid dialogs did they end up with after filtering?",
+        "answer": "1,131",
+        "quote": "In total, we collect 1,131 valid dialogs after removing politically sensitive, duplicative, low-quality and incomplete dialogs.",
+        "location": "Section 3.3 Field Study",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "rag-007",
+        "names_paper": false
+      }
+    ],
+    "multi_hop": [
+      {
+        "type": "multi_hop",
+        "question": "Which preference optimization algorithms do my RAG papers use to align the retrieval or reranking components with reward signals derived from the generator's output?",
+        "answer": "They use Direct Preference Optimization (DPO) and GRPO (Group Relative Policy Optimization).",
+        "key_facts": [
+          {
+            "fact": "One paper uses Direct Preference Optimization (DPO) to refine the generative retrieval model based on relevance feedback from the generated answers.",
+            "paper_key": "rag-016"
+          },
+          {
+            "fact": "Another paper optimizes the reranker using a group-relative preference framework aligned with GRPO, based on a shared task-oriented reward from the final response.",
+            "paper_key": "rag-019"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-016",
+          "rag-019"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-016",
+            "quote": "To align with relevance preference, we employ a direct preference optimization (DPO) algorithm (Rafailov et al. 2023) to further refine the generative retrieval model.",
+            "location": "Introduction"
+          },
+          {
+            "paper_key": "rag-019",
+            "quote": "This stochastic preference label serves as a surrogate feedback signal for reranker optimization, enabling us to optimize the reranker in a group-relative preference framework aligned with GRPO.",
+            "location": "Section 3.3"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Between my papers on robust RAG, does the approach for standard LLMs or the one for vision-language models use a training-free method, and what specific training strategy does the other use to handle noisy retrieval?",
+        "answer": "The approach for standard LLMs (ASTUTE RAG) is training-free, whereas the vision-language model approach (RoRA-VLM) uses an adversarial noise injection training strategy.",
+        "key_facts": [
+          {
+            "fact": "The robust RAG approach designed for standard LLMs is a training-free method.",
+            "paper_key": "rag-031"
+          },
+          {
+            "fact": "The robust RAG approach for vision-language models uses an adversarial noise injection training strategy to handle irrelevant retrieved information.",
+            "paper_key": "rag-030"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-030",
+          "rag-031"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-031",
+            "quote": "Specifically focusing on the imperfect context setting, our method is training-free and applicable to black-box LLMs, explicitly analyzes internal and external knowledge in-context, and offers broader usability and adaptability.",
+            "location": "2 Related Work"
+          },
+          {
+            "paper_key": "rag-030",
+            "quote": "First, we introduce an adversarial noise injection training strategy for robust augmentation, which encourages VLMs to selectively utilize retrieved knowledge for generation.",
+            "location": "3.3 NOISE-RESILIENT RETRIEVAL-AUGMENTED GENERATION"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my papers that optimize the retriever or reranker via reinforcement learning (like GRPO or vanilla policy gradient) using downstream generation rewards, which base models are adopted for those components?",
+        "answer": "The paper using GRPO-style optimization adopts BGE-reranker-v2-m3 for its reranker, while the paper using vanilla policy gradient adopts Contriever for its dense retrieval model.",
+        "key_facts": [
+          {
+            "fact": "The paper proposing a GRPO-style optimization for the reranker adopts BGE-reranker-v2-m3.",
+            "paper_key": "rag-019"
+          },
+          {
+            "fact": "The paper utilizing vanilla policy gradient for the retriever adopts Contriever.",
+            "paper_key": "rag-015"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-015",
+          "rag-019"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-019",
+            "quote": "We adopt BGE-reranker-v2-m3 (Multi-Granularity, 2024) as the reranker",
+            "location": "4.1 Experimental Setting > Implementation Details"
+          },
+          {
+            "paper_key": "rag-015",
+            "quote": "We adopt Contriever [19], a pre-trained bi-encoder model for dense retrieval.",
+            "location": "4.3 Retrieval Model Architecture"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Between my two papers that use a BM25 retriever, one uses it to find candidate neighbor chunks for a scoring LM. Does the other paper evaluate on any of the same datasets?",
+        "answer": "No, they do not share any evaluation datasets. The paper using BM25 to find candidate neighbor chunks evaluates on ArXiv, PG19, Books3, and CodeParrot, while the other paper evaluates on QA datasets including SQuAD v1.1, Natural Questions, TriviaQA, MuSiQue, HotpotQA, and 2WikiMultiHopQA.",
+        "key_facts": [
+          {
+            "fact": "One paper uses a BM25 retriever to return a set of candidate neighbor chunks for a scoring LM.",
+            "paper_key": "rag-013"
+          },
+          {
+            "fact": "The paper using BM25 for candidate neighbor chunks evaluates its approach on the ArXiv, PG19, Books3, and CodeParrot datasets.",
+            "paper_key": "rag-013"
+          },
+          {
+            "fact": "The other paper in the library also uses a BM25 retriever as a main component.",
+            "paper_key": "rag-023"
+          },
+          {
+            "fact": "The other paper evaluates on SQuAD v1.1, Natural Questions, TriviaQA, MuSiQue, HotpotQA, and 2WikiMultiHopQA, which do not overlap with the first paper's datasets.",
+            "paper_key": "rag-023"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-013",
+          "rag-023"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-013",
+            "quote": "we use a simple, BM25 unsupervised retriever (Robertson and Zaragoza, 2009) that takes as input the concatenation of the chunks (cq, ct) = ( ci, ci+1) and returns a set of candidates neighbor chunks",
+            "location": "3.2 Supervision Signal"
+          },
+          {
+            "paper_key": "rag-023",
+            "quote": "We evaluate on single-hop SQuAD v1.1 (Rajpurkar et al., 2016), Natural Questions (Kwiatkowski et al., 2019), TriviaQA (Joshi et al., 2017) and multi-hop MuSiQue (Trivedi et al., 2022), HotpotQA (Yang et al., 2018), 2WikiMultiHopQA (2wiki) (Ho et al., 2020) QA datasets",
+            "location": "4.2 Datasets"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "When optimizing retrievers using LLM preferences, what specific signal is extracted from the language model to adapt to unseen black-box LMs, versus tailoring outputs to individual user profiles?",
+        "answer": "To adapt to unseen black-box LMs, the retriever is trained using the source language model's fusion-in-decoder attention scores to annotate preferred documents. In contrast, when tailoring outputs to individual user profiles, the retriever is optimized using the downstream performance of the LLM on producing personalized output texts.",
+        "key_facts": [
+          {
+            "fact": "When adapting retrievers for unseen black-box LMs, the language model's preferences are annotated using its fusion-in-decoder attention scores.",
+            "paper_key": "rag-014"
+          },
+          {
+            "fact": "When tailoring outputs to user profiles, the target distribution for retriever optimization is computed using the downstream performance of the LLM on producing personalized output texts.",
+            "paper_key": "rag-015"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-014",
+          "rag-015"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-014",
+            "quote": "Specifically, we choose a small encoder-decoder LM as the source LM and utilize its fusion-in-decoder attention scores (Izacard and Grave, 2021a) to annotate LM-preferred documents.",
+            "location": "1 Introduction"
+          },
+          {
+            "paper_key": "rag-015",
+            "quote": "We minimize the divergence between the retrieval score distribution and a target distribution computed using the downstream performance of LLM on producing personalized output texts using each individual retrieved document.",
+            "location": "1 INTRODUCTION"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my RAG papers, how does the impact of standard retrieval on exact match accuracy differ between the SQL and API generation study and the TriviaQA evaluation?",
+        "answer": "In the SQL and API generation study, retrieval is essential because exact match accuracy is 0% without it. In contrast, the TriviaQA evaluation found that direct retrieval augmentation actually harms performance, causing a drop of up to 9.2 in the EM score due to noise.",
+        "key_facts": [
+          {
+            "fact": "Without retrieval augmentation, exact match accuracy is 0% across all tasks in the SQL and API generation study.",
+            "paper_key": "rag-026"
+          },
+          {
+            "fact": "In the TriviaQA evaluation, directly augmenting generation with retrieved documents causes a drop of up to 9.2 in the EM score.",
+            "paper_key": "rag-020"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-020",
+          "rag-026"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-026",
+            "quote": "Without retrieval augmentation, the baseline achieves 0% exact match accuracy across SQL query generation, REST API call generation, and the combined task.",
+            "location": "Section V. DISCUSSION, A. Role of Retrieval Augmentation in Enterprise Structured Generation"
+          },
+          {
+            "paper_key": "rag-020",
+            "quote": "When the generation is directly augmented with retrieved documents, the result is even worse with a drop of 9.2 EM score on TRIVIA QA at most, reflecting the presence of a large amount of noise in the retrieved content",
+            "location": "Section 4.2 Open-Domain Question Answering"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Across my papers on RAG, what reasons are given for the limitations or performance drops of graph-based RAG baselines?",
+        "answer": "Graph-based RAG baselines struggle because representing knowledge as graphs can omit essential information needed by LLMs to answer questions. Furthermore, in conversational settings, they are limited by incomplete schemas and unstable relation extraction caused by implicit or fragmented evidence.",
+        "key_facts": [
+          {
+            "fact": "Representing knowledge as graphs may omit essential information needed to assist LLMs.",
+            "paper_key": "rag-024"
+          },
+          {
+            "fact": "Graph-based RAG is limited by incomplete schemas and unstable relation extraction in conversational settings.",
+            "paper_key": "rag-029"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-024",
+          "rag-029"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-024",
+            "quote": "This suggests that representing knowledge as graphs may omit essential information needed to assist LLMs in answering questions.",
+            "location": "Section 5.1 Overall Performance"
+          },
+          {
+            "paper_key": "rag-029",
+            "quote": "Graph-based RAG methods are further limited by incomplete schemas and unstable relation extraction in conversational settings with implicit or fragmented evidence",
+            "location": "Section 4.2 Main Results"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my RAG library, one paper uses Flan-T5Base to provide training signals for a retriever, while another uses Llama-3-Instruct 8B to provide coarse annotations for positive and negative documents. Which of these two proposed methods achieved a higher accuracy on the PopQA dataset, and what was its score?",
+        "answer": "The method that uses Llama-3-Instruct 8B for coarse annotations (CoRAG) achieved the higher accuracy on PopQA with a score of 71.2%, compared to a maximum of 52.0% for the method using Flan-T5Base as a source LM (AAR).",
+        "key_facts": [
+          {
+            "fact": "The method using Llama-3-Instruct 8B for coarse annotations (CoRAG) achieved an accuracy of 71.2% on the PopQA dataset.",
+            "paper_key": "rag-019"
+          },
+          {
+            "fact": "The method using Flan-T5Base to provide training signals (AAR) achieved a maximum accuracy of 52.0% on the PopQA dataset.",
+            "paper_key": "rag-014"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-014",
+          "rag-019"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-019",
+            "quote": "our method yields state-of-the-art results on four core tasks (PopQA, TriviaQA, NQ and 2WikiMultiHopQA), with the corresponding accuracy rates reaching 71.2%, 81.0%, 72.4% and 58.2% respectively",
+            "location": "4.2 Main Results (RQ1)"
+          },
+          {
+            "paper_key": "rag-014",
+            "quote": "InstructGPT w/ AARANCE (Ours) 175B 62.2 62.0 72.0 49.2 70.7 52.0",
+            "location": "Table 1"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my RAG papers finds that a no-retrieval baseline gets 0% exact match accuracy on a specific enterprise dataset. What is that dataset, and according to my other paper, what is the only RAG method that matches or surpasses the retrieval-free mode in worst-case scenarios where all retrieved passages are unhelpful?",
+        "answer": "The dataset is SAP Transactional Banking, and the method is ASTUTE RAG.",
+        "key_facts": [
+          {
+            "fact": "Without retrieval, the baseline achieves 0% exact match accuracy on the SAP Transactional Banking dataset.",
+            "paper_key": "rag-026"
+          },
+          {
+            "fact": "ASTUTE RAG is the only RAG method that matches or surpasses the retrieval-free mode of LLMs under worst-case scenarios where all retrieved passages are unhelpful.",
+            "paper_key": "rag-031"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-026",
+          "rag-031"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-026",
+            "quote": "Using SAP Transactional Banking as a realistic enterprise use case, we constructed an expert-reviewed dataset with mock execution screening and compared retrieval strategies under database-only, API-only, and mixed-documentation settings. The results show that retrieval augmentation substantially improves structured generation performance in the controlled evaluation: Without retrieval, exact match accuracy is 0% across all tasks",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "rag-031",
+            "quote": "Notably, ASTUTE RAG is the only RAG method that achieves performance comparable to or even surpassing retrieval-free mode of LLMs under the worst-case scenario where all retrieved passages are unhelpful.",
+            "location": "1 Introduction"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my papers notes that a certain baseline method mechanically predicts reflection tokens without cultivating reasoning abilities. What training-free configuration in my other paper adapts that baseline's principles without using its trained reflection-token mechanism, and what exact match accuracy did it achieve on the combined SQL and API task?",
+        "answer": "The baseline method is Self-RAG. The training-free configuration that adapts its principles is Relevance Filtering RAG, which achieved an exact match accuracy of 8.54% on the combined task.",
+        "key_facts": [
+          {
+            "fact": "Self-RAG mechanically predicts reflection tokens during training without cultivating reasoning abilities.",
+            "paper_key": "rag-022"
+          },
+          {
+            "fact": "Relevance Filtering RAG is a training-free configuration that adapts Self-RAG's principles without using its trained reflection-token mechanism.",
+            "paper_key": "rag-026"
+          },
+          {
+            "fact": "Relevance Filtering RAG achieved an exact match accuracy of 8.54% on the combined SQL and API task.",
+            "paper_key": "rag-026"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-022",
+          "rag-026"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-022",
+            "quote": "However, Self-RAG only learns to mechanically predict reflection tokens during training, without cultivating reasoning abilities, which further limits the effectiveness of this approach.",
+            "location": "Section 2 (RELATED WORK), Iterative Retrieval"
+          },
+          {
+            "paper_key": "rag-026",
+            "quote": "Relevance Filtering RAGuses post-retrieval LLM-based relevance assessment without Self-RAG’s trained reflection-token mechanism",
+            "location": "Section III.A (Experimental Design)"
+          },
+          {
+            "paper_key": "rag-026",
+            "quote": "Compared withRelevance Filtering RAG, exact match accuracy increases from 8.54% to 10.29%",
+            "location": "Section IV.C (Combined Task)"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "For the 2WikiMultiHopQA benchmark, how many retrieved documents are fed to the LLM in my RAG paper that trains exclusively on PopQA, versus the one that evaluates on Bamboogle?",
+        "answer": "The paper that trains exclusively on PopQA feeds 7 documents to the LLM for 2WikiMultiHopQA, whereas the paper evaluating on Bamboogle feeds the top 5 retrieved documents at each retrieval step.",
+        "key_facts": [
+          {
+            "fact": "The RAG paper that trains exclusively on PopQA sets K=7 documents for 2WikiMultiHopQA during inference.",
+            "paper_key": "rag-019"
+          },
+          {
+            "fact": "The RAG paper that evaluates on Bamboogle feeds the top 5 retrieved documents into the LLM at each retrieval step.",
+            "paper_key": "rag-024"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-019",
+          "rag-024"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-019",
+            "quote": "During inference, we set K= 3 for PopQA, TriviaQA, NQ and ASQA, and K= 7 for 2WikiMultiHopQA.",
+            "location": "4.1 Experimental Setting > Implementation Details"
+          },
+          {
+            "paper_key": "rag-024",
+            "quote": "During retrieval, bge-large-en-v1.5 (Xiao et al., 2024) is used to retrieve query-related documents, and the top 5 retrieved documents are fed into the LLM at each retrieval step.",
+            "location": "4 Experimental Methodology > Implementation Details"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my papers where a retriever is optimized using feedback from a frozen or independent language model, which specific language models are used to generate that feedback?",
+        "answer": "One paper uses an 11B parameter FlanT5-XXL, while the other uses the deduplicated 1.4B parameter version of Pythia.",
+        "key_facts": [
+          {
+            "fact": "One paper uses an 11B parameter FlanT5-XXL as the language model to provide feedback for retrieval optimization.",
+            "paper_key": "rag-015"
+          },
+          {
+            "fact": "Another paper uses the deduplicated 1.4B parameter version of Pythia as the independent scoring language model.",
+            "paper_key": "rag-013"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-013",
+          "rag-015"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-015",
+            "quote": "In all experiments, following Salemi et al. [43], we utilize FlanT5-XXL[8]–an instruction-tuned open-source LLM with 11B parameters.",
+            "location": "6.1 Experimental Setup"
+          },
+          {
+            "paper_key": "rag-013",
+            "quote": "As our scoring language model, we use the deduplicated 1.4B parameter version of Pythia (Biderman et al., 2023), and score with it the top-20 BM25 candidates.",
+            "location": "3.4 Important Implementation Details"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "How does the definition of 'Recall' differ between my RAG paper evaluating on MSDialog and my paper evaluating on MuSiQue?",
+        "answer": "The paper evaluating on MSDialog defines Recall as a retrieval metric (the fraction of relevant items successfully retrieved in the top 3 candidates), whereas the paper evaluating on MuSiQue defines it as a generation metric (the proportion of tokens from the gold reference that appear in the model's predicted answer).",
+        "key_facts": [
+          {
+            "fact": "The paper evaluating on MSDialog defines Recall@3 based on the top-3 retrieved items compared to the set of relevant items.",
+            "paper_key": "rag-029"
+          },
+          {
+            "fact": "The paper evaluating on MuSiQue defines Recall as the proportion of tokens in the gold reference that are present in the prediction.",
+            "paper_key": "rag-028"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-028",
+          "rag-029"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-029",
+            "quote": "Recall@3For a query q with a set of relevant items Rq, and a model returning the top-3 retrieved items top3(q), Recall@3 is defined as:",
+            "location": "Appendix A Implement Details"
+          },
+          {
+            "paper_key": "rag-028",
+            "quote": "Therefore, following Adlakha et al. (2023), we adopt Recall (R) to compute the proportion of tokens in the gold reference that are present in the prediction.",
+            "location": "3.3. Evaluation Metrics"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my papers stabilizes early retriever training by distilling a cached BM25 score. In the other paper that uses BM25 during retriever training, what does the BM25 model retrieve, and what scores its output?",
+        "answer": "In the other paper (Retrieval-Pretrained Transformer), the BM25 model retrieves a set of candidate neighbor chunks, which are then scored by an independent scoring language model (specifically, a 1.4B parameter version of Pythia).",
+        "key_facts": [
+          {
+            "fact": "The paper that stabilizes early training by distilling a cached BM25 score is the Variational Open-Domain Question Answering paper.",
+            "paper_key": "rag-017"
+          },
+          {
+            "fact": "The other paper using BM25 during retriever training is the Retrieval-Pretrained Transformer (RPT) paper.",
+            "paper_key": "rag-013"
+          },
+          {
+            "fact": "In the RPT paper, the BM25 retriever returns a set of candidate neighbor chunks.",
+            "paper_key": "rag-013"
+          },
+          {
+            "fact": "These candidate neighbor chunks are scored by an independent scoring language model (Pythia 1.4B).",
+            "paper_key": "rag-013"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-013",
+          "rag-017"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-017",
+            "quote": "During the first round, we anneal the RVB parameter α from 1 to 0 to stabilize early training by distilling the BM25 cached score fϕ(a, d, q) = 0 + τ −1 (BM25(q, d) + β · BM25(a, d)) into the trainable retriever score fθ(d, q)",
+            "location": "4.3. Experimental Setup"
+          },
+          {
+            "paper_key": "rag-013",
+            "quote": "Thus, we use a simple, BM25 unsupervised retriever (Robertson and Zaragoza, 2009) that takes as input the concatenation of the chunks (cq, ct) = ( ci, ci+1) and returns a set of candidates neighbor chunks",
+            "location": "3.2 Supervision Signal"
+          },
+          {
+            "paper_key": "rag-013",
+            "quote": "As our scoring language model, we use the deduplicated 1.4B parameter version of Pythia (Biderman et al., 2023), and score with it the top-20 BM25 candidates.",
+            "location": "3.4 Important Implementation Details"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my RAG library, what optimization algorithm or loss function is used by the system that learns a unified multi-agent policy, versus the one that trains a retriever jointly with the language model?",
+        "answer": "The system that learns a multi-agent policy uses Generalized Reinforcement Policy Optimization (GRPO), while the system that trains a retriever jointly with the language model uses the LambdaRank loss.",
+        "key_facts": [
+          {
+            "fact": "The system that learns a unified multi-agent policy is optimized using Generalized Reinforcement Policy Optimization (GRPO).",
+            "paper_key": "rag-021"
+          },
+          {
+            "fact": "The system that trains a retriever jointly with the language model uses the LambdaRank loss.",
+            "paper_key": "rag-013"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-013",
+          "rag-021"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-021",
+            "quote": "We therefore optimise the unified MAS policy using Generalized Reinforcement Policy Optimization (GRPO) to improve its stability and to encourage reformulations that better expose statutory applicability conditions.",
+            "location": "1 Introduction"
+          },
+          {
+            "paper_key": "rag-013",
+            "quote": "To train the parameters of the retriever component, we adapt the widely-used LambdaRank loss (Burges et al., 2006).",
+            "location": "3.3 Training"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Between my paper that aggregates evidence at the parent level and my paper that projects document embeddings directly into the LLM's representation space, what generation LLMs are used in each?",
+        "answer": "The paper that aggregates evidence at the parent level uses OpenAI GPT-5 for generation, while the paper that projects document embeddings into the LLM's representation space uses Mistral-7b and Mixtral-8x7b.",
+        "key_facts": [
+          {
+            "fact": "The system that aggregates retrieved evidence at the parent level uses OpenAI GPT-5 for answer generation.",
+            "paper_key": "rag-001"
+          },
+          {
+            "fact": "The system that projects document embeddings into the LLM's representation space uses Mistral-7b and Mixtral-8x7b as its language model backbones.",
+            "paper_key": "rag-018"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-001",
+          "rag-018"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-001",
+            "quote": "Both query rewriting and answer generation use OpenAI gpt-5.",
+            "location": "Section 3.5 Implementation Details"
+          },
+          {
+            "paper_key": "rag-018",
+            "quote": "To demonstrate the versatility of our framework, we choose two backbones, differing in scale and architecture: Mistral-7b [ 26] and Mixtral-8x7b [ 27].",
+            "location": "Section 4.2 Implementation Details"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my papers evaluating the FLARE baseline on the Natural Questions dataset, what were its Exact Match and In-Accuracy scores?",
+        "answer": "FLARE achieved an Exact Match score of 22.5 and an In-Accuracy score of 45.0 on the Natural Questions dataset.",
+        "key_facts": [
+          {
+            "fact": "One paper reports an In-Accuracy of 45.0 for the FLARE baseline on the Natural Questions dataset.",
+            "paper_key": "rag-023"
+          },
+          {
+            "fact": "Another paper reports an Exact Match of 22.5 for the FLARE baseline on the Natural Questions dataset.",
+            "paper_key": "rag-022"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-022",
+          "rag-023"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-023",
+            "quote": "FLARE 45.0 3.1 2.07 23.8 3.1 2.08 64.8 2.1 1.39 42.4 3.9 2.85 37.2 5.1 4.07 9.0 4.1 3.10",
+            "location": "Table 1"
+          },
+          {
+            "paper_key": "rag-022",
+            "quote": "FLARE 22.5 33.9 55.8 20.7 28.0 20.2 30.2",
+            "location": "Table 1"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my RAG library, what specific metrics are adopted or introduced to evaluate how models handle irrelevant or misleading information in the retrieved context?",
+        "answer": "The papers adopt K-Precision (KP) to quantify the model's preference for truthful, irrelevant, and misleading evidence, and introduce the Resilience Rate and Boost Rate to measure robustness when the retrieval system provides irrelevant or misleading information.",
+        "key_facts": [
+          {
+            "fact": "K-Precision (KP) is adopted to quantify a model's preference for truthful, irrelevant, and misleading evidence.",
+            "paper_key": "rag-028"
+          },
+          {
+            "fact": "Resilience Rate and Boost Rate are introduced to evaluate models when the retrieval system provides irrelevant or misleading information.",
+            "paper_key": "rag-018"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-018",
+          "rag-028"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-028",
+            "quote": "K-Precision can also be used to quantify the preference for truthful, irrelevant and misleading evidence.",
+            "location": "Section 3.3 Evaluation Metrics"
+          },
+          {
+            "paper_key": "rag-018",
+            "quote": "In certain cases, the retrieval system might provide irrelevant or even misleading information, leading to incorrect answers that were previously correct [83, 76, 4]. To enable a more fine-grained evaluation, we introduce two novel metrics: the Resilience Rate and the Boost Rate.",
+            "location": "Section 6.1 Evaluation Beyond the Overall Score"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Two of my papers on retrieval augmentation mention the 11B-parameter Flan-T5 XXL model. Which one actually uses it in its experiments, and what benchmark is it evaluated on?",
+        "answer": "The paper on optimization methods for personalizing LLMs actually uses the 11B-parameter FlanT5-XXL model, evaluating it on the LaMP benchmark. The paper on Augmentation-Adapted Retrievers (AAR) mentions the model but notes in its limitations that it was not evaluated due to computational constraints.",
+        "key_facts": [
+          {
+            "fact": "The paper on Augmentation-Adapted Retrievers notes in its limitations that it did not evaluate the 11B-parameter Flan-T5XXL.",
+            "paper_key": "rag-014"
+          },
+          {
+            "fact": "The paper on optimization methods for personalizing LLMs utilizes the 11B-parameter FlanT5-XXL in its experiments.",
+            "paper_key": "rag-015"
+          },
+          {
+            "fact": "The personalization paper evaluates its models on the LaMP benchmark.",
+            "paper_key": "rag-015"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-014",
+          "rag-015",
+          "rag-016"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-014",
+            "quote": "Due to the limitation of computational resources, we have not evaluated the Flan-T5XXL whose number of parameters is 11B",
+            "location": "Limitations"
+          },
+          {
+            "paper_key": "rag-015",
+            "quote": "In all experiments, following Salemi et al. [43], we utilize FlanT5-XXL[8]–an instruction-tuned open-source LLM with 11B parameters.",
+            "location": "6.1 Experimental Setup > Training Configurations"
+          },
+          {
+            "paper_key": "rag-015",
+            "quote": "We adopt the LaMP benchmark [ 43]–a public benchmark that encompasses a diverse set of personalized text generation tasks.",
+            "location": "6.1 Experimental Setup > Datasets"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my papers that feature iterative retrieval, how does each system decide when to terminate the retrieval loop?",
+        "answer": "In the study on SQL and REST API generation, the LLM itself determines whether additional retrieval is required after processing a sub-query. In the Chinese statute retrieval framework, a designated Planner Agent evaluates the coverage of the accumulated candidate set to make the termination decision.",
+        "key_facts": [
+          {
+            "fact": "In the SQL and REST API generation study's Iterative Retrieval RAG, the LLM determines whether additional retrieval is required.",
+            "paper_key": "rag-026"
+          },
+          {
+            "fact": "In the Chinese statute retrieval system, a Planner Agent decides whether further iterations are required by evaluating the coverage of the accumulated candidate set.",
+            "paper_key": "rag-021"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-021",
+          "rag-026",
+          "rag-030"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-026",
+            "quote": "A sub-query is first generated from the user request, relevant documentation is retrieved for that sub-query, and the LLM then determines whether additional retrieval is required before generating the final output.",
+            "location": "Section III. METHODOLOGY > A. Experimental Design"
+          },
+          {
+            "paper_key": "rag-021",
+            "quote": "The Planner Agent subsequently evaluates the coverage of the accumulated candidate set and decides whether further iterations are required.",
+            "location": "Section 3.3 Multi-Agent Query Understanding System"
+          }
+        ]
+      }
+    ],
+    "scoped": [
+      {
+        "type": "scoped",
+        "question": "Do both of my papers evaluate on the full MMLU dataset?",
+        "answer": "No. The first paper evaluates on the full MMLU dataset by averaging scores across humanities, social sciences, STEM, and other categories, while the second paper limits its MMLU evaluation specifically to the psychology, biology, and health subcategories.",
+        "key_facts": [
+          {
+            "fact": "One paper evaluates on the full MMLU dataset across four broad categories: humanities, social sciences, STEM, and other.",
+            "paper_key": "rag-014"
+          },
+          {
+            "fact": "The other paper restricts its MMLU evaluation to the psychology, biology, and health subcategories.",
+            "paper_key": "rag-017"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-014",
+          "rag-017"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-014",
+            "quote": "These subtasks can be gen- erally classified into four categories: humanities, social sciences, STEM, and other. We average the accuracy of the subtasks in each category to ob- tain the final score.",
+            "location": "4.1 Target Tasks"
+          },
+          {
+            "paper_key": "rag-017",
+            "quote": "We limit our analysis to the subcategories psychology, biology, and health.",
+            "location": "4.1. Datasets"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "rag-014",
+          "rag-017"
+        ]
+      },
+      {
+        "type": "scoped",
+        "question": "How do these two papers handle query rewriting before the retrieval step?",
+        "answer": "The multi-turn RAG paper uses a single LLM module to rewrite context-dependent queries into standalone questions, while the legal retrieval paper uses a multi-agent system to generate diverse, complementary reformulations.",
+        "key_facts": [
+          {
+            "fact": "One paper uses a lightweight LLM module to rewrite conversational queries into standalone queries.",
+            "paper_key": "rag-001"
+          },
+          {
+            "fact": "The other paper uses a multi-agent system to generate multiple complementary reformulations of the original query.",
+            "paper_key": "rag-021"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-001",
+          "rag-021"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-001",
+            "quote": "a lightweight LLM-based query rewriting module reformulates them into standalone queries suitable for retrieval.",
+            "location": "3.2 Query-Time Retrieval"
+          },
+          {
+            "paper_key": "rag-021",
+            "quote": "MAS employs a coordinated set of specialised language agents to produce semantically complementary reformulations of the query",
+            "location": "3.3 Multi-Agent Query Understanding System"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "rag-001",
+          "rag-021"
+        ]
+      },
+      {
+        "type": "scoped",
+        "question": "What multi-hop QA datasets do both of these papers use for their evaluations?",
+        "answer": "Both papers evaluate their retrieval methods on three shared multi-hop datasets: MuSiQue, HotpotQA, and 2WikiMultiHopQA.",
+        "key_facts": [
+          {
+            "fact": "Wu et al. (2026) evaluate their KAIR framework on four multi-hop datasets: MuSiQue, HotpotQA, 2WikiMultihopQA, and Bamboogle.",
+            "paper_key": "rag-024"
+          },
+          {
+            "fact": "Marina et al. (2025) evaluate their adaptive retrieval methods on the multi-hop datasets MuSiQue, HotpotQA, and 2WikiMultiHopQA, in addition to several single-hop datasets.",
+            "paper_key": "rag-023"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-023",
+          "rag-024"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-024",
+            "quote": "Following previous work (Shao et al., 2023), we use four multi-hop question answering datasets to evaluate the effectiveness of our method, including MuSiQue (Trivedi et al., 2022), HotpotQA (Yang et al., 2018), 2WikiMultihopQA (2WikiMQA) (Ho et al., 2020), and Bamboogle (Press et al., 2022).",
+            "location": "4 Experimental Methodology > Datasets"
+          },
+          {
+            "paper_key": "rag-023",
+            "quote": "We evaluate on single-hop SQuAD v1.1 (Rajpurkar et al., 2016), Natural Questions (Kwiatkowski et al., 2019), TriviaQA (Joshi et al., 2017) and multi-hop MuSiQue (Trivedi et al., 2022), HotpotQA (Yang et al., 2018), 2WikiMultiHopQA (2wiki) (Ho et al., 2020) QA datasets to ensure real-world query complexity",
+            "location": "4.2 Datasets"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "rag-024",
+          "rag-023"
+        ]
+      },
+      {
+        "type": "scoped",
+        "question": "Both of these papers use DPO to handle noisy contexts, but what exactly is the DPO objective optimizing in each?",
+        "answer": "In the SA-RAG paper, DPO is used to train a model to generate structured tables that maintain semantic faithfulness and metadata consistency. In the Information Bottleneck paper, DPO optimizes a noise filtering policy to compress retrieved passages.",
+        "key_facts": [
+          {
+            "fact": "SA-RAG uses Direct Preference Optimization (DPO) to align the generation of tables with semantic faithfulness and metadata consistency.",
+            "paper_key": "rag-029"
+          },
+          {
+            "fact": "The Information Bottleneck paper uses Direct Preference Optimization (DPO) to train a noise filtering policy.",
+            "paper_key": "rag-020"
+          }
+        ],
+        "required_paper_keys": [
+          "rag-020",
+          "rag-029"
+        ],
+        "evidence": [
+          {
+            "paper_key": "rag-029",
+            "quote": "To address this, we adopt a training-based approach using Direct Preference Optimization (DPO) (Rafailov et al., 2024), which aligns table generation with both semantic faithfulness and metadata consistency.",
+            "location": "3.4 Structure Generation Strategy with Semantic and Structural Consistency"
+          },
+          {
+            "paper_key": "rag-020",
+            "quote": "Hence, the objective for the noise filtering policy πθ(˜x|x, q), which is initialized with πref(˜x|x, q), is as follows:",
+            "location": "3.3.3 Reinforcement Learning"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "rag-029",
+          "rag-020"
+        ]
+      },
+      {
+        "question": "I'm looking at hard compression methods in this paper—what metric does LLMLingua use to evaluate token importance for pruning?",
+        "answer": "The perplexity (PPL) of a small model",
+        "quote": "LLMLingua (Jiang et al., 2023) trains a small model to align with the output of LLM and uses the perplexity (PPL) of the small model as an evaluation for token importance.",
+        "location": "Appendix A.2.2 Hard Compression",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "rag-002",
+        "mentioned_paper_keys": [
+          "rag-002"
+        ]
+      },
+      {
+        "question": "I'm looking at this paper's generation setup—what temperature did they use for the generator during inference?",
+        "answer": "0.7",
+        "quote": "The generator uses a temperature coefficient of 0.7 to balance generation diversity and stability.",
+        "location": "Section 4.1 Experimental Setting, Implementation Details",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "rag-019",
+        "mentioned_paper_keys": [
+          "rag-019"
+        ]
+      },
+      {
+        "question": "I'm looking at their PRF setup in this paper—how many terms do they include in the expanded query?",
+        "answer": "20 terms",
+        "quote": "The top-retrieved documents are then used to generate an expanded query qe with a length of 20 terms.",
+        "location": "Section 4.2 Retrieval Methods",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "rag-012",
+        "mentioned_paper_keys": [
+          "rag-012"
+        ]
+      },
+      {
+        "question": "How many synthetic reasoning instructions did they generate to fine-tune the model in this paper?",
+        "answer": "10,000",
+        "quote": "To train Auto-RAG, we synthesized 10,000 reasoning-based instructions derived from two representative datasets",
+        "location": "Section 4.1 EXPERIMENTAL SETUP",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "rag-022",
+        "mentioned_paper_keys": [
+          "rag-022"
+        ]
+      }
+    ],
+    "visual": [
+      {
+        "feasible": true,
+        "figure_label": "Figure 1",
+        "visual_kind": "plot",
+        "what_to_read": "The figure plots a theoretical 'Optimal' reference point and shows its specific position on the cost and effectiveness axes, which is never mentioned in the caption or body text.",
+        "question": "I recall a paper with scatter plots comparing the retrieval cost and effectiveness of various PRF methods. Where on the axes is the 'Optimal' reference point plotted?",
+        "answer": "The \"Optimal\" point is plotted at the bottom right of each chart, corresponding to the minimum retrieval cost ($10^0$) on the y-axis and the maximum retrieval effectiveness on the x-axis.",
+        "key_facts": [
+          "The Optimal point is placed at the minimum retrieval cost of 10^0 on the y-axis.",
+          "It is placed at the maximum retrieval effectiveness on the x-axis."
+        ],
+        "type": "visual",
+        "paper_key": "rag-012",
+        "page": 6,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 2",
+        "visual_kind": "plot",
+        "what_to_read": "The box plot shows the distribution of input lengths for different tasks, which is the only place that reveals single-hop QA datasets have longer inputs than multi-hop QA datasets.",
+        "question": "Looking at Liu et al. 2025, what does the dataset distribution plot show about how the input lengths of single-hop and multi-hop QA compare?",
+        "answer": "The plot shows that single-hop QA datasets generally feature longer input lengths than multi-hop QA datasets. The median input length for single-hop QA is between 10^3 and 10^4 words, whereas the median for multi-hop QA is tightly clustered around 10^3 words.",
+        "key_facts": [
+          "Single-hop QA datasets have longer input lengths than multi-hop QA datasets.",
+          "The median input length for single-hop QA is between 10^3 and 10^4 words.",
+          "The median input length for multi-hop QA is approximately 10^3 words."
+        ],
+        "type": "visual",
+        "paper_key": "rag-002",
+        "page": 20,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 6",
+        "visual_kind": "plot",
+        "what_to_read": "The figure shows the specific starting recall values for all models and hop counts at 0 conflicting hops, identifying which is highest, which the text does not detail.",
+        "question": "I remember a line plot in one of my RAG papers showing how recall drops as the number of conflicting hops increases. Which model and question type has the highest recall when there are zero conflicting hops, and roughly what is its value?",
+        "answer": "LLaMA2 13B on 2-hop questions has the highest recall at zero conflicting hops, starting at approximately 68.",
+        "key_facts": [
+          "LLaMA2 13B on 2-hop questions has the highest recall at 0 conflicting hops",
+          "The recall value is about 68 (between 65 and 70)"
+        ],
+        "type": "visual",
+        "paper_key": "rag-028",
+        "page": 7,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 9",
+        "visual_kind": "plot",
+        "what_to_read": "The exact number of documents at which the accuracy curves peak for the Base and XL models, which is not stated in the text.",
+        "question": "Looking at Yu et al. 2023, how many retrieved documents are needed to hit peak MMLU accuracy for the Flan-T5 Base model compared to the XL model?",
+        "answer": "The Base model peaks early at 3 documents, whereas the XL model reaches its highest accuracy with 9 documents.",
+        "key_facts": [
+          "The Flan-T5 Base model reaches its peak accuracy at 3 documents.",
+          "The Flan-T5 XL model reaches its peak accuracy at 9 documents."
+        ],
+        "type": "visual",
+        "paper_key": "rag-014",
+        "page": 14,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table 3",
+        "visual_kind": "image table",
+        "what_to_read": "The specific R-Efficacy EM scores for each method under the Relation Perspective, which are needed to identify the highest and lowest performers, are only found in the table.",
+        "question": "I remember a table in one of my papers comparing knowledge editing approaches like MEND and ROME across Entity and Relation perspectives. Under the Relation Perspective for the GPT-2 XL model, which methods achieve the highest and lowest R-Efficacy EM scores?",
+        "answer": "ROME achieves the highest R-Efficacy EM score at 86.7, while KN has the lowest at 0.12.",
+        "key_facts": [
+          "ROME achieves the highest R-Efficacy EM score for GPT-2 XL under the Relation Perspective, with a value of 86.7.",
+          "KN achieves the lowest R-Efficacy EM score in this category, with a value of 0.12."
+        ],
+        "type": "visual",
+        "paper_key": "rag-005",
+        "page": 5,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 12",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific confidence percentages (95% and 25%) assigned to the candidate answers in the top example, which are only visible in the diagram's text boxes.",
+        "question": "Looking at the qualitative examples in Wang et al. 2024, what confidence scores does the system assign to the competing answers for the Alvin and the Chipmunks question?",
+        "answer": "It assigns 95% confidence to the correct answer, Jason Lee, and 25% to its own incorrect internal memory, Zachary Levi.",
+        "key_facts": [
+          "It assigns 95% confidence to Jason Lee",
+          "It assigns 25% confidence to Zachary Levi"
+        ],
+        "type": "visual",
+        "paper_key": "rag-031",
+        "page": 14,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 2",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific ordering of the three sub-layers (Causal Attention, Chunked Cross Attention, Feed Forward) in the Upper Decoder block, which is not explicitly detailed in the text.",
+        "question": "I'm looking for a paper on joint retriever-LM training that has an architecture diagram showing a lower decoder, an upper decoder, and a retriever on the right. In the upper decoder block, what is the exact sequence of the three sub-layers?",
+        "answer": "The sequence starts with Causal Attention, followed by Chunked Cross Attention, and ends with a Feed Forward sub-layer.",
+        "key_facts": [
+          "The sequence begins with Causal Attention.",
+          "The middle sub-layer is Chunked Cross Attention.",
+          "The final sub-layer is Feed Forward."
+        ],
+        "type": "visual",
+        "paper_key": "rag-013",
+        "page": 4,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 5",
+        "visual_kind": "heatmap",
+        "what_to_read": "The specific correlation values between feature groups and the class label for the 2wikimultihop dataset, which are only shown in the heatmap.",
+        "question": "In Marina et al. 2025, which feature group exhibits the strongest absolute correlation with the class label on the 2wikimultihop dataset?",
+        "answer": "Question type shows the strongest correlation with the class label, at a value of 0.41.",
+        "key_facts": [
+          "Question type has the highest correlation with the class label on 2wikimultihop.",
+          "The absolute correlation value is 0.41."
+        ],
+        "type": "visual",
+        "paper_key": "rag-023",
+        "page": 11,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table 1",
+        "visual_kind": "image table",
+        "what_to_read": "The table lists the specific average profile sizes for each LaMP task, which are not detailed in the main text.",
+        "question": "In one of my papers, there's a table breaking down the dataset statistics for the LaMP benchmark. Based on that table, which task has the largest average profile size?",
+        "answer": "LaMP-4 (Personalized News Headline Generation) has the largest average profile size, at 204.59.",
+        "key_facts": [
+          "LaMP-4 (Personalized News Headline Generation) has the largest average profile size.",
+          "The average profile size for LaMP-4 is 204.59."
+        ],
+        "type": "visual",
+        "paper_key": "rag-015",
+        "page": 6,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 4",
+        "visual_kind": "plot",
+        "what_to_read": "The text states that performance diminishes as token length increases, but only the figure shows the specific starting and ending performance values for the two models.",
+        "question": "In the Wei et al. 2024 paper, what does the plot of model performance versus token length show about how Vicuna and Qwen compare?",
+        "answer": "The plot shows that Vicuna starts with a higher peak performance than Qwen at the shortest token lengths, but drops to a much lower minimum performance at its maximum token length.",
+        "key_facts": [
+          "At the shortest token lengths (around 4), Vicuna reaches a higher peak performance (over 70) than Qwen (around 60).",
+          "At its maximum token length (around 12), Vicuna's performance drops below 10, which is lower than Qwen's lowest performance (around 20)."
+        ],
+        "type": "visual",
+        "paper_key": "rag-011",
+        "page": 6,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig. 3",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific example scores used to illustrate the annotation process, such as the senior annotator's final score, are only shown in the figure and are not mentioned in the text.",
+        "question": "One of my papers has a flowchart of a multi-round third-party annotation process for user satisfaction. In the example traced through the diagram, what final score does the senior annotator assign?",
+        "answer": "In the diagram's example, the senior annotator assigns a final score of 1.",
+        "key_facts": [
+          "The senior annotator's final score in the example is 1."
+        ],
+        "type": "visual",
+        "paper_key": "rag-007",
+        "page": 11,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table 5",
+        "visual_kind": "image table",
+        "what_to_read": "The exact top-K setting (top-3) where E2E-AFG's performance peaks for FEVER and WoW, as the text only mentions that performance 'in some cases declines' without specifying where the peak occurs.",
+        "question": "In Jiang et al. 2024, when evaluating the impact of the number of retrieved passages, at which top-K setting does the E2E-AFG model's performance peak for the FEVER and WoW datasets?",
+        "answer": "The model's performance peaks at top-3 for both datasets, before dropping slightly when increased to top-5.",
+        "key_facts": [
+          "E2E-AFG achieves its highest scores on both FEVER and WoW when using top-3 retrieved passages.",
+          "The model's performance on both datasets decreases when the number of passages is increased to top-5."
+        ],
+        "type": "visual",
+        "paper_key": "rag-027",
+        "page": 9,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 2",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific candidate answers (palm, ficus, pine, ferns) and the final selection (ficus) in the Step 3 example are only shown in the figure's visual elements, not in the text or caption.",
+        "question": "I'm thinking of a diagram in my library showing a three-step architecture where an MLLM acts as both search engine and generator. In the example it illustrates, what four candidate answers are shown at the final generation step, and which one is chosen?",
+        "answer": "The four candidate answers shown are palm, ficus, pine, and ferns, with ficus being the chosen answer.",
+        "key_facts": [
+          "The candidate answers shown are palm, ficus, pine, and ferns.",
+          "Ficus is the chosen answer."
+        ],
+        "type": "visual",
+        "paper_key": "rag-016",
+        "page": 3,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 4",
+        "visual_kind": "chart",
+        "what_to_read": "The specific trend and peak document count for Standard RAG on HotpotQA, which the text only describes generally as having more fluctuation than Auto-RAG.",
+        "question": "In the Auto-RAG paper, what does the QA performance chart show about how Standard RAG's exact match score on HotpotQA responds to increasing document counts?",
+        "answer": "Standard RAG's score fluctuates as the document count increases, reaching its peak at 4 documents per iteration before decreasing at 5.",
+        "key_facts": [
+          "Standard RAG's exact match score on HotpotQA peaks at 4 documents per iteration.",
+          "The score decreases when moving from 4 to 5 documents per iteration."
+        ],
+        "type": "visual",
+        "paper_key": "rag-022",
+        "page": 8,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 1",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific components that receive data arrows from the Chat History / Session DB, which are not detailed in the page's text.",
+        "question": "In that flowchart of a hierarchical RAG pipeline I have, which components directly receive data from the chat history database?",
+        "answer": "The chat history database feeds directly into the API Orchestrator and the LLM Generation component.",
+        "key_facts": [
+          "The Chat History / Session DB provides input to the API Orchestrator.",
+          "The Chat History / Session DB provides input to the LLM Generation component."
+        ],
+        "type": "visual",
+        "paper_key": "rag-001",
+        "page": 2,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 3",
+        "visual_kind": "image table",
+        "what_to_read": "That the mismatched entity with scattered patches (highlighted with a red box) is consistently the third retrieved image, which the text does not specify.",
+        "question": "In my copy of Qi et al. 2024, which of the retrieved images in the visual token refinement examples shows a scattered patch distribution from a mismatched entity?",
+        "answer": "The third retrieved image (Retrieved Img 3) consistently shows the mismatched entity and scattered patches.",
+        "key_facts": [
+          "Retrieved Img 3"
+        ],
+        "type": "visual",
+        "paper_key": "rag-030",
+        "page": 8,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table 9",
+        "visual_kind": "image table",
+        "what_to_read": "The specific features and their weights for the example queries are only listed in the table itself, not in the main text.",
+        "question": "I have a paper with a table showing top latent bag-of-concepts features for example queries. For the query about Betelgeuse going supernova, what comedian is mentioned in one of the features, and what is its weight?",
+        "answer": "The comedian mentioned is Rodney Dangerfield, and the feature has a weight of 3.47.",
+        "key_facts": [
+          "Rodney Dangerfield",
+          "3.47"
+        ],
+        "type": "visual",
+        "paper_key": "rag-006",
+        "page": 7,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 5",
+        "visual_kind": "plot",
+        "what_to_read": "The text provides the fitted equation for the mixed scaling law, but only the plot shows the specific range of training pairs tested (up to 1M) and visually confirms that the 7B model maintains the lowest entropy across this entire range.",
+        "question": "For the mixed scaling law in Huang et al. 2024, how do the different model sizes compare as the number of training pairs increases?",
+        "answer": "All models show a decrease in contrastive entropy as training pairs increase up to 1M, with the 7B model consistently achieving the lowest entropy across the entire range.",
+        "key_facts": [
+          "Contrastive entropy decreases for all model sizes as training pairs increase from 250K to 1M.",
+          "The 7B model consistently has the lowest entropy across the plotted data range."
+        ],
+        "type": "visual",
+        "paper_key": "rag-008",
+        "page": 8,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 5",
+        "visual_kind": "plot",
+        "what_to_read": "The text and caption note that un-normalized priority sampling has higher variance than MC in the dependent case, but only the right-hand plot shows that it actually achieves lower variance than MC in the independent case.",
+        "question": "In my Liévin et al. 2022 paper, looking at the plots comparing estimator variances, how does un-normalized priority sampling compare to standard Monte Carlo when the values are sampled independently of the weights?",
+        "answer": "The plot shows that un-normalized priority sampling has a narrower confidence interval, meaning it achieves lower variance than standard Monte Carlo in the independent case.",
+        "key_facts": [
+          "In the independent case, the confidence interval for un-normalized priority sampling is narrower than for standard Monte Carlo."
+        ],
+        "type": "visual",
+        "paper_key": "rag-017",
+        "page": 15,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 4",
+        "visual_kind": "plot",
+        "what_to_read": "The text explicitly claims that CoRAG demonstrates a 'consistent upward trend' on both datasets, but the figure shows its accuracy on the NQ dataset actually drops slightly between 3 and 5 documents. The exact values for this dip are only printed on the plot.",
+        "question": "There's a line plot in one of my RAG papers showing how the number of documents affects accuracy. The authors claim their model shows a consistent upward trend on both datasets, but the plot actually shows a tiny dip when going from 3 to 5 documents. Which dataset does this happen on, and what are the exact values?",
+        "answer": "The dip occurs on the NQ dataset, where CoRAG's accuracy drops from 72.49% at 3 documents to 72.46% at 5 documents.",
+        "key_facts": [
+          "The proposed model's accuracy dips on the NQ dataset.",
+          "The accuracy drops from 72.49% at 3 documents to 72.46% at 5 documents."
+        ],
+        "type": "visual",
+        "paper_key": "rag-019",
+        "page": 7,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 8",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific content of the retrieved documents in the initialization step, specifically the distractor document about Nirvana, which is not mentioned in the text's description of the case study.",
+        "question": "In the case study diagram in Wu et al. 2026, what band besides Coldplay is described in the initially retrieved documents?",
+        "answer": "Nirvana.",
+        "key_facts": [
+          "The retrieved documents in the KAIR Initialization step include a document about the band Nirvana."
+        ],
+        "type": "visual",
+        "paper_key": "rag-024",
+        "page": 14,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 2",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific example values in the 'Issue Type' column of the generated table are only visible in the diagram.",
+        "question": "In the main model overview diagram of a RAG framework extracting tables from noisy conversations, what three issue types are listed in the example table?",
+        "answer": "The example table lists Installation, OS Error, and Permission as the issue types.",
+        "key_facts": [
+          "The example table includes Installation as an issue type.",
+          "The example table includes OS Error as an issue type.",
+          "The example table includes Permission as an issue type."
+        ],
+        "type": "visual",
+        "paper_key": "rag-029",
+        "page": 4,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 8",
+        "visual_kind": "chart",
+        "what_to_read": "The specific peak value of the question length histogram and its corresponding frequency, as the text only provides a broad 10-20 word range.",
+        "question": "In Wei et al.'s MLaKE paper, what is the most common question length, and roughly how many questions have that length?",
+        "answer": "The most common question length is 14 words, which occurs in just under 200 questions.",
+        "key_facts": [
+          "The most frequent question length is 14 words.",
+          "The frequency of this most common length is between 175 and 200."
+        ],
+        "type": "visual",
+        "paper_key": "rag-011",
+        "page": 16,
+        "pattern": "interpretation"
+      }
+    ],
+    "conversation": [
+      {
+        "type": "conversation",
+        "question": "Which of my papers compress the retrieved context into a single token?",
+        "length": 3,
+        "seed_cluster": "context_compression_reranking",
+        "focus_paper_keys": [
+          "rag-026",
+          "rag-031",
+          "rag-018",
+          "rag-001",
+          "rag-021"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers compress the retrieved context into a single token?",
+            "kind": "set",
+            "intent": "Papers that compress the retrieved context into a single token",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What is the only trainable part in that setup?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The modality bridge is the only trainable component in xRAG.",
+                "paper_key": "rag-018",
+                "quote": "In xRAG, the modality bridge is the only trainable component, while the retriever and language model remain frozen."
+              }
+            ]
+          },
+          {
+            "question": "Instead of training a new component, how does the paper on SQL and API generation filter the chunks?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "The LLM evaluates each chunk's relevance individually using a 0.2 threshold.",
+                "paper_key": "rag-026",
+                "quote": "the LLM evaluates the relevance of each retrieved chunk individually using a relevance threshold of 0.2."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers propose new iterative retrieval frameworks and evaluate them on multi-hop QA datasets?",
+        "length": 3,
+        "seed_cluster": "iterative_retrieval",
+        "focus_paper_keys": [
+          "rag-023",
+          "rag-025",
+          "rag-022",
+          "rag-030",
+          "rag-024"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers propose new iterative retrieval frameworks and evaluate them on multi-hop QA datasets?",
+            "kind": "set",
+            "intent": "Papers proposing new iterative retrieval frameworks and evaluating them on multi-hop question answering datasets",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What specific LLMs did the evolving index one use as backbones?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The framework was implemented using Qwen2.5-7B-Instruct and Llama3.1-8B-Instruct as backbone models.",
+                "paper_key": "rag-024",
+                "quote": "We implemented KAIR using Qwen2.5-7B-Instruct (Yang et al., 2024) and Llama3.1-8B-Instruct (Dubey et al., 2024) as the backbone models."
+              }
+            ]
+          },
+          {
+            "question": "And which models did the autonomous one use to synthesize its training data?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "It used Llama-3-8B-Instruct to synthesize the reasoning process and Qwen1.5-32B-Chat to craft the rewritten queries.",
+                "paper_key": "rag-022",
+                "quote": "We employed Llama-3-8B-Instruct5 (Dubey et al., 2024) to synthesize the reasoning process and utilized Qwen1.5-32B-Chat 6 (Bai et al., 2023) for crafting the rewritten queries."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers evaluate RAG robustness to noisy or imperfect context?",
+        "length": 5,
+        "seed_cluster": "noisy_context_robustness",
+        "focus_paper_keys": [
+          "rag-024",
+          "rag-030",
+          "rag-019",
+          "rag-031",
+          "rag-026"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers evaluate RAG robustness to noisy or imperfect context?",
+            "kind": "set",
+            "intent": "Papers evaluating or improving the robustness of Retrieval-Augmented Generation systems to noisy, irrelevant, or imperfect retrieved context.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those specifically look at knowledge conflicts?",
+            "kind": "set",
+            "intent": "Papers evaluating RAG robustness to noisy or imperfect context that specifically focus on resolving knowledge conflicts between the LLM's internal memory and the retrieved external sources.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "In the one by Wang et al., how often is the internal knowledge correct when a conflict happens?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "In conflicting cases, the LLM's internal knowledge is correct 47.4% of the time.",
+                "paper_key": "rag-031",
+                "quote": "Among the conflicting cases, the internal knowledge is correct on 47.4% of them, while the external knowledge is correct on the remaining 52.6%."
+              }
+            ]
+          },
+          {
+            "question": "What LLMs did they test that on?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              2,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "They tested their approach on Claude 3.5 Sonnet, Gemini 1.5 Pro, Mistral-Large, and Mistral-Nemo.",
+                "paper_key": "rag-031",
+                "quote": "We conduct experiments on advanced proprietary and open-source LLMs of different scales, including Claude 3.5 Sonnet ( claude-3-5-sonnet@20240620), Gemini 1.5 Pro (gemini-1.5-pro-002), Mistral-Large ( 128B; version 2407 ), and Mistral-Nemo (12B; version 2407 )."
+              }
+            ]
+          },
+          {
+            "question": "Did they find that lower retrieval precision increases the conflict rate for all of those models?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Yes, lower retrieval precision generally increases knowledge conflicts.",
+                "paper_key": "rag-031",
+                "quote": "Lower retrieval precision increases knowledge conflicts in general."
+              },
+              {
+                "fact": "This trend applies across the different LLMs they evaluated.",
+                "paper_key": "rag-031",
+                "quote": "This trend is generally applicable to the studied LLMs with different training processes."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers jointly train the retriever and the language model?",
+        "length": 5,
+        "seed_cluster": "retriever_training",
+        "focus_paper_keys": [
+          "rag-019",
+          "rag-013",
+          "rag-016",
+          "rag-017",
+          "rag-015"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers jointly train the retriever and the language model?",
+            "kind": "set",
+            "intent": "Papers discussing joint training of the retriever and the language model or generator.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How does the one using multi-agent reinforcement learning optimize its reranker?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "It uses a GRPO-style optimization within the MARL framework.",
+                "paper_key": "rag-019",
+                "quote": "we propose a GRPO-style optimization for the reranker within a MARL framework"
+              }
+            ]
+          },
+          {
+            "question": "Are there any in that group that focus on medical question answering?",
+            "kind": "set",
+            "intent": "Papers discussing joint training of the retriever and the language model or generator that focus on medical question answering.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What accuracy did it achieve on the USMLE benchmark?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "It scored 55.0% on the MedQA-USMLE dataset.",
+                "paper_key": "rag-017",
+                "quote": "On the challenging MedQA-USMLE, we score 55.0%: a new state-of-the-art in the open-domain setting."
+              }
+            ]
+          },
+          {
+            "question": "What datasets did the multi-agent model evaluate on?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "It evaluated on PopQA, TriviaQA, Natural Questions, and ASQA.",
+                "paper_key": "rag-019",
+                "quote": "Specifically, we evaluate on PopQA (Mallen et al., 2023), TriviaQA (Joshi et al., 2017), Natural Questions (NQ) (Kwiatkowski et al., 2019), ASQA (Stelmakh et al., 2022)."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers propose methods for compressing the retrieved context in RAG?",
+        "length": 8,
+        "seed_cluster": "context_compression_reranking",
+        "focus_paper_keys": [
+          "rag-030",
+          "rag-026",
+          "rag-020",
+          "rag-018",
+          "rag-031"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers propose methods for compressing the retrieved context in RAG?",
+            "kind": "set",
+            "intent": "Papers proposing methods for compressing the retrieved context in retrieval-augmented generation.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How much do they manage to shrink the text down?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "xRAG reduces the token count from 175.1 to a single token.",
+                "paper_key": "rag-018",
+                "quote": "reduces the token count drastically—from 175.1 to a single token"
+              },
+              {
+                "fact": "The information bottleneck approach achieves a 2.5% compression rate.",
+                "paper_key": "rag-020",
+                "quote": "achieve a 2.5% significant compression rate"
+              }
+            ]
+          },
+          {
+            "question": "What kind of computational savings does the single-token approach get?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "It reduces total FLOPs by a factor of 3.53.",
+                "paper_key": "rag-018",
+                "quote": "reduces total FLOPs by a factor of 3.53"
+              }
+            ]
+          },
+          {
+            "question": "Are there any that focus on filtering out irrelevant noise instead of just compressing it?",
+            "kind": "set",
+            "intent": "Papers focusing on filtering out irrelevant noise from the retrieved context in retrieval-augmented generation, distinct from pure compression methods.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those specifically address conflicts between the retrieved text and the model's internal memory?",
+            "kind": "set",
+            "intent": "Papers focusing on filtering out irrelevant noise from the retrieved context that specifically address knowledge conflicts between the retrieved text and the large language model's internal memory.",
+            "refers_to": [
+              4
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What LLMs did that conflict-resolution paper evaluate on?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "The framework was evaluated on Claude 3.5 Sonnet (claude-3-5-sonnet@20240620), Gemini 1.5 Pro (gemini-1.5-pro-002), Mistral-Large (128B; version 2407), and Mistral-Nemo (12B; version 2407).",
+                "paper_key": "rag-031",
+                "quote": "Claude 3.5 Sonnet ( claude-3-5-sonnet@20240620), Gemini 1.5 Pro (gemini-1.5-pro-002), Mistral-Large ( 128B; version 2407 ), and Mistral-Nemo (12B; version 2407 )."
+              }
+            ]
+          },
+          {
+            "question": "Did the authors of the single-token compression paper test on any of those same model families?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              2,
+              3,
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "The single-token compression method was tested on Mistral-7b [26] and Mixtral-8x7b [27].",
+                "paper_key": "rag-018",
+                "quote": "Mistral-7b [ 26] and Mixtral-8x7b [ 27]"
+              }
+            ]
+          },
+          {
+            "question": "How did the conflict-resolution method perform when all the retrieved passages were completely unhelpful?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "The method matches or exceeds the performance of LLMs without RAG under worst-case scenarios.",
+                "paper_key": "rag-031",
+                "quote": "matches or exceeds the performance of LLMs without RAG under worst-case scenarios"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at iterative or adaptive retrieval?",
+        "length": 8,
+        "seed_cluster": "iterative_retrieval",
+        "focus_paper_keys": [
+          "rag-025",
+          "rag-024",
+          "rag-023",
+          "rag-026",
+          "rag-021"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at iterative or adaptive retrieval?",
+            "kind": "set",
+            "intent": "Papers discussing iterative or adaptive retrieval methods for RAG.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How does the one using evolving indices decide when to stop retrieving?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The model makes a judgment of sufficient or insufficient to decide if retrieval should continue.",
+                "paper_key": "rag-024",
+                "quote": "This judgment, classified as either sufficient or insufficient, determines whether the iterative retrieval should continue."
+              }
+            ]
+          },
+          {
+            "question": "Are there any others that try to adaptively decide if retrieval is even needed?",
+            "kind": "set",
+            "intent": "Papers on adaptive retrieval that decide whether to retrieve at all, such as based on uncertainty or external features, rather than just when to stop.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What did the study comparing uncertainty estimation to recent pipelines find about efficiency?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "Uncertainty estimation techniques frequently beat complex pipelines in efficiency and self-knowledge while keeping comparable QA performance.",
+                "paper_key": "rag-025",
+                "quote": "Our findings show that uncertainty estimation techniques often outperform complex pipelines in terms of efficiency and self-knowledge, while maintaining comparable QA performance."
+              }
+            ]
+          },
+          {
+            "question": "Does the paper proposing LLM-independent methods use the same base model for its experiments?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "The LLM-independent approach uses LLaMA 3.1-8B-Instruct.",
+                "paper_key": "rag-023",
+                "quote": "We use LLaMA 3.1-8B-Instruct (Dubey et al., 2024) and the BM25 retriever (Robertson et al., 1994) as the main components of our approach"
+              },
+              {
+                "fact": "The uncertainty estimation study also uses the LLaMA 3.1-8b-instruct model.",
+                "paper_key": "rag-025",
+                "quote": "We use the LLaMA 3.1-8b-instruct model (Dubey et al., 2024) with the default generation parameters for all experiments."
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers focus on handling noisy or irrelevant context?",
+            "kind": "set",
+            "intent": "Papers focusing on robustness to noisy context or filtering irrelevant information in RAG.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How does the evolving index method from earlier deal with that noise?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              2,
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "The index anchors more related key pieces of information as retrieval progresses to alleviate context noise.",
+                "paper_key": "rag-024",
+                "quote": "Further analysis shows that, as the retrieval process progresses, the index anchors an increasing number of related key pieces of information into the index, so as to alleviate the context noise"
+              }
+            ]
+          },
+          {
+            "question": "Do any of the other iterative approaches explicitly filter out irrelevant chunks?",
+            "kind": "set",
+            "intent": "Papers that combine iterative or adaptive retrieval with explicit noise filtering or relevance filtering of retrieved chunks.",
+            "refers_to": [
+              1,
+              6
+            ],
+            "key_facts": []
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at handling noisy or imperfect retrieved context?",
+        "length": 12,
+        "seed_cluster": "noisy_context_robustness",
+        "focus_paper_keys": [
+          "rag-024",
+          "rag-031",
+          "rag-027",
+          "rag-026",
+          "rag-020"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at handling noisy or imperfect retrieved context?",
+            "kind": "set",
+            "intent": "Papers addressing robustness to noisy or imperfect context (rag-020, rag-024, rag-027, rag-028, rag-029, rag-031).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those focus on conflicts between the retrieved text and the LLM's internal memory?",
+            "kind": "set",
+            "intent": "Papers addressing robustness to noisy context specifically focusing on knowledge conflicts between internal and external knowledge (rag-028, rag-031).",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "In the one from Google Cloud, how often was the internal memory actually right when they disagreed?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Internal knowledge is correct in 47.4% of conflicting cases, while external knowledge is correct in 52.6%.",
+                "paper_key": "rag-031",
+                "quote": "Among the conflicting cases, the internal knowledge is correct on 47.4% of them, while the external knowledge is correct on the remaining 52.6%."
+              }
+            ]
+          },
+          {
+            "question": "What about the ones from my first query that try to filter out the irrelevant information before generation?",
+            "kind": "set",
+            "intent": "Papers addressing noisy context by filtering out irrelevant information before generation (rag-020, rag-027).",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How does the end-to-end model get its silver labels for training the filter?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "It uses String Inclusion, Lexical Overlap, and Conditional Cross-Mutual Information.",
+                "paper_key": "rag-027",
+                "quote": "(i) String Inclusion (STRINC): checking if the context directly contains the ground truth answer; (ii) Lexical Overlap (LEXICAL): measuring the overlap of words between the context and the ground truth answer; and (iii) Conditional Cross -Mutual Information (CXMI): assessing the likelihood of the generator producing the ground truth answer given the context."
+              }
+            ]
+          },
+          {
+            "question": "And what compression rate did the information bottleneck approach achieve?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "It achieved a 2.5% compression rate and up to a 3.2 improvement in exact answer match.",
+                "paper_key": "rag-020",
+                "quote": "We achieve a 2.5% significant compression rate and a 3.2 improvement of exact answer match at most."
+              }
+            ]
+          },
+          {
+            "question": "Do any of my papers apply this kind of noise filtering or refinement during iterative retrieval?",
+            "kind": "set",
+            "intent": "Papers combining iterative retrieval with context refinement, filtering, or anchoring to handle noise (rag-024).",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How does that framework decide when to stop retrieving?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4,
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "It uses a knowledge sufficiency judgment classified as either sufficient or insufficient.",
+                "paper_key": "rag-024",
+                "quote": "This judgment, classified as either sufficient or insufficient, determines whether the iterative retrieval should continue."
+              }
+            ]
+          },
+          {
+            "question": "What other papers do I have on iterative or adaptive retrieval?",
+            "kind": "set",
+            "intent": "Papers focusing on iterative or adaptive retrieval (rag-022, rag-023, rag-024, rag-025, rag-026).",
+            "refers_to": [
+              7
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those evaluate on generating structured API calls or SQL?",
+            "kind": "set",
+            "intent": "Papers on iterative or adaptive retrieval evaluating on SQL or REST API call generation (rag-026).",
+            "refers_to": [
+              7,
+              9
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What was the exact match accuracy for their iterative method on the combined SQL and API task?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7,
+              9,
+              10
+            ],
+            "key_facts": [
+              {
+                "fact": "The iterative method achieved 10.29% exact match accuracy, compared to 7.45% for the standard approach.",
+                "paper_key": "rag-026",
+                "quote": "Iterative Retrieval RAG achieves higher exact match accuracy than Standard RAG (10.29% vs. 7.45%)"
+              }
+            ]
+          },
+          {
+            "question": "What LLMs did they test that Google Cloud conflict resolution method on?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "They tested it on Claude, Gemini, and Mistral.",
+                "paper_key": "rag-031",
+                "quote": "Our experiments with various LLMs (Claude, Gemini and Mistral), demonstrate superior performance of ASTUTE RAG compared to previous RAG approaches designed for robustness"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers train the retriever and the language model jointly from scratch?",
+        "length": 12,
+        "seed_cluster": "retriever_training",
+        "focus_paper_keys": [
+          "rag-015",
+          "rag-019",
+          "rag-016",
+          "rag-017",
+          "rag-013"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers train the retriever and the language model jointly from scratch?",
+            "kind": "set",
+            "intent": "Papers that train the retriever and the language model jointly from scratch.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What loss function do they use for the retrieval component?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The retriever component is trained using the LambdaRank loss.",
+                "paper_key": "rag-013",
+                "quote": "To train the parameters of the retriever component, we adapt the widely-used LambdaRank loss"
+              }
+            ]
+          },
+          {
+            "question": "Are there any others that treat the two components as cooperative decision-makers instead?",
+            "kind": "set",
+            "intent": "Papers that jointly optimize the retriever and language model by treating them as cooperative decision-makers.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How many samples did they use to train it?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "The model was trained on approximately 10K PopQA samples.",
+                "paper_key": "rag-019",
+                "quote": "despite being trained on only around 10K PopQA samples, CoRAG significantly outperforms baselines"
+              }
+            ]
+          },
+          {
+            "question": "Do I have anything that optimizes the retrieval model using variational inference?",
+            "kind": "set",
+            "intent": "Papers that optimize retrieval-augmented models using variational inference.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How did that approach perform against Med-PaLM?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "It outperformed Med-PaLM by +5.3% on the MedMCQA dataset while using 2.500 times fewer parameters.",
+                "paper_key": "rag-017",
+                "quote": "we outperform the domain-tuned Med-PaLM by +5.3% despite using 2.500× fewer parameters."
+              }
+            ]
+          },
+          {
+            "question": "Which papers focus on optimizing the retriever specifically to personalize the generated text?",
+            "kind": "set",
+            "intent": "Papers that focus on optimizing the retrieval model for the purpose of personalizing large language models.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What specific methods do they propose for that optimization?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "They propose two algorithms: one using reinforcement learning with a reward function based on a personalized generation metric, and another using knowledge distillation from the LLM to the retrieval model.",
+                "paper_key": "rag-015",
+                "quote": "one based on reinforcement learning whose reward function is defined using any arbitrary metric for personalized generation and another based on knowledge distillation from the downstream LLM to the retrieval model."
+              }
+            ]
+          },
+          {
+            "question": "What about integrating the retriever directly into a multimodal model for visual QA?",
+            "kind": "set",
+            "intent": "Papers that integrate a retrieval module directly into a multimodal model for visual question answering.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How does the built-in search engine in the autoregressive one map to the external knowledge?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              9
+            ],
+            "key_facts": [
+              {
+                "fact": "It generates document identifiers autoregressively, with each identifier corresponding to a document in the knowledge base.",
+                "paper_key": "rag-016",
+                "quote": "directly generates the document identifier in an autoregressive manner, where each identifier corresponds to a document within the knowledge base."
+              }
+            ]
+          },
+          {
+            "question": "Which of the from-scratch or cooperative models evaluate on book datasets?",
+            "kind": "set",
+            "intent": "Papers among those that train from scratch or as cooperative agents that evaluate on datasets containing books.",
+            "refers_to": [
+              1,
+              3
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How long are the documents in those datasets?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              11
+            ],
+            "key_facts": [
+              {
+                "fact": "The documents in the PG19 and Books3 datasets typically contain 105 tokens or more.",
+                "paper_key": "rag-013",
+                "quote": "PG19 and Books3, where documents typically contain 105 tokens or more."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at compressing the retrieved context before generation?",
+        "length": 3,
+        "seed_cluster": "context_compression_reranking",
+        "focus_paper_keys": [
+          "rag-001",
+          "rag-018",
+          "rag-030",
+          "rag-021",
+          "rag-019"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at compressing the retrieved context before generation?",
+            "kind": "set",
+            "intent": "Papers proposing or discussing methods to compress retrieved context for RAG",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the one doing extreme compression, how many tokens do they actually reduce the documents to?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The method reduces the document token count from 175.1 down to a single token.",
+                "paper_key": "rag-018",
+                "quote": "xRAG not only reduces the token count drastically—from 175.1 to a single token—but also maintains robust performance levels."
+              }
+            ]
+          },
+          {
+            "question": "How much does that save in total FLOPs compared to the standard uncompressed baseline?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "It reduces total FLOPs by a factor of 3.53 compared to the uncompressed model.",
+                "paper_key": "rag-018",
+                "quote": "In terms of efficiency, xRAG reduces total FLOPs by a factor of 3.53 compared to the uncompressed RAG model."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers propose adaptive retrieval methods that avoid using the LLM's internal state or outputs?",
+        "length": 3,
+        "seed_cluster": "iterative_retrieval",
+        "focus_paper_keys": [
+          "rag-030",
+          "rag-013",
+          "rag-023",
+          "rag-026",
+          "rag-029"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers propose adaptive retrieval methods that avoid using the LLM's internal state or outputs?",
+            "kind": "set",
+            "intent": "Papers proposing adaptive retrieval methods that do not rely on LLM internal states or outputs, specifically rag-023.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How many of these external features did they test, and what are some examples?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "They tested 27 features divided into 7 groups.",
+                "paper_key": "rag-023",
+                "quote": "We investigated 27 features, organized into 7 groups, and their hybrid combinations."
+              },
+              {
+                "fact": "One example is graph features, which use the number of triples for entities in a knowledge graph.",
+                "paper_key": "rag-023",
+                "quote": "Graph features capture information about the entities in question from a knowledge graph, including the minimum, maximum, and mean number of triples per subject and object"
+              },
+              {
+                "fact": "Another example is popularity features, which look at Wikipedia page views.",
+                "paper_key": "rag-023",
+                "quote": "Popularity features include the minimum, maximum, and mean number of Wikipedia page views per entity in the question."
+              }
+            ]
+          },
+          {
+            "question": "Instead of just deciding when to retrieve, do any of the others build intermediate structures like tables to filter out noise from the context?",
+            "kind": "set",
+            "intent": "Papers other than rag-023 that construct intermediate structured representations (like tables) to handle noisy context in RAG, specifically rag-029.",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": []
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers explore knowledge conflicts between the LLM's internal memory and the retrieved evidence?",
+        "length": 5,
+        "seed_cluster": "noisy_context_robustness",
+        "focus_paper_keys": [
+          "rag-020",
+          "rag-028",
+          "rag-026",
+          "rag-024",
+          "rag-031"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers explore knowledge conflicts between the LLM's internal memory and the retrieved evidence?",
+            "kind": "set",
+            "intent": "Papers focusing on knowledge conflicts between an LLM's parametric/internal memory and external retrieved sources, specifically rag-028 and rag-031.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those uses contrastive decoding to resolve them?",
+            "kind": "set",
+            "intent": "Out of the previously identified papers on knowledge conflicts, the one that proposes a contrastive decoding method (Conflict-Disentangle Contrastive Decoding), which is rag-028.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How much does that approach improve Recall?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [],
+            "key_facts": [
+              {
+                "fact": "The contrastive decoding method yields an average Recall improvement of 2.35% and 2.41% across two datasets.",
+                "paper_key": "rag-028",
+                "quote": "with an average Recall improvement of 2.35% and 2.41% on two datasets."
+              }
+            ]
+          },
+          {
+            "question": "In the other paper from my first question, how often is the internal knowledge actually right when they clash?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [],
+            "key_facts": [
+              {
+                "fact": "When conflicts occur, the internal knowledge is correct 47.4% of the time, and the external knowledge is correct 52.6% of the time.",
+                "paper_key": "rag-031",
+                "quote": "the internal knowledge is correct on 47.4% of them, while the external knowledge is correct on the remaining 52.6%."
+              }
+            ]
+          },
+          {
+            "question": "Instead of resolving those clashes during generation to improve recall like those two do, which of my papers filters the noise beforehand using information bottleneck theory?",
+            "kind": "set",
+            "intent": "Papers that address noisy context by filtering it before generation using information bottleneck theory, specifically rag-020.",
+            "refers_to": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "key_facts": []
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers optimize the retriever using reinforcement learning or preference alignment?",
+        "length": 5,
+        "seed_cluster": "retriever_training",
+        "focus_paper_keys": [
+          "rag-019",
+          "rag-013",
+          "rag-016",
+          "rag-014",
+          "rag-017"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers optimize the retriever using reinforcement learning or preference alignment?",
+            "kind": "set",
+            "intent": "Papers that optimize the retriever using reinforcement learning or preference alignment/optimization, such as CoRAG (rag-019), ReAuSE (rag-016), and the Salemi et al. optimization methods paper (rag-015).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What specific algorithms do the visual QA one and the cooperative one use for that?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The visual QA model employs a direct preference optimization (DPO) algorithm.",
+                "paper_key": "rag-016",
+                "quote": "we employ a direct preference optimization (DPO) algorithm"
+              },
+              {
+                "fact": "The cooperative model optimizes the reranker using a group-relative preference framework aligned with GRPO.",
+                "paper_key": "rag-019",
+                "quote": "optimize the reranker in a group-relative preference framework aligned with GRPO"
+              }
+            ]
+          },
+          {
+            "question": "Are there any that instead train the retriever to act as a generic plug-in for frozen black-box models?",
+            "kind": "set",
+            "intent": "Papers that train the retriever to act as a generic plug-in for frozen or black-box language models, specifically AAR (rag-014).",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How does that one get the preference signals for training?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "It uses fusion-in-decoder attention scores (Izacard and Grave, 2021a) to annotate documents preferred by the language model.",
+                "paper_key": "rag-014",
+                "quote": "utilize its fusion-in-decoder attention scores (Izacard and Grave, 2021a) to annotate LM-preferred documents."
+              }
+            ]
+          },
+          {
+            "question": "What datasets were used to evaluate the DPO method and that plug-in approach?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              2,
+              3,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "The DPO method was evaluated on two datasets: OKVQA and A-OKVQA.",
+                "paper_key": "rag-016",
+                "quote": "two representative OKVQA and A-OKVQA datasets"
+              },
+              {
+                "fact": "The plug-in approach was evaluated on MMLU (Hendrycks et al., 2021) and PopQA (Mallen et al., 2022).",
+                "paper_key": "rag-014",
+                "quote": "choose MMLU (Hendrycks et al., 2021) and PopQA (Mallen et al., 2022) as target tasks"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at compressing the retrieved context to reduce noise or token usage?",
+        "length": 8,
+        "seed_cluster": "context_compression_reranking",
+        "focus_paper_keys": [
+          "rag-026",
+          "rag-001",
+          "rag-018",
+          "rag-021",
+          "rag-020"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at compressing the retrieved context to reduce noise or token usage?",
+            "kind": "set",
+            "intent": "Papers in the library that discuss context compression or noise filtering in retrieval-augmented generation.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How small do they manage to get the context in the information bottleneck one?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The information bottleneck approach achieves a 2.5% compression rate.",
+                "paper_key": "rag-020",
+                "quote": "We achieve a 2.5% significant compression rate and a 3.2 improvement of exact answer match at most."
+              }
+            ]
+          },
+          {
+            "question": "And what about the one using modality fusion?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The modality fusion method eliminates the need for textual counterparts by merging embeddings directly into the language model's representation space.",
+                "paper_key": "rag-018",
+                "quote": "Through a modality fusion approach, xRAG effectively merges these embeddings into the language model’s representation space, eliminating the need for their textual counterparts and achieving an extreme compression rate."
+              },
+              {
+                "fact": "The modality bridge is the only component that requires training.",
+                "paper_key": "rag-018",
+                "quote": "In xRAG, the modality bridge is the only trainable component, while the retriever and language model remain frozen."
+              }
+            ]
+          },
+          {
+            "question": "How much does that actually save on compute?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "The modality fusion approach reduces total FLOPs by a factor of 3.53 compared to an uncompressed model.",
+                "paper_key": "rag-018",
+                "quote": "In terms of efficiency, xRAG reduces total FLOPs by a factor of 3.53 compared to the uncompressed RAG model."
+              }
+            ]
+          },
+          {
+            "question": "Do I have any papers that try to balance this by keeping full documents but retrieving smaller chunks?",
+            "kind": "set",
+            "intent": "Papers in the library that use hierarchical or parent-child retrieval, where fine-grained chunks are retrieved but larger parent documents are used for the generation context, as an alternative to extreme context compression.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How exactly do they segment the text in that SemEval submission?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "The SemEval submission segments documents into overlapping child chunks of three sentences with a stride of two sentences.",
+                "paper_key": "rag-001",
+                "quote": "In our implementation, each child chunk consists of three sentences with a stride of two sentences, resulting in overlapping chunks that preserve local coherence while remaining compact for retrieval."
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers use iterative retrieval instead of just compressing or chunking a single pass?",
+            "kind": "set",
+            "intent": "Papers in the library that focus on iterative or adaptive retrieval methods, contrasting with single-pass context compression or hierarchical chunking.",
+            "refers_to": [
+              1,
+              5
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Does it actually help for the combined SQL and API task in the enterprise software study?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "Iterative retrieval achieves a 10.29% exact match accuracy on the combined SQL and API task, compared to 7.45% for standard retrieval.",
+                "paper_key": "rag-026",
+                "quote": "In the combined SQL query and REST API call setting, Iterative Retrieval RAG achieves higher exact match accuracy than Standard RAG (10.29% vs. 7.45%), while the difference in mock execution success is smaller (68.93% vs. 67.10%)."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers try to improve or expand the queries sent to the retriever?",
+        "length": 8,
+        "seed_cluster": "iterative_retrieval",
+        "focus_paper_keys": [
+          "rag-030",
+          "rag-021",
+          "rag-029",
+          "rag-023",
+          "rag-024"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers try to improve or expand the queries sent to the retriever?",
+            "kind": "set",
+            "intent": "Papers that focus on improving, reformulating, or expanding queries for retrieval.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How does the vision-language one expand the text query?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The text query is expanded by extracting the entity name and a brief description from the retrieved image.",
+                "paper_key": "rag-030",
+                "quote": "we extract its associated entity name and brief description to augment the textual query and disambiguate the anaphoric references."
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers focus on iterative retrieval instead?",
+            "kind": "set",
+            "intent": "Papers focusing on iterative retrieval.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How does the one with evolving indices represent the index?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "The index is represented as a set of keywords and relations formatted as RDF triples.",
+                "paper_key": "rag-024",
+                "quote": "the index is defined as I= (K,R) , where K= {k1, . . . , kn} denotes the set of keywords, and R={r 1, . . . , rm} denotes the set of relations extracted from documents, represented as RDF triples"
+              }
+            ]
+          },
+          {
+            "question": "I have another paper that extracts structures, but from noisy conversations. Which one is that?",
+            "kind": "set",
+            "intent": "Papers that extract structured representations from noisy conversational data for retrieval-augmented generation.",
+            "refers_to": [
+              3,
+              4
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How do they train the model to generate those structures?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "The model is trained to generate structures using Direct Preference Optimization (DPO).",
+                "paper_key": "rag-029",
+                "quote": "we adopt a training-based approach using Direct Preference Optimization (DPO)"
+              }
+            ]
+          },
+          {
+            "question": "Do any of those query improvement papers use a multi-agent system?",
+            "kind": "set",
+            "intent": "Papers focusing on improving or expanding queries that use a multi-agent system.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How do they stabilize the outputs of the agents?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "The system optimizes the multi-agent policy using Generalized Reinforcement Policy Optimization (GRPO).",
+                "paper_key": "rag-021",
+                "quote": "We therefore optimise the unified MAS policy using Generalized Reinforcement Policy Optimization (GRPO)"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at making RAG robust to noisy or imperfect retrieved context?",
+        "length": 12,
+        "seed_cluster": "noisy_context_robustness",
+        "focus_paper_keys": [
+          "rag-020",
+          "rag-026",
+          "rag-030",
+          "rag-029",
+          "rag-031"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at making RAG robust to noisy or imperfect retrieved context?",
+            "kind": "set",
+            "intent": "Papers addressing RAG robustness to noisy or imperfect retrieved context.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those specifically look at knowledge conflicts and evaluate on worst-case scenarios?",
+            "kind": "set",
+            "intent": "Papers addressing RAG robustness to noisy or imperfect retrieved context that specifically look at knowledge conflicts and evaluate on worst-case scenarios.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How does it propose to resolve the conflicts?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "It adaptively draws on the LLM's internal knowledge and then consolidates it with the external sources.",
+                "paper_key": "rag-031",
+                "quote": "ASTUTE RAG first adaptively elicits LLMs’ knowledge and then conducts source-aware knowledge consolidation."
+              }
+            ]
+          },
+          {
+            "question": "Did they test what happens when the retrieval precision is exactly zero?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "Yes, and they found that conflict rates are actually much lower when precision is 0%.",
+                "paper_key": "rag-031",
+                "quote": "Notably, when retrieval precision is 0%, conflict rates tend to be significantly lower."
+              }
+            ]
+          },
+          {
+            "question": "Do any of those noisy context papers focus on multi-turn dialogue?",
+            "kind": "set",
+            "intent": "Papers addressing RAG robustness to noisy or imperfect retrieved context that focus on multi-turn dialogue or conversational data.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What kind of intermediate representation do they use to filter out the irrelevant parts?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "They use tables as a structured and compact representation.",
+                "paper_key": "rag-029",
+                "quote": "SA-RAG uses tables as compact and controllable structured representations."
+              }
+            ]
+          },
+          {
+            "question": "How do they train the generator to produce those?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              5,
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "They use Direct Preference Optimization (DPO) for training.",
+                "paper_key": "rag-029",
+                "quote": "To address this, we adopt a training-based approach using Direct Preference Optimization (DPO)"
+              }
+            ]
+          },
+          {
+            "question": "Are there any papers in my library that use an information bottleneck approach for filtering?",
+            "kind": "set",
+            "intent": "Papers in the library using an information bottleneck approach for noise filtering in RAG.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What compression rate did they manage to hit?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              8
+            ],
+            "key_facts": [
+              {
+                "fact": "They achieved a 2.5% compression rate while improving exact answer matches by up to 3.2.",
+                "paper_key": "rag-020",
+                "quote": "We achieve a 2.5% significant compression rate and a 3.2 improvement of exact answer match at most."
+              }
+            ]
+          },
+          {
+            "question": "What about handling irrelevant information in vision-language models?",
+            "kind": "set",
+            "intent": "Papers addressing robustness to noisy or irrelevant information in retrieval-augmented vision-language models.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How do they get rid of unrelated background objects in the images?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              10
+            ],
+            "key_facts": [
+              {
+                "fact": "They use a query-oriented visual token refinement strategy to filter out extraneous visual information.",
+                "paper_key": "rag-030",
+                "quote": "filters out extraneous visual information, such as unrelated entities presented in images, via a query-oriented visual token refinement strategy."
+              }
+            ]
+          },
+          {
+            "question": "And how do they expand the text query to help with retrieval?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              10,
+              11
+            ],
+            "key_facts": [
+              {
+                "fact": "They extract the entity name and a brief description from each retrieved image to augment the text query.",
+                "paper_key": "rag-030",
+                "quote": "For each retrieved image, we extract its associated entity name and brief description to augment the textual query and disambiguate the anaphoric references."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

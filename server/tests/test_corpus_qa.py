@@ -8,16 +8,53 @@ tier-resolution and set-scoring logic, and the run statistics that decide
 whether two runs differ.
 """
 
+import json
 import unittest
 
 from evals.corpus_qa import grading
 from evals.corpus_qa.harness import ChatResult
-from evals.corpus_qa.paths import MANIFEST_PATH
-from evals.corpus_qa.schema import DEFAULT_TIER, Manifest, Paper, Question, resolve_gold
+from evals.corpus_qa.paths import DATASET_PATH, MANIFEST_PATH, REVIEW_PATH, draft_path
+from evals.corpus_qa.schema import (
+    DEFAULT_TIER,
+    EXPECTED_TYPE_COUNTS,
+    Dataset,
+    Manifest,
+    Paper,
+    Question,
+    resolve_gold,
+)
+from evals.corpus_qa.verify_questions import (
+    FIGURE_NUMBER,
+    answer_matches_quote,
+    apply_edit,
+    names_any_paper,
+    names_paper,
+)
 from evals.text_match import SearchableText
 
 MANIFEST = Manifest.load(MANIFEST_PATH)
+DATASET = Dataset.load(DATASET_PATH)
+PAPERS_BY_KEY = MANIFEST.by_key()
 PERSONAS = sorted({p.persona for p in MANIFEST.papers})
+
+
+def _questions(**match: object) -> list[Question]:
+    return [
+        q
+        for q in DATASET.questions
+        if all(getattr(q, k) == v for k, v in match.items())
+    ]
+
+
+def _graded_units(q: Question) -> list[tuple[str, str, dict]]:
+    """(label, answer kind, gold) for each graded answer: a conversation's
+    turns, or the question itself."""
+    if q.type == "conversation":
+        return [
+            (f"{q.question_id}-t{i}", t["answer_kind"], t)
+            for i, t in enumerate(q.gold["turns"], start=1)
+        ]
+    return [(q.question_id, q.answer_kind, q.gold)]
 
 
 def _paper(key: str, tier: int = 30, persona: str = "biology") -> Paper:
@@ -67,6 +104,239 @@ class TestCorpusManifest(unittest.TestCase):
                 self.assertGreaterEqual(size, 4, f"{persona}/{cluster}: {size}")
             distractors = sum(1 for p in papers if p.role == "distractor")
             self.assertGreaterEqual(distractors, 6, f"{persona}: {distractors}")
+
+
+class TestQuestionDataset(unittest.TestCase):
+    def test_per_persona_type_counts(self) -> None:
+        for persona in PERSONAS:
+            for qtype, expected in EXPECTED_TYPE_COUNTS.items():
+                actual = len(_questions(persona=persona, type=qtype))
+                self.assertEqual(actual, expected, f"{persona}/{qtype}")
+
+    def test_question_ids_unique(self) -> None:
+        ids = [q.question_id for q in DATASET.questions]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_every_referenced_paper_is_in_the_asking_persona_library(self) -> None:
+        for q in DATASET.questions:
+            keys = list(q.mentioned_paper_keys)
+            for _, _, gold in _graded_units(q):
+                for field in (
+                    "paper_keys",
+                    "acceptable_paper_keys",
+                    "required_paper_keys",
+                    "expected_paper_keys",
+                ):
+                    keys += gold.get(field, [])
+                if gold.get("paper_key"):
+                    keys.append(gold["paper_key"])
+                keys += [
+                    f["paper_key"]
+                    for f in gold.get("key_facts", [])
+                    if "paper_key" in f
+                ]
+            for key in keys:
+                self.assertIn(key, PAPERS_BY_KEY, f"{q.question_id}: {key}")
+                self.assertEqual(
+                    PAPERS_BY_KEY[key].persona, q.persona, f"{q.question_id}: {key}"
+                )
+
+    def test_turns_and_mentions_belong_to_their_types(self) -> None:
+        for q in DATASET.questions:
+            self.assertFalse(q.context_turns, q.question_id)
+            self.assertEqual(
+                bool(q.mentioned_paper_keys), q.type == "scoped", q.question_id
+            )
+            for label, kind, _ in _graded_units(q):
+                self.assertIn(kind, ("set", "facts", "rubric"), label)
+
+    def test_every_gold_claim_carries_quoted_evidence(self) -> None:
+        """Visual gold is checked against the page instead, below."""
+        for q in DATASET.questions:
+            if q.type == "visual":
+                continue
+            for label, kind, gold in _graded_units(q):
+                if kind == "set":
+                    quoted = {
+                        e["paper_key"] for e in gold["evidence"] if e["quote"].strip()
+                    }
+                    self.assertLessEqual(
+                        set(gold["paper_keys"]), quoted, f"{label}: core unquoted"
+                    )
+                elif kind == "facts":
+                    self.assertTrue(gold["key_facts"], label)
+                    if "quote" in gold:
+                        self.assertTrue(gold["quote"].strip(), label)
+                    else:
+                        quoted = {
+                            e["paper_key"] for e in gold["evidence"] if e["quote"]
+                        }
+                        for fact in gold["key_facts"]:
+                            self.assertIn(fact["paper_key"], quoted, fact["id"])
+                else:
+                    for point in gold["rubric"]:
+                        self.assertTrue(point["evidence"]["quote"].strip(), point["id"])
+
+    def test_visual_gold_is_read_from_a_page_the_text_does_not_answer(self) -> None:
+        for q in _questions(type="visual"):
+            gold, paper = q.gold, PAPERS_BY_KEY[q.gold["paper_key"]]
+            self.assertTrue(1 <= gold["page"] <= paper.n_pages, q.question_id)
+            self.assertTrue(gold["key_facts"], q.question_id)
+            self.assertTrue(q.verification["independent_read"], q.question_id)
+            self.assertFalse(q.verification["answerable_from_text"], q.question_id)
+            self.assertIsNone(FIGURE_NUMBER.search(q.question), q.question_id)
+            named = names_paper(q.question, paper)
+            self.assertEqual(named, gold["pattern"] == "interpretation", q.question_id)
+        patterns = [q.gold["pattern"] for q in _questions(type="visual")]
+        self.assertEqual(set(patterns), {"recall", "interpretation"})
+
+    def test_conversations_lean_on_earlier_turns(self) -> None:
+        for persona in PERSONAS:
+            lengths = sorted(
+                len(q.gold["turns"])
+                for q in _questions(persona=persona, type="conversation")
+            )
+            self.assertLessEqual(lengths[0], 4, persona)
+            self.assertGreaterEqual(lengths[-1], 10, persona)
+        for q in _questions(type="conversation"):
+            turns = q.gold["turns"]
+            self.assertEqual(q.question, turns[0]["question"], q.question_id)
+            later = turns[1:]
+            leaning = [t for t in later if t["refers_to"]]
+            self.assertGreaterEqual(2 * len(leaning), len(later), q.question_id)
+            if len(turns) >= 5:
+                self.assertGreaterEqual(
+                    max(t["callback_distance"] for t in turns),
+                    grading.CALLBACK_DISTANCE,
+                    q.question_id,
+                )
+            for index, turn in enumerate(turns, start=1):
+                self.assertTrue(all(1 <= r < index for r in turn["refers_to"]))
+                if turn["refers_to"]:
+                    papers = MANIFEST.active(DEFAULT_TIER, q.persona)
+                    self.assertFalse(
+                        names_any_paper(turn["question"], papers),
+                        f"{q.question_id}-t{index} restates a title",
+                    )
+
+    def test_lookup_answers_state_what_their_quote_says(self) -> None:
+        for q in DATASET.questions:
+            if "quote" in q.gold:
+                self.assertTrue(
+                    answer_matches_quote(q.gold["answer"], q.gold["quote"]),
+                    f"{q.question_id}: {q.gold['answer']!r} vs its quote",
+                )
+
+    def test_set_gold_core_and_acceptable_are_disjoint(self) -> None:
+        for q in DATASET.questions:
+            if q.answer_kind == "set":
+                overlap = set(q.gold["paper_keys"]) & set(
+                    q.gold["acceptable_paper_keys"]
+                )
+                self.assertFalse(overlap, q.question_id)
+
+    def test_each_persona_has_an_empty_absence_probe(self) -> None:
+        for persona in PERSONAS:
+            probes = [
+                q for q in _questions(persona=persona) if q.gold.get("absence_probe")
+            ]
+            self.assertEqual(len(probes), 1, persona)
+            self.assertEqual(probes[0].gold["paper_keys"], [])
+            self.assertEqual(probes[0].gold["acceptable_paper_keys"], [])
+
+    def test_exhaustive_gold_sizes_span_small_to_large(self) -> None:
+        for persona in PERSONAS:
+            sizes = [
+                len(q.gold["paper_keys"])
+                for q in _questions(persona=persona, type="exhaustive")
+                if not q.gold["absence_probe"]
+            ]
+            self.assertLessEqual(min(sizes), 3, f"{persona}: {sizes}")
+            self.assertGreaterEqual(max(sizes), 5, f"{persona}: {sizes}")
+
+    def test_questions_that_must_find_their_papers_do_not_name_them(self) -> None:
+        for q in DATASET.questions:
+            if q.type == "multi_hop" or (
+                q.type == "needle" and not q.gold["names_paper"]
+            ):
+                papers = MANIFEST.active(DEFAULT_TIER, q.persona)
+                self.assertFalse(names_any_paper(q.question, papers), q.question_id)
+
+    def test_needles_reach_deep_into_the_paper(self) -> None:
+        for persona in PERSONAS:
+            deep = [
+                q
+                for q in _questions(persona=persona, type="needle")
+                if q.gold["deep_source"]
+            ]
+            self.assertGreaterEqual(len(deep), 2, persona)
+
+    def test_multi_hop_needs_at_least_two_papers(self) -> None:
+        for q in _questions(type="multi_hop"):
+            self.assertGreaterEqual(len(q.gold["required_paper_keys"]), 2)
+
+    def test_scoped_gold_stays_inside_the_selection(self) -> None:
+        for q in _questions(type="scoped"):
+            in_scope = set(q.mentioned_paper_keys)
+            for field in ("paper_keys", "acceptable_paper_keys", "required_paper_keys"):
+                self.assertLessEqual(
+                    set(q.gold.get(field, [])), in_scope, q.question_id
+                )
+            if q.answer_kind == "set":
+                # Gold papers outside the selection are what expose a system
+                # that ignores the scope.
+                self.assertGreater(
+                    q.verification["gold_papers_outside_the_selection"], 0
+                )
+
+    def test_review_decisions_point_at_drafted_candidates(self) -> None:
+        """A review entry that matches nothing is silently not applied."""
+        with open(REVIEW_PATH) as f:
+            review = json.load(f)
+        drafts = {}
+        for persona in PERSONAS:
+            with open(draft_path(persona)) as f:
+                drafts[persona] = json.load(f)["pools"]
+        for swap in review["swaps"]:
+            texts = {c["question"] for c in drafts[swap["persona"]][swap["pool"]]}
+            self.assertIn(swap["reject"], texts)
+            self.assertIn(swap["use"], texts)
+        for edit in review["edits"]:
+            texts = {
+                c["question"] for pool in drafts[edit["persona"]].values() for c in pool
+            }
+            self.assertIn(edit["question"], texts)
+
+    def test_correcting_a_key_fact_has_to_restate_the_answer(self) -> None:
+        """Gold reads twice, as facts and as prose; a fix must reach both."""
+        question = Question(
+            question_id="bio-vis-9",
+            persona="biology",
+            type="visual",
+            question="What does the curve plateau at?",
+            gold={
+                "answer_kind": "facts",
+                "answer": "It plateaus at about 5.",
+                "key_facts": [
+                    {"id": "bio-vis-9-f1", "fact": "It plateaus at about 5."}
+                ],
+            },
+        )
+        fix = {
+            "key_facts": {"f1": "It plateaus at about 5.3."},
+            "reason": "Read by eye.",
+        }
+        with self.assertRaises(ValueError):
+            apply_edit(question, dict(fix))
+        apply_edit(question, {**fix, "answer": "It plateaus at about 5.3."})
+        self.assertEqual(question.gold["answer"], "It plateaus at about 5.3.")
+        self.assertEqual(
+            question.gold["key_facts"][0]["fact"], "It plateaus at about 5.3."
+        )
+
+    def test_synthesis_rubrics_are_five_to_eight_points(self) -> None:
+        for q in _questions(type="synthesis"):
+            self.assertTrue(5 <= len(q.gold["rubric"]) <= 8, q.question_id)
 
 
 class TestTierResolution(unittest.TestCase):
