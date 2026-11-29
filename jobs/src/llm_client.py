@@ -28,7 +28,7 @@ from google.genai.errors import APIError, ClientError, ServerError
 from langfuse.openai import AsyncOpenAI
 from typing import Any, Awaitable, Dict, List, Optional, Type, TypeVar, Callable
 
-from pydantic import BaseModel, ValidationError, create_model, Field, ConfigDict
+from pydantic import BaseModel, create_model, Field, ConfigDict
 
 from src.model_config import ModelEntry, models_from_env
 from src.prompts import EXTRACT_COLS_INSTRUCTION, SYSTEM_INSTRUCTIONS_CACHE, EXTRACT_METADATA_PROMPT_TEMPLATE
@@ -43,7 +43,7 @@ from src.schemas import (
     DataTableCellValue,
     ResponseCitation,
 )
-from src.utils import retry_llm_operation, time_it
+from src.utils import time_it
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +171,59 @@ class JSONParser:
         )
 
 
+# Every attempt a model gets at one extraction step, the SDK's included: one
+# more after a failure another draw could clear, then the step moves to the
+# next model. A refusal moves on at once. The SDKs retry nothing themselves.
+ATTEMPTS_PER_MODEL = 2
+
+
+class InvalidAnswerError(ValueError):
+    """The model answered nothing, or nothing that fits the schema."""
+
+
+class RefusedError(Exception):
+    """The model declined the request. It would most likely decline again, but
+    another model's safety thresholds may let a legitimate paper through."""
+
+
+# Gemini's verdicts on the request rather than on the draw. A recitation is
+# left to InvalidAnswerError, since a fresh draw usually clears it.
+GEMINI_BLOCKS = frozenset(
+    {
+        types.FinishReason.SAFETY,
+        types.FinishReason.BLOCKLIST,
+        types.FinishReason.PROHIBITED_CONTENT,
+        types.FinishReason.SPII,
+    }
+)
+
+
+def _raise_for_gemini_block(response: Any, model: ModelEntry) -> None:
+    reason = getattr(getattr(response, "prompt_feedback", None), "block_reason", None)
+    candidates = getattr(response, "candidates", None) or []
+    finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+    if reason or finish in GEMINI_BLOCKS:
+        raise RefusedError(f"{model} declined the request: {reason or finish}")
+
+
+def _parse_answer(text: Optional[str], schema: Type[T], model: ModelEntry) -> T:
+    if not text:
+        raise InvalidAnswerError(f"{model} returned no content")
+    try:
+        return schema.model_validate(JSONParser.validate_and_extract_json(text))
+    except ValueError as e:
+        raise InvalidAnswerError(
+            f"{model}'s answer doesn't fit {schema.__name__}: {e}. "
+            f"Raw response (first 1000 chars): {text[:1000]!r}"
+        ) from e
+
+
+def _is_transient(e: Exception) -> bool:
+    """Whether another attempt, on this model or the next, could plausibly
+    succeed: the provider failed on its side, or the answer was unusable."""
+    return _is_retryable(e) or isinstance(e, InvalidAnswerError)
+
+
 class AsyncLLMClient:
     """
     A simple LLM client for metadata extraction.
@@ -289,25 +342,19 @@ class AsyncLLMClient:
         model: ModelEntry,
         file_path: Optional[str] = None,
         cache_key: Optional[str] = None,
-        max_retries: int = 3,
-        base_delay: float = 1.0,
     ) -> T:
-        """
-        Generate content constrained to a Pydantic schema and return a validated instance.
-
-        Prefers the SDK's parsed object (response.parsed); falls back to parsing the raw
-        response text. Retries on transport errors as well as parse/validation failures,
-        adding a corrective instruction on retry. Logs the raw response if all attempts fail.
-        """
+        """Generate content on Gemini, constrained to a Pydantic schema, and
+        return a validated instance. Prefers the SDK's parsed object
+        (response.parsed) and falls back to parsing the raw text."""
         if not client:
             raise ValueError("Client is required for generate_structured")
 
-        base_parts = []
+        parts = []
         if file_path:
             with open(file_path, "rb") as f:
                 file_data = f.read()
-            base_parts.append(types.Part.from_bytes(data=file_data, mime_type='application/pdf'))
-        base_parts.append(types.Part.from_text(text=prompt))
+            parts.append(types.Part.from_bytes(data=file_data, mime_type='application/pdf'))
+        parts.append(types.Part.from_text(text=prompt))
 
         # Passing the Pydantic class (not model_json_schema()) lets the SDK populate response.parsed.
         config = types.GenerateContentConfig(
@@ -320,73 +367,16 @@ class AsyncLLMClient:
                 thinking_level=model.reasoning_effort.upper(),  # type: ignore[arg-type]
             )
 
-        last_exception: Optional[Exception] = None
-        last_raw: Optional[str] = None
-
-        for attempt in range(max_retries + 1):
-            parts = list(base_parts)
-            if attempt > 0 and last_raw is not None:
-                parts.append(types.Part.from_text(
-                    text=(
-                        "Your previous response could not be parsed as valid JSON. "
-                        "Respond with ONLY a single JSON object matching the schema — "
-                        "no prose, no markdown code fences, and properly escape any quotes inside string values."
-                    )
-                ))
-
-            try:
-                response = await client.aio.models.generate_content(
-                    model=model.model,
-                    contents=types.Content(role='user', parts=parts),
-                    config=config,
-                )
-
-                parsed = getattr(response, "parsed", None)
-                if isinstance(parsed, schema):
-                    return parsed
-
-                last_raw = response.text if response else None
-                if not last_raw:
-                    raise ValueError("No content generated from LLM response")
-
-                response_json = JSONParser.validate_and_extract_json(last_raw)
-                return schema.model_validate(response_json)
-
-            except (ServerError, ClientError, APIError, httpx2.TimeoutException) as e:
-                last_exception = e
-                if not _is_retryable(e):
-                    logger.error(
-                        f"Non-retryable LLM API error for generate_structured "
-                        f"({schema.__name__}): {_format_api_error(e)}"
-                    )
-                    break
-                if attempt < max_retries:
-                    backoff_time = base_delay * (2 ** attempt) * (0.5 + 0.5 * random.random())
-                    logger.warning(
-                        f"LLM API failed (attempt {attempt + 1}/{max_retries + 1}): {_format_api_error(e)}. "
-                        f"Retrying in {backoff_time:.2f}s"
-                    )
-                    await asyncio.sleep(backoff_time)
-                else:
-                    # Warn: the caller decides whether this is final, and
-                    # metadata extraction still has a fallback model to try.
-                    logger.warning(f"All {max_retries + 1} attempts failed for generate_structured: {_format_api_error(e)}")
-            except (ValueError, ValidationError) as e:
-                last_exception = e
-                if attempt < max_retries:
-                    backoff_time = base_delay * (2 ** attempt) * (0.5 + 0.5 * random.random())
-                    logger.warning(
-                        f"Structured parse failed for {schema.__name__} "
-                        f"(attempt {attempt + 1}/{max_retries + 1}): {e}. Retrying in {backoff_time:.2f}s"
-                    )
-                    await asyncio.sleep(backoff_time)
-                else:
-                    logger.error(
-                        f"All {max_retries + 1} attempts failed to parse structured response for "
-                        f"{schema.__name__}. Raw response (first 1000 chars): {(last_raw or '')[:1000]!r}"
-                    )
-
-        raise last_exception or ValueError("Failed to generate structured content after all retries")
+        response = await client.aio.models.generate_content(
+            model=model.model,
+            contents=types.Content(role='user', parts=parts),
+            config=config,
+        )
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, schema):
+            return parsed
+        _raise_for_gemini_block(response, model)
+        return _parse_answer(response.text if response else None, schema, model)
 
     async def generate_structured_openai(
         self,
@@ -397,7 +387,7 @@ class AsyncLLMClient:
         file_path: Optional[str] = None,
     ) -> T:
         """generate_structured on OpenAI, whose strict structured outputs take
-        the schema in strict form. Its client retries transient errors."""
+        the schema in strict form."""
         content: Any = prompt
         if file_path:
             with open(file_path, "rb") as f:
@@ -418,7 +408,11 @@ class AsyncLLMClient:
         effort = (
             {"reasoning_effort": model.reasoning_effort} if model.reasoning_effort else {}
         )
-        async with AsyncOpenAI(api_key=OPENAI_API_KEY) as client:
+        # A hung call ends in time for the next model to answer.
+        timeout = (self.PDF_TIMEOUT if file_path else self.DEFAULT_TIMEOUT) / 1000
+        async with AsyncOpenAI(
+            api_key=OPENAI_API_KEY, timeout=timeout, max_retries=0
+        ) as client:
             response = await client.chat.completions.create(
                 model=model.model,
                 messages=messages,  # type: ignore[arg-type]
@@ -432,24 +426,35 @@ class AsyncLLMClient:
                 },
                 **effort,
             )
-        return schema.model_validate_json(response.choices[0].message.content or "")
+        return _parse_answer(response.choices[0].message.content, schema, model)
 
     async def _on_each_model(
         self, label: str, attempt: Callable[[int, ModelEntry], Awaitable[T]]
     ) -> T:
-        """Run `attempt` on the first model, and on each next one in turn
-        while the one before it fails on the provider's side (5xx, 429,
-        timeout). Any other failure is the request's, and is raised."""
+        """Run `attempt` on the first model. A failure another draw could
+        clear (a timeout, 429 or 5xx, an empty or unparseable answer) gets one
+        more attempt on the same model, then moves to the next model, as a
+        refusal does at once. Any other failure is the request's, and is
+        raised."""
         for i, model in enumerate(self.models):
-            try:
-                return await attempt(i, model)
-            except Exception as e:
-                if i + 1 == len(self.models) or not _is_retryable(e):
-                    raise
-                logger.warning(
-                    f"{label} failed on {model}: {_format_api_error(e)}. "
-                    f"Retrying on {self.models[i + 1]}"
-                )
+            next_model = self.models[i + 1] if i + 1 < len(self.models) else None
+            for n in range(ATTEMPTS_PER_MODEL):
+                try:
+                    return await attempt(i, model)
+                except Exception as e:
+                    retry = n + 1 < ATTEMPTS_PER_MODEL and _is_transient(e)
+                    hand_off = next_model is not None and (
+                        _is_transient(e) or isinstance(e, RefusedError)
+                    )
+                    if not (retry or hand_off):
+                        raise
+                    logger.warning(
+                        f"{label} failed on {model}: {_format_api_error(e)}. "
+                        f"Retrying on {model if retry else next_model}"
+                    )
+                    if not retry:
+                        break
+                    await asyncio.sleep(0.5 + 0.5 * random.random())
         raise ValueError("No models configured")
 
 
@@ -571,7 +576,6 @@ class PaperOperations(AsyncLLMClient):
 
         return run
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_title_authors_abstract(
         self,
         paper_content: str,
@@ -591,7 +595,6 @@ class PaperOperations(AsyncLLMClient):
         )
         return result
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_institutions_keywords(
         self,
         paper_content: str,
@@ -610,7 +613,6 @@ class PaperOperations(AsyncLLMClient):
             llm_model=llm_model,
         )
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_summary_and_citations(
         self,
         paper_content: str,
@@ -630,7 +632,6 @@ class PaperOperations(AsyncLLMClient):
         )
         return result
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_highlights(
         self,
         paper_content: str,

@@ -37,7 +37,6 @@ from google.genai.types import (
     GenerateContentConfig,
     GenerateContentResponse,
     HttpOptions,
-    HttpRetryOptions,
     Part,
     ThinkingConfig,
     Tool,
@@ -263,11 +262,9 @@ class GeminiProvider(BaseLLMProvider):
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY environment variable is required")
 
-        self._client = genai.Client(
-            api_key=self.api_key,
-            # Retry once more on a 408/429/5xx or a connect/read timeout.
-            http_options=HttpOptions(retry_options=HttpRetryOptions(attempts=2)),
-        )
+        # The SDK makes one attempt; BaseLLMClient and stream_with_retry make
+        # the second (see ATTEMPTS_PER_MODEL).
+        self._client = genai.Client(api_key=self.api_key)
 
     @property
     def client(self) -> genai.Client:
@@ -342,7 +339,12 @@ class GeminiProvider(BaseLLMProvider):
             model=model, contents=all_contents, config=config, **kwargs
         )
 
-        if not response or (not response.text and not response.function_calls):
+        # A block that cut the answer off midway leaves it unfinished.
+        if (
+            not response
+            or not (response.text or response.function_calls)
+            or self._finish_reason(response) in BLOCKED_FINISH_REASONS
+        ):
             self._raise_for_empty_response(response, model)
 
         # Extract tool calls from Gemini response, generating IDs for tracking.
@@ -405,6 +407,11 @@ class GeminiProvider(BaseLLMProvider):
             thinking_level=reasoning_effort.upper() if reasoning_effort else None,  # type: ignore[arg-type]
             include_thoughts=include_thoughts or None,
         )
+
+    @staticmethod
+    def _finish_reason(response: GenerateContentResponse) -> Any:
+        candidates = response.candidates or []
+        return getattr(candidates[0], "finish_reason", None) if candidates else None
 
     @staticmethod
     def _raise_for_empty_response(
@@ -501,9 +508,12 @@ class GeminiProvider(BaseLLMProvider):
             )
 
         def raise_if_no_answer() -> None:
-            if state["saw_text"]:
-                return
-            self._raise_for_empty_stream(state["finish_reason"], model)
+            # A block that cut the answer off midway leaves it unfinished.
+            if (
+                state["finish_reason"] in BLOCKED_FINISH_REASONS
+                or not state["saw_text"]
+            ):
+                self._raise_for_empty_stream(state["finish_reason"], model)
 
         async for chunk in stream_with_retry(
             open_stream,
@@ -550,7 +560,8 @@ class GeminiProvider(BaseLLMProvider):
 
     @staticmethod
     def _raise_for_empty_stream(finish_reason: Any, model: str) -> None:
-        """Classify a stream that ended having produced no answer text.
+        """Classify a stream that ended having produced no answer text, or
+        one a block cut off.
 
         The same split the non-streaming path makes: a verdict the model
         landed on is an LLMBlockedError, whose reason decides whether a fresh
@@ -741,11 +752,12 @@ class OpenAIProvider(BaseLLMProvider):
 
         # For standard OpenAI, base_url should be None. For OpenAI-compatible
         # providers, pass a custom base_url when constructing this provider.
-        # Retry once more on a connection error, timeout, 408/409/429 or 5xx.
+        # The SDK makes one attempt; BaseLLMClient and stream_with_retry make
+        # the second (see ATTEMPTS_PER_MODEL).
         self._client = LangfuseOpenAI(
             api_key=self.api_key,
             base_url=base_url,
-            max_retries=1,
+            max_retries=0,
             timeout=MODEL_TIMEOUT_SECONDS,
         )
         # Streaming runs on the async client so chunk reads don't block the
@@ -753,7 +765,7 @@ class OpenAIProvider(BaseLLMProvider):
         self._async_client = LangfuseAsyncOpenAI(
             api_key=self.api_key,
             base_url=base_url,
-            max_retries=1,
+            max_retries=0,
             timeout=MODEL_TIMEOUT_SECONDS,
         )
         # Some OpenAI-compatible endpoints reject `file` content blocks.
@@ -1118,14 +1130,15 @@ class AnthropicProvider(BaseLLMProvider):
         if not self.api_key:
             raise ValueError("ANTHROPIC_API_KEY environment variable is required")
 
-        # Retry once more on a connection error, timeout, 408/409/429 or 5xx.
+        # The SDK makes one attempt; BaseLLMClient and stream_with_retry make
+        # the second (see ATTEMPTS_PER_MODEL).
         self._client = anthropic.Anthropic(
-            api_key=self.api_key, max_retries=1, timeout=MODEL_TIMEOUT_SECONDS
+            api_key=self.api_key, max_retries=0, timeout=MODEL_TIMEOUT_SECONDS
         )
         # Streaming runs on the async client so chunk reads don't block the
         # event loop; everything else still uses the sync client.
         self._async_client = anthropic.AsyncAnthropic(
-            api_key=self.api_key, max_retries=1, timeout=MODEL_TIMEOUT_SECONDS
+            api_key=self.api_key, max_retries=0, timeout=MODEL_TIMEOUT_SECONDS
         )
 
     @property

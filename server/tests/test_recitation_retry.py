@@ -16,12 +16,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.llm.paper_operations import PaperOperations
-from app.llm.provider import GeminiProvider
+from app.llm.base import BaseLLMClient
+from app.llm.model_config import ModelEntry, ModelType
+from app.llm.provider import GeminiProvider, LLMProvider, LLMResponse
 from app.llm.utils import LLMBlockedError
 from google.genai.types import FinishReason
-
-SUMMARY_JSON = '{"summary": "A paper, narrated.", "citations": [], "title": "Overview"}'
 
 
 def blocked_response(finish_reason) -> SimpleNamespace:
@@ -45,95 +44,66 @@ class BlockReasonTaggingTest(unittest.TestCase):
             )
         return caught.exception
 
-    def test_recitation_is_tagged_so_callers_can_single_it_out(self):
+    def test_recitation_is_tagged_as_worth_another_draw(self):
         error = self.raise_for(FinishReason.RECITATION)
 
         self.assertEqual(error.reason, "RECITATION")
-        self.assertTrue(error.is_recitation)
+        self.assertTrue(error.is_resamplable)
 
-    def test_safety_is_tagged_but_is_not_recitation(self):
+    def test_safety_is_tagged_as_stable(self):
         error = self.raise_for(FinishReason.SAFETY)
 
         self.assertEqual(error.reason, "SAFETY")
-        self.assertFalse(error.is_recitation)
+        self.assertFalse(error.is_resamplable)
 
 
-class NarrativeSummaryRecitationTest(unittest.TestCase):
-    """Drive create_narrative_summary with everything but the model stubbed out."""
+class RecitationResampleTest(unittest.TestCase):
+    """The client draws once more on the same model after a recitation, and
+    raises a stable block at once."""
 
-    def setUp(self):
-        # __init__ builds live provider clients from API keys; the seam under
-        # test is below that, so skip it.
-        self.operations = PaperOperations.__new__(PaperOperations)
-        self.calls = 0
+    def generate(self, *outcomes):
+        """generate_content on one Gemini model that plays `outcomes` back,
+        one per call: an answer, or an exception to raise."""
+        calls = []
 
-        paper = SimpleNamespace(
-            id="paper-1",
-            title="A Paper",
-            s3_object_key="key",
-            raw_content=None,
-        )
-        patches = [
-            patch(
-                "app.llm.paper_operations.paper_crud",
-                SimpleNamespace(get=lambda *a, **k: paper),
-            ),
-            patch(
-                "app.llm.paper_operations.s3_service",
-                SimpleNamespace(download_bytes=lambda *a, **k: b"%PDF-1.4"),
-            ),
-        ]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
+        def generate_content(model, contents, **kwargs):
+            calls.append(model)
+            outcome = outcomes[len(calls) - 1]
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return LLMResponse(text=outcome, model=model, provider=LLMProvider.GEMINI)
 
-    def summarize(self):
-        return self.operations.create_narrative_summary(
-            paper_id="paper-1", user=SimpleNamespace(id="user-1"), db=SimpleNamespace()
-        )
+        client = BaseLLMClient(models={})
+        client.models = {
+            role: [ModelEntry(LLMProvider.GEMINI, "flash")] for role in ModelType
+        }
+        client._providers = {
+            LLMProvider.GEMINI: SimpleNamespace(generate_content=generate_content)
+        }
+        with patch("app.llm.base.track_event"), patch("time.sleep"):
+            try:
+                return client.generate_content("narrate the paper"), len(calls)
+            except LLMBlockedError as e:
+                return e, len(calls)
 
-    def script(self, first: LLMBlockedError):
-        """A generate_content that raises `first`, then answers."""
-
-        def generate_content(**kwargs):
-            self.calls += 1
-            if self.calls == 1:
-                raise first
-            return SimpleNamespace(text=SUMMARY_JSON)
-
-        return generate_content
-
-    def test_recitation_is_resampled_once_and_the_second_draft_is_returned(self):
-        self.operations.generate_content = self.script(
-            LLMBlockedError("recited", reason="RECITATION")
+    def test_recitation_is_drawn_again_and_the_second_draft_is_returned(self):
+        response, calls = self.generate(
+            LLMBlockedError("recited", reason="RECITATION"), "A paper, narrated."
         )
 
-        summary = self.summarize()
+        self.assertEqual((response.text, calls), ("A paper, narrated.", 2))
 
-        self.assertEqual(self.calls, 2)
-        self.assertEqual(summary.summary, "A paper, narrated.")
+    def test_a_stable_block_is_not_drawn_again(self):
+        error, calls = self.generate(LLMBlockedError("unsafe", reason="SAFETY"))
 
-    def test_a_stable_block_is_not_resampled(self):
-        self.operations.generate_content = self.script(
-            LLMBlockedError("unsafe", reason="SAFETY")
-        )
-
-        with self.assertRaises(LLMBlockedError):
-            self.summarize()
-
-        self.assertEqual(self.calls, 1)
+        self.assertEqual((error.reason, calls), ("SAFETY", 1))
 
     def test_a_second_recitation_gives_up_rather_than_looping(self):
-        def always_recites(**kwargs):
-            self.calls += 1
-            raise LLMBlockedError("recited", reason="RECITATION")
+        recited = LLMBlockedError("recited", reason="RECITATION")
 
-        self.operations.generate_content = always_recites
+        error, calls = self.generate(recited, recited, "never reached")
 
-        with self.assertRaises(LLMBlockedError):
-            self.summarize()
-
-        self.assertEqual(self.calls, 2)
+        self.assertEqual((error.reason, calls), ("RECITATION", 2))
 
 
 if __name__ == "__main__":

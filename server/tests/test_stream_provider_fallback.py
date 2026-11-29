@@ -34,7 +34,12 @@ from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelEntry, ModelType, model_chains_from_env
 from app.llm.provider import GeminiProvider, LLMProvider, LLMResponse, StreamChunk
 from app.llm.usage import LLMUsage, start_usage_meter
-from app.llm.utils import EmptyResponseError, LLMBlockedError, is_provider_outage
+from app.llm.utils import (
+    EmptyResponseError,
+    LLMBlockedError,
+    another_model_may_answer,
+    is_provider_outage,
+)
 from google.genai import errors as genai_errors
 from google.genai.types import FinishReason, GenerateContentResponseUsageMetadata
 from openai.types.completion_usage import (
@@ -175,13 +180,15 @@ class AnswerStreamFallbackTest(ScriptedProviders, unittest.IsolatedAsyncioTestCa
         )
         self.assertEqual(chunks[1].provider, LLMProvider.OPENAI)
 
-    async def test_stable_block_is_not_handed_to_another_provider(self):
+    async def test_a_block_is_handed_to_the_next_model(self):
+        """Safety thresholds differ between providers, so a request one model
+        declines may well be answered by the next."""
         client = self.make_client([LLMBlockedError("unsafe", reason="SAFETY")])
 
-        with self.assertRaises(LLMBlockedError):
-            await self.stream(client)
+        chunks = await self.stream(client)
 
-        self.assertEqual(self.secondary.calls, 0)
+        self.assertEqual([c.text for c in chunks], ["a fallback answer"])
+        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 1))
 
     async def test_our_own_bugs_are_not_handed_to_another_provider(self):
         client = self.make_client([ValueError("paper not found")])
@@ -251,15 +258,18 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
     of the evidence loop."""
 
     def test_overloaded_primary_is_answered_by_the_fallback(self):
+        """A model gets one more attempt, and no more, before the next one
+        answers."""
         client = self.make_client([gemini_status(503, "UNAVAILABLE")])
 
-        response = client.generate_content("q", schema=Answer)
+        with patch("time.sleep"):
+            response = client.generate_content("q", schema=Answer)
 
         self.assertEqual(
             (response.text, response.provider),
             ("a fallback answer", LLMProvider.OPENAI),
         )
-        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 1))
+        self.assertEqual((self.primary.calls, self.secondary.calls), (2, 1))
         # Gemini gets the class as written. OpenAI's strict structured output
         # needs every object closed, every property required, and no keyword
         # beside a $ref, so the nested, described, optional field is rewritten.
@@ -297,7 +307,8 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
         )
         client._providers[LLMProvider.GEMINI] = gemini
 
-        response = client.generate_content("q")
+        with patch("time.sleep"):
+            response = client.generate_content("q")
 
         self.assertEqual(
             (response.text, response.provider),
@@ -315,12 +326,21 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
             ],
         )
 
-        client.generate_content("q", reasoning_effort="low")
+        with patch("time.sleep"):
+            client.generate_content("q", reasoning_effort="low")
 
         self.assertEqual(
             self.primary.requests + self.secondary.requests,
-            [("gemini-default", "low"), ("openai-default", "low")],
+            [("gemini-default", "low")] * 2 + [("openai-default", "low")],
         )
+
+    def test_a_refusal_goes_straight_to_the_next_model(self):
+        client = self.make_client([LLMBlockedError("declined", reason="REFUSAL")])
+
+        response = client.generate_content("q")
+
+        self.assertEqual(response.provider, LLMProvider.OPENAI)
+        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 1))
 
     def test_a_failure_another_provider_cannot_fix_is_not_handed_off(self):
         client = self.make_client([gemini_status(400, "INVALID_ARGUMENT")])
@@ -328,29 +348,39 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
         with self.assertRaises(genai_errors.ClientError):
             client.generate_content("q")
 
-        self.assertEqual(self.secondary.calls, 0)
+        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 0))
 
 
 class ProviderOutageClassificationTest(unittest.TestCase):
-    def test_what_another_provider_can_and_cannot_fix(self):
+    def test_what_another_attempt_or_model_can_and_cannot_fix(self):
+        """For each failure: whether the same model gets another attempt, and
+        whether the role's next model is worth a try."""
         cases = [
-            (gemini_status(503, "UNAVAILABLE"), True),
-            (gemini_status(429, "RESOURCE_EXHAUSTED"), True),
-            (gemini_status(400, "INVALID_ARGUMENT"), False),
-            (sdk_status(openai.APIStatusError, 502), True),
-            (sdk_status(openai.APIStatusError, 401), False),
-            (sdk_status(anthropic.APIStatusError, 529), True),
-            (httpx2.RemoteProtocolError("incomplete chunked read"), True),
-            (aiohttp.ClientPayloadError("Response payload is not completed"), True),
-            (aiohttp.ServerDisconnectedError(), True),
-            (EmptyResponseError("no answer text"), True),
-            (LLMBlockedError("recited", reason="RECITATION"), True),
-            (LLMBlockedError("unsafe", reason="SAFETY"), False),
-            (ValueError("bug"), False),
+            (gemini_status(503, "UNAVAILABLE"), True, True),
+            (gemini_status(429, "RESOURCE_EXHAUSTED"), True, True),
+            (gemini_status(400, "INVALID_ARGUMENT"), False, False),
+            (sdk_status(openai.APIStatusError, 502), True, True),
+            (sdk_status(openai.APIStatusError, 401), False, False),
+            (sdk_status(anthropic.APIStatusError, 529), True, True),
+            (httpx2.RemoteProtocolError("incomplete chunked read"), True, True),
+            (
+                aiohttp.ClientPayloadError("Response payload is not completed"),
+                True,
+                True,
+            ),
+            (aiohttp.ServerDisconnectedError(), True, True),
+            (EmptyResponseError("no answer text"), True, True),
+            (LLMBlockedError("recited", reason="RECITATION"), True, True),
+            (LLMBlockedError("unsafe", reason="SAFETY"), False, True),
+            (LLMBlockedError("declined", reason="REFUSAL"), False, True),
+            (ValueError("bug"), False, False),
         ]
-        for exc, expected in cases:
+        for exc, retry, hand_off in cases:
             with self.subTest(exc=exc):
-                self.assertIs(is_provider_outage(exc), expected)
+                self.assertEqual(
+                    (is_provider_outage(exc), another_model_may_answer(exc)),
+                    (retry, hand_off),
+                )
 
 
 class ModelConfigTest(unittest.TestCase):

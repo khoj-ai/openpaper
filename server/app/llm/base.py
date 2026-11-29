@@ -22,7 +22,12 @@ from app.llm.provider import (
     strict_json_schema,
 )
 from app.llm.usage import LLMUsage, current_usage_meter
-from app.llm.utils import is_provider_outage
+from app.llm.utils import (
+    ATTEMPTS_PER_MODEL,
+    another_model_may_answer,
+    is_provider_outage,
+    retry_delay,
+)
 from langfuse import get_client, observe
 from pydantic import BaseModel
 
@@ -71,10 +76,11 @@ class BaseLLMClient:
     ) -> LLMResponse:
         """Generate content on the role's first model.
 
-        If a model still fails after its client's own retries, the same
-        request goes to the role's next model, as send_message_stream does.
-        A failure another model cannot fix is raised as-is (see
-        is_provider_outage).
+        A failure another draw could clear (see is_provider_outage) gets one
+        more attempt on the same model, then the same request goes to the
+        role's next model, as send_message_stream does. A block goes to the
+        next model at once (see another_model_may_answer). A failure no other
+        attempt could fix is raised as-is.
 
         Args:
             schema: Optional structured-output schema — a JSON schema dict, or a
@@ -88,29 +94,40 @@ class BaseLLMClient:
         chain = self.models[model_type]
         for i, entry in enumerate(chain):
             fallback = chain[i + 1] if i + 1 < len(chain) else None
-            try:
-                return self._generate_with(
-                    entry,
-                    contents,
-                    system_prompt=system_prompt,
-                    history=history,
-                    function_declarations=function_declarations,
-                    tool_call_results=tool_call_results,
-                    model_type=model_type,
-                    enable_thinking=enable_thinking,
-                    schema=schema,
-                    reasoning_effort=reasoning_effort or entry.reasoning_effort,
-                    **kwargs,
-                )
-            except Exception as e:
-                if fallback is None or not is_provider_outage(e):
-                    logger.error(
-                        f"Error generating content with {entry}: {e}", exc_info=True
+            for attempt in range(ATTEMPTS_PER_MODEL):
+                try:
+                    return self._generate_with(
+                        entry,
+                        contents,
+                        system_prompt=system_prompt,
+                        history=history,
+                        function_declarations=function_declarations,
+                        tool_call_results=tool_call_results,
+                        model_type=model_type,
+                        enable_thinking=enable_thinking,
+                        schema=schema,
+                        reasoning_effort=reasoning_effort or entry.reasoning_effort,
+                        **kwargs,
                     )
-                    raise
-                self._log_fallback(
-                    "llm_generate_fallback", entry, fallback, e, model_type
-                )
+                except Exception as e:
+                    retry = attempt + 1 < ATTEMPTS_PER_MODEL and is_provider_outage(e)
+                    if not retry and not (fallback and another_model_may_answer(e)):
+                        logger.error(
+                            f"Error generating content with {entry}: {e}",
+                            exc_info=True,
+                        )
+                        raise
+                    if retry:
+                        logger.warning(
+                            f"{entry} failed ({type(e).__name__}: "
+                            f"{str(e)[:120]}); trying it once more"
+                        )
+                        time.sleep(retry_delay(attempt))
+                    elif fallback is not None:
+                        self._log_fallback(
+                            "llm_generate_fallback", entry, fallback, e, model_type
+                        )
+                        break
         raise ValueError(f"No models configured for the {model_type.value} role")
 
     def _generate_with(
@@ -233,9 +250,9 @@ class BaseLLMClient:
         Iterate with `async for`. A chunk with `is_restart` set means the
         answer streamed so far has been abandoned and a complete replacement
         follows: either the provider re-sent a dropped request, or the model
-        failed outright and the same request went to the role's next model. A
-        failure another model cannot fix — a stable content block, a
-        malformed request, a bug — is raised as-is (see is_provider_outage).
+        failed outright or declined, and the same request went to the role's
+        next model. A failure another model cannot fix — a malformed request,
+        a bug — is raised as-is (see another_model_may_answer).
         `reasoning_effort` overrides each model's configured effort, as in
         generate_content.
         """
@@ -257,7 +274,7 @@ class BaseLLMClient:
                     yield chunk
                 return
             except Exception as e:
-                if fallback is None or not is_provider_outage(e):
+                if fallback is None or not another_model_may_answer(e):
                     raise
                 self._log_fallback(
                     "llm_stream_fallback",

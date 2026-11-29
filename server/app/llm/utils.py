@@ -14,13 +14,13 @@ logger = logging.getLogger(__name__)
 
 
 class LLMBlockedError(Exception):
-    """The model declined to produce output for a reason that retrying won't fix
-    (safety filter, recitation, prompt-level block, malformed function call).
+    """The model declined to produce output: a safety filter, a recitation, a
+    prompt-level block, a refusal, a malformed function call.
 
     `reason` is the provider's finish reason as a bare name (e.g. "RECITATION"),
-    so callers can tell the terminal blocks apart from the ones that aren't:
-    some verdicts depend on the sampled continuation, not on anything stable
-    about the request.
+    so callers can tell the verdicts a fresh draw from the same model may clear
+    from the ones it would repeat. Another model may answer either way, since
+    safety thresholds differ between providers (see another_model_may_answer).
     """
 
     # Verdicts that are a property of the draw rather than of the request, so a
@@ -33,10 +33,6 @@ class LLMBlockedError(Exception):
     def __init__(self, message: str, reason: str | None = None):
         super().__init__(message)
         self.reason = reason
-
-    @property
-    def is_recitation(self) -> bool:
-        return self.reason == "RECITATION"
 
     @property
     def is_resamplable(self) -> bool:
@@ -78,14 +74,14 @@ RETRYABLE_STREAM_FAILURES = RETRYABLE_STREAM_EXCEPTIONS + (EmptyResponseError,)
 
 
 def is_provider_outage(exc: BaseException) -> bool:
-    """Whether a request that failed like this would plausibly succeed on a
-    different provider.
+    """Whether a request that failed like this would plausibly succeed if sent
+    again, to the same model or the next.
 
     True for what is wrong with the provider rather than the request: the
-    connection died, the upstream is overloaded or rate-limiting (429/5xx), the
-    answer came back empty, or the model landed on a verdict a fresh draw could
-    have cleared. A stable content block, a malformed request, or a
-    bug in our own code would fail the same way anywhere.
+    connection died or timed out, the upstream is overloaded or rate-limiting
+    (429/5xx), the answer came back empty, or the model landed on a verdict a
+    fresh draw could have cleared. A malformed request or a bug in our own code
+    would fail the same way anywhere.
     """
     if isinstance(exc, RETRYABLE_STREAM_FAILURES):
         return True
@@ -98,6 +94,25 @@ def is_provider_outage(exc: BaseException) -> bool:
     else:
         return False
     return status == 429 or status >= 500
+
+
+def another_model_may_answer(exc: BaseException) -> bool:
+    """Whether the role's next model is worth a try: after an outage, and after
+    any block. The model that declined would most likely decline again, but
+    another model's safety thresholds may let a legitimate request through."""
+    return isinstance(exc, LLMBlockedError) or is_provider_outage(exc)
+
+
+# Every attempt a model gets at one request, the SDK's included: one more after
+# a failure another draw could clear (see is_provider_outage), then the request
+# moves to the role's next model. A block skips the second attempt unless a
+# fresh draw may clear it. The SDKs retry nothing themselves.
+ATTEMPTS_PER_MODEL = 2
+
+
+def retry_delay(attempt: int, delay: float = 1.0) -> float:
+    """Seconds to wait before retrying after the given failed attempt."""
+    return delay * 2.0**attempt * (0.5 + 0.5 * random.random())
 
 
 class _StreamRestart:
@@ -113,7 +128,7 @@ STREAM_RESTART = _StreamRestart()
 async def stream_with_retry(
     open_stream: Callable[[], Any],
     *,
-    max_retries: int = 2,
+    max_retries: int = ATTEMPTS_PER_MODEL - 1,
     delay: float = 1.0,
     description: str = "stream",
     on_complete: Callable[[], None] | None = None,
@@ -159,7 +174,7 @@ async def stream_with_retry(
                 f"{description}: {e.reason} block after emitting={emitted}. "
                 f"Resampling {attempt+1}/{max_retries}."
             )
-            await asyncio.sleep(delay * (2**attempt) * (0.5 + 0.5 * random.random()))
+            await asyncio.sleep(retry_delay(attempt, delay))
             if emitted:
                 yield STREAM_RESTART
         except RETRYABLE_STREAM_FAILURES as e:
@@ -171,7 +186,7 @@ async def stream_with_retry(
                 )
                 raise
 
-            backoff_time = delay * (2**attempt) * (0.5 + 0.5 * random.random())
+            backoff_time = retry_delay(attempt, delay)
             logger.warning(
                 f"{description}: stream failed ({type(e).__name__}: {str(e)[:120]}) "
                 f"after emitting={emitted}. Retry {attempt+1}/{max_retries} "
