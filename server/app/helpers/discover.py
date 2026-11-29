@@ -33,10 +33,10 @@ Guidelines:
 
 
 class DecomposeResponse(BaseModel):
+    # The count is asked for in the description: Anthropic's structured
+    # outputs take no minItems above 1.
     subqueries: List[str] = Field(
         description="A list of 2-5 targeted search subqueries for finding relevant research papers.",
-        min_length=2,
-        max_length=5,
     )
 
 

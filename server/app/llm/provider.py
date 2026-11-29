@@ -183,14 +183,28 @@ class BaseLLMProvider(ABC):
         pass
 
 
-def strict_json_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
+def strict_json_schema(
+    schema: Dict[str, Any], optional_nullable: bool = False
+) -> Dict[str, Any]:
     """Put a JSON schema in the strict form structured outputs take: every
     object sets additionalProperties to false and lists all its properties as
     required, and a $ref carries no sibling keywords. Every provider gets
     schemas in this form. A property that had a default is now always
     generated.
+
+    With `optional_nullable`, a property that wasn't required may be null, for
+    tool parameters, whose callers read a null as an argument left out.
     """
     defs = schema.get("$defs", {})
+
+    def nullable(node: Dict[str, Any]) -> Dict[str, Any]:
+        kind = node.get("type")
+        if isinstance(kind, str):
+            node = {**node, "type": [kind, "null"]}
+            if "enum" in node:
+                node["enum"] = [*node["enum"], None]
+            return node
+        return {"anyOf": [node, {"type": "null"}]}
 
     def strict(node: Any) -> Any:
         if isinstance(node, list):
@@ -210,11 +224,32 @@ def strict_json_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 result[key] = strict(value)
         if "properties" in node:
+            if optional_nullable:
+                required = set(node.get("required", []))
+                result["properties"] = {
+                    name: sub if name in required else nullable(sub)
+                    for name, sub in result["properties"].items()
+                }
             result["additionalProperties"] = False
             result["required"] = list(node["properties"])
         return result
 
     return strict(schema)
+
+
+def strict_tool_parameters(declaration: Dict[str, Any]) -> Dict[str, Any]:
+    """A tool's parameters in the strict form strict tools take. An optional
+    parameter becomes nullable, and tool_arguments drops its null."""
+    return strict_json_schema(
+        declaration.get("parameters") or {"type": "object", "properties": {}},
+        optional_nullable=True,
+    )
+
+
+def tool_arguments(args: Dict[str, Any]) -> Dict[str, Any]:
+    """A strict tool call's arguments as the tool takes them: a null is an
+    optional argument the model left out."""
+    return {k: v for k, v in args.items() if v is not None}
 
 
 # Finish reasons where the model landed on a verdict rather than failing. Some
@@ -1212,10 +1247,11 @@ class AnthropicProvider(BaseLLMProvider):
                     ToolCall(
                         id=block.id,
                         name=block.name,
-                        args=dict(block.input) if block.input else {},
+                        args=tool_arguments(dict(block.input or {})),
                     )
                 )
 
+        self._raise_for_refusal(response, model)
         if not text_parts and not tool_calls:
             raise EmptyResponseError("Empty response from Anthropic API")
 
@@ -1277,6 +1313,7 @@ class AnthropicProvider(BaseLLMProvider):
                         yield text
                     final = await stream.get_final_message()
                     attempt_usage[-1] = final.usage
+                    self._raise_for_refusal(final, model)
 
             return text_chunks()
 
@@ -1320,18 +1357,29 @@ class AnthropicProvider(BaseLLMProvider):
                 usage=usage,
             )
 
+    @staticmethod
+    def _raise_for_refusal(message: Any, model: str) -> None:
+        """A refusal is the model's verdict on the request, which another
+        draw would most likely repeat, and any text before it is cut short."""
+        if getattr(message, "stop_reason", None) == "refusal":
+            raise LLMBlockedError(
+                f"Anthropic declined to answer ({model}): "
+                f"{getattr(message, 'stop_details', None)}",
+                reason="REFUSAL",
+            )
+
     def _convert_tool_declaration(self, func_decl: Dict[str, Any]) -> Dict[str, Any]:
         """Convert the generic tool-declaration shape to Anthropic's.
 
         The generic shape uses OpenAI/Gemini's `parameters` key for the JSON
-        schema; Anthropic calls it `input_schema`.
+        schema; Anthropic calls it `input_schema`. Strict tools guarantee the
+        input fits it.
         """
         return {
             "name": func_decl["name"],
             "description": func_decl.get("description", ""),
-            "input_schema": func_decl.get(
-                "parameters", {"type": "object", "properties": {}}
-            ),
+            "input_schema": strict_tool_parameters(func_decl),
+            "strict": True,
         }
 
     def _convert_message_content(self, content: MessageParam) -> Any:
