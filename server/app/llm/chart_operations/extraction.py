@@ -469,8 +469,12 @@ class ChartExtracting(DataTableOperations):
             data, filename = documents[paper_id]
             response = self.generate_content(
                 contents=[
+                    # Values are read off the paper's figures and tables.
                     FileContent(
-                        data=data, mime_type="application/pdf", filename=filename
+                        data=data,
+                        mime_type="application/pdf",
+                        filename=filename,
+                        detail="high",
                     ),
                     TextContent(
                         text=(

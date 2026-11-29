@@ -27,7 +27,7 @@ from app.llm.chart_operations.extraction import _plan_screen as _real_plan_scree
 from app.llm.chart_operations.quantities import parse_quantity
 from app.llm.conversation_operations import DataTableOperations
 from app.schemas.chart import ChartCalculation, ChartField, ChartPlan
-from app.schemas.responses import DataTableCellValue
+from app.schemas.responses import DataTableCellValue, ToolCall
 
 
 class StubChartOperations(ChartOperations):
@@ -2086,11 +2086,10 @@ class TestTraceIsSpecific(unittest.TestCase):
                 self.responses = [
                     SimpleNamespace(
                         tool_calls=[
-                            SimpleNamespace(
+                            ToolCall(
                                 name="search_all_files",
                                 args={"query": "benchmark|examples"},
                                 id="call-1",
-                                thought_signature=None,
                             )
                         ],
                         text="",
@@ -2161,11 +2160,10 @@ class TestInvestigationHarness(unittest.TestCase):
                 self.responses = [
                     SimpleNamespace(
                         tool_calls=[
-                            SimpleNamespace(
+                            ToolCall(
                                 name="search_all_files",
                                 args={"query": "benchmark|examples"},
                                 id="call-1",
-                                thought_signature=None,
                             )
                         ],
                         text="",
@@ -2208,11 +2206,10 @@ class TestInvestigationHarness(unittest.TestCase):
                 self.responses = [
                     SimpleNamespace(
                         tool_calls=[
-                            SimpleNamespace(
+                            ToolCall(
                                 name="search_all_files",
                                 args={"query": "examples"},
                                 id="call-1",
-                                thought_signature=None,
                             )
                         ],
                         text="",

@@ -48,6 +48,12 @@ class EmptyResponseError(Exception):
     """
 
 
+class ResponseFailedError(Exception):
+    """The provider failed a response it had already started, reporting it in
+    the body rather than as an HTTP status: the counterpart of a 5xx for a
+    Responses API stream (a response.failed or error event)."""
+
+
 # Transport-level failures that kill a response mid-body or time it out. These
 # are not model errors: the connection died with bytes still owed or went
 # quiet, so the same request sent again will usually succeed. The Gemini SDK
@@ -70,8 +76,12 @@ RETRYABLE_STREAM_EXCEPTIONS = (
 
 
 # What a re-issued request can plausibly fix: the connection died with bytes
-# still owed, or the response ran to completion having produced nothing to read.
-RETRYABLE_STREAM_FAILURES = RETRYABLE_STREAM_EXCEPTIONS + (EmptyResponseError,)
+# still owed, the response ran to completion having produced nothing to read,
+# or the provider gave up on it partway.
+RETRYABLE_STREAM_FAILURES = RETRYABLE_STREAM_EXCEPTIONS + (
+    EmptyResponseError,
+    ResponseFailedError,
+)
 
 
 def is_provider_outage(exc: BaseException) -> bool:
@@ -116,9 +126,10 @@ def retry_delay(attempt: int, delay: float = 1.0) -> float:
     return delay * 2.0**attempt * (0.5 + 0.5 * random.random())
 
 
-# How long an answer stream may go without a chunk, its first included, before
-# it counts as hung. It bounds the wait between chunks, not the stream, so an
-# answer that keeps arriving can run as long as it needs to.
+# How long an answer stream may go without a chunk or a heartbeat, its first
+# included, before it counts as hung. It bounds the wait between them, not the
+# stream, so an answer that keeps arriving, or a model that keeps reporting its
+# reasoning, can run as long as it needs to.
 STREAM_IDLE_TIMEOUT_SECONDS = 60
 
 
@@ -130,6 +141,18 @@ class _StreamRestart:
 
 
 STREAM_RESTART = _StreamRestart()
+
+
+class _StreamHeartbeat:
+    """Marker a provider stream yields to show it is working with nothing to
+    show yet, such as a reasoning model thinking before its first token. It
+    resets the idle timeout and is not passed on."""
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return "STREAM_HEARTBEAT"
+
+
+STREAM_HEARTBEAT = _StreamHeartbeat()
 
 
 async def stream_with_retry(
@@ -161,8 +184,10 @@ async def stream_with_retry(
     a model that chose to say nothing. Raising from it re-enters the retry
     logic below.
 
-    A stream that goes `idle_timeout` seconds without a chunk, waiting for its
-    first included, raises TimeoutError, and is re-issued like a dropped one.
+    A stream that goes `idle_timeout` seconds without a chunk or a
+    STREAM_HEARTBEAT, waiting for its first included, raises TimeoutError, and
+    is re-issued like a dropped one. A heartbeat is not a chunk: it is not
+    passed on and does not count as part of the answer.
     """
     loop = asyncio.get_running_loop()
     for attempt in range(max_retries + 1):
@@ -178,8 +203,9 @@ async def stream_with_retry(
                     )
                 except StopAsyncIteration:
                     break
-                emitted = True
-                yield chunk
+                if chunk is not STREAM_HEARTBEAT:
+                    emitted = True
+                    yield chunk
                 deadline = loop.time() + idle_timeout
             if on_complete is not None:
                 on_complete()

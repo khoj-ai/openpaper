@@ -23,7 +23,7 @@ import aiohttp
 import httpx2
 from app.api.message_api import _stream_chat_chunks
 from app.llm.provider import GeminiProvider
-from app.llm.utils import STREAM_RESTART, stream_with_retry
+from app.llm.utils import STREAM_HEARTBEAT, STREAM_RESTART, stream_with_retry
 
 
 def dropped_connection() -> httpx2.RemoteProtocolError:
@@ -98,6 +98,25 @@ class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
             stream_with_retry(self.opener(steady), delay=0, idle_timeout=0.05)
         )
         self.assertEqual(out, list("abcde"))
+
+    async def test_a_model_thinking_past_the_timeout_is_kept_alive(self):
+        """Heartbeats reset the timeout without being passed on or counting as
+        an answer begun: a drop after only heartbeats needs no restart marker."""
+
+        async def thinks(attempt):
+            for _ in range(5):
+                await asyncio.sleep(0.02)
+                yield STREAM_HEARTBEAT
+            if attempt == 1:
+                raise dropped_connection()
+            yield "answer"
+
+        out = await collect(
+            stream_with_retry(self.opener(thinks), delay=0, idle_timeout=0.05)
+        )
+
+        self.assertEqual(out, ["answer"])
+        self.assertEqual(self.attempts, 2)
 
     async def test_drop_mid_answer_resends_and_marks_the_seam(self):
         async def script(attempt):

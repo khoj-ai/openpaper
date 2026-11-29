@@ -11,14 +11,13 @@ from app.llm.model_config import (
     model_chains_from_env,
 )
 from app.llm.provider import (
-    PROVIDERS,
     BaseLLMProvider,
     FileContent,
-    LLMProvider,
     LLMResponse,
     MessageParam,
     StreamChunk,
     ToolCallResult,
+    make_provider,
     strict_json_schema,
 )
 from app.llm.usage import LLMUsage, current_usage_meter
@@ -50,13 +49,13 @@ class BaseLLMClient:
 
     def __init__(self, models: Optional[Dict[ModelType, List[ModelEntry]]] = None):
         self.models = models if models is not None else model_chains_from_env()
-        # Only the providers some role runs on are set up, and each needs its
-        # API key.
-        self._providers: Dict[LLMProvider, BaseLLMProvider] = {}
+        # Only the providers some role runs on are set up. Each needs its API
+        # key, and one served over the Responses API its base URL too.
+        self._providers: Dict[str, BaseLLMProvider] = {}
         for chain in self.models.values():
             for entry in chain:
                 if entry.provider not in self._providers:
-                    self._providers[entry.provider] = PROVIDERS[entry.provider]()
+                    self._providers[entry.provider] = make_provider(entry.provider)
 
     def configured_models(self) -> Dict[str, List[Dict[str, Optional[str]]]]:
         """The models each role runs on, in fallback order."""
@@ -163,6 +162,19 @@ class BaseLLMClient:
             if not isinstance(schema, dict):
                 schema = schema.model_json_schema()
             schema = strict_json_schema(schema)
+        # A tool call's replay state (a thought signature, encrypted reasoning)
+        # is only readable by the model that made it. Another model gets the
+        # calls and results alone: another provider rejects the state, and
+        # another model of the same provider ignores it.
+        if tool_call_results:
+            tool_call_results = [
+                (
+                    result
+                    if (result.provider, result.model) == (provider, model)
+                    else result.without_replay_state()
+                )
+                for result in tool_call_results
+            ]
         langfuse = get_client()
         langfuse.update_current_span(
             input={
@@ -172,7 +184,7 @@ class BaseLLMClient:
                 "tool_result_count": len(tool_call_results or []),
             },
             metadata={
-                "provider": provider.value,
+                "provider": provider,
                 "model": model,
                 "model_type": model_type.value,
                 "reasoning_effort": reasoning_effort,
@@ -205,7 +217,7 @@ class BaseLLMClient:
                 "llm_generate_content",
                 {
                     "model": model,
-                    "provider": provider.value,
+                    "provider": provider,
                     "model_type": model_type.value,
                     "reasoning_effort": reasoning_effort,
                     "duration_ms": duration_ms,
@@ -234,7 +246,7 @@ class BaseLLMClient:
                 "llm_generate_content_error",
                 {
                     "model": model,
-                    "provider": provider.value,
+                    "provider": provider,
                     "model_type": model_type.value,
                     "reasoning_effort": reasoning_effort,
                     "duration_ms": duration_ms,
@@ -316,9 +328,9 @@ class BaseLLMClient:
         track_event(
             event,
             {
-                "from_provider": entry.provider.value,
+                "from_provider": entry.provider,
                 "from_model": entry.model,
-                "to_provider": fallback.provider.value,
+                "to_provider": fallback.provider,
                 "to_model": fallback.model,
                 "model_type": model_type.value,
                 "error": str(failure)[:200],
@@ -354,4 +366,4 @@ class BaseLLMClient:
 
         meter = current_usage_meter()
         if meter is not None:
-            meter.add_answer(usage, model=entry.model, provider=entry.provider.value)
+            meter.add_answer(usage, model=entry.model, provider=entry.provider)

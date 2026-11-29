@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelEntry, ModelType
-from app.llm.provider import GeminiProvider, LLMProvider, LLMResponse
+from app.llm.provider import GeminiProvider, LLMResponse
 from app.llm.utils import LLMBlockedError
 from google.genai.types import FinishReason
 
@@ -71,14 +71,12 @@ class RecitationResampleTest(unittest.TestCase):
             outcome = outcomes[len(calls) - 1]
             if isinstance(outcome, BaseException):
                 raise outcome
-            return LLMResponse(text=outcome, model=model, provider=LLMProvider.GEMINI)
+            return LLMResponse(text=outcome, model=model, provider="gemini")
 
         client = BaseLLMClient(models={})
-        client.models = {
-            role: [ModelEntry(LLMProvider.GEMINI, "flash")] for role in ModelType
-        }
+        client.models = {role: [ModelEntry("gemini", "flash")] for role in ModelType}
         client._providers = {
-            LLMProvider.GEMINI: SimpleNamespace(generate_content=generate_content)
+            "gemini": SimpleNamespace(generate_content=generate_content)
         }
         with patch("app.llm.base.track_event"), patch("time.sleep"):
             try:

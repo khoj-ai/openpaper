@@ -42,11 +42,7 @@ from app.llm.utils import (
 )
 from google.genai import errors as genai_errors
 from google.genai.types import FinishReason, GenerateContentResponseUsageMetadata
-from openai.types.completion_usage import (
-    CompletionTokensDetails,
-    CompletionUsage,
-    PromptTokensDetails,
-)
+from openai.types.responses import ResponseUsage
 from pydantic import BaseModel, Field
 
 
@@ -355,6 +351,7 @@ class ProviderOutageClassificationTest(unittest.TestCase):
     def test_what_another_attempt_or_model_can_and_cannot_fix(self):
         """For each failure: whether the same model gets another attempt, and
         whether the role's next model is worth a try."""
+        request = httpx2.Request("POST", "https://api")
         cases = [
             (gemini_status(503, "UNAVAILABLE"), True, True),
             (gemini_status(429, "RESOURCE_EXHAUSTED"), True, True),
@@ -369,6 +366,10 @@ class ProviderOutageClassificationTest(unittest.TestCase):
                 True,
             ),
             (aiohttp.ServerDisconnectedError(), True, True),
+            (TimeoutError(), True, True),
+            (httpx2.PoolTimeout("no connection free"), True, True),
+            (openai.APITimeoutError(request=request), True, True),
+            (anthropic.APITimeoutError(request=request), True, True),
             (EmptyResponseError("no answer text"), True, True),
             (LLMBlockedError("recited", reason="RECITATION"), True, True),
             (LLMBlockedError("unsafe", reason="SAFETY"), False, True),
@@ -418,7 +419,7 @@ class ModelConfigTest(unittest.TestCase):
         cases = {
             "": "LLM_FAST_MODELS is not set",
             "gemini": "no model named",
-            "vertex:gemini-3.8-flash": "unknown provider 'vertex'",
+            "my-llm:qwen-4": "invalid provider 'my-llm'",
             "gemini:gemini-3.8-flash@fast": "unknown reasoning effort 'fast'",
         }
         for fast, error in cases.items():
@@ -442,6 +443,32 @@ class ModelConfigTest(unittest.TestCase):
             os.environ["LLM_FAST_MODELS"] = "openai:gpt-6-luna"
             with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"):
                 BaseLLMClient()
+
+    def test_any_other_provider_is_served_from_its_base_url(self):
+        """A provider without a client of its own runs over the Responses API
+        from <NAME>_BASE_URL with <NAME>_API_KEY, and startup refuses one that
+        has either unset."""
+        env = {
+            "GEMINI_API_KEY": "test-key",
+            "LLM_DEFAULT_MODELS": "gemini:gemini-3.8-flash",
+            "LLM_FAST_MODELS": "meta:muse-ember-1.0",
+        }
+        with patch.dict(os.environ, env):
+            for var in ("META_BASE_URL", "META_API_KEY"):
+                os.environ.pop(var, None)
+            with self.assertRaisesRegex(ValueError, "META_BASE_URL is required"):
+                BaseLLMClient()
+
+            os.environ["META_BASE_URL"] = "https://api.meta.ai/v1"
+            with self.assertRaisesRegex(ValueError, "META_API_KEY is required"):
+                BaseLLMClient()
+
+            os.environ["META_API_KEY"] = "meta-key"
+            meta = BaseLLMClient()._providers["meta"].client
+            self.assertEqual(
+                (str(meta.base_url), meta.api_key),
+                ("https://api.meta.ai/v1/", "meta-key"),
+            )
 
 
 if __name__ == "__main__":
@@ -495,15 +522,16 @@ class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
                     thoughts_token_count=120,
                 )
             ),
-            "openai": LLMUsage.from_openai(
-                CompletionUsage(
-                    prompt_tokens=1000,
-                    completion_tokens=200,
+            "openai": LLMUsage.from_responses(
+                ResponseUsage(
+                    input_tokens=1000,
+                    input_tokens_details={
+                        "cached_tokens": 600,
+                        "cache_write_tokens": 0,
+                    },
+                    output_tokens=200,
+                    output_tokens_details={"reasoning_tokens": 120},
                     total_tokens=1200,
-                    prompt_tokens_details=PromptTokensDetails(cached_tokens=600),
-                    completion_tokens_details=CompletionTokensDetails(
-                        reasoning_tokens=120
-                    ),
                 )
             ),
             "anthropic": LLMUsage.from_anthropic(

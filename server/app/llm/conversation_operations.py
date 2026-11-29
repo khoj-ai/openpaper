@@ -264,36 +264,22 @@ class DataTableOperations(BaseLLMClient):
             for call in response.tool_calls:
                 if call.name not in function_maps:
                     tool_call_results.append(
-                        ToolCallResult(
-                            id=call.id,
-                            name=call.name,
-                            args=call.args,
-                            thought_signature=call.thought_signature,
-                            result=f"Error: unknown tool {call.name}",
-                        )
+                        call.with_result(f"Error: unknown tool {call.name}")
                     )
                     continue
                 call_key = f"{call.name}:{call.args}"
                 if call_key in seen_calls:
                     tool_call_results.append(
-                        ToolCallResult(
-                            id=call.id,
-                            name=call.name,
-                            args=call.args,
-                            thought_signature=call.thought_signature,
-                            result="Error: this exact call was already made — use its earlier result",
+                        call.with_result(
+                            "Error: this exact call was already made — use its earlier result"
                         )
                     )
                     continue
                 seen_calls.add(call_key)
                 if total_result_chars >= self.PROPOSE_TOOL_BUDGET_CHARS:
                     tool_call_results.append(
-                        ToolCallResult(
-                            id=call.id,
-                            name=call.name,
-                            args=call.args,
-                            thought_signature=call.thought_signature,
-                            result="Error: investigation budget exhausted — stop calling tools and reply with your findings report",
+                        call.with_result(
+                            "Error: investigation budget exhausted — stop calling tools and reply with your findings report"
                         )
                     )
                     continue
@@ -349,15 +335,7 @@ class DataTableOperations(BaseLLMClient):
                     result = f"Error: {exc}"
                     steps.append(f"{call.name} failed: {exc}")
 
-                tool_call_results.append(
-                    ToolCallResult(
-                        id=call.id,
-                        name=call.name,
-                        args=call.args,
-                        result=result,
-                        thought_signature=call.thought_signature,
-                    )
-                )
+                tool_call_results.append(call.with_result(result))
 
         gathered = "\n\n".join(
             f"[{result.name}({result.args})]\n{result.result}"
@@ -486,25 +464,15 @@ class DataTableOperations(BaseLLMClient):
             for call in response.tool_calls:
                 if call.name not in function_maps:
                     tool_call_results.append(
-                        ToolCallResult(
-                            id=call.id,
-                            name=call.name,
-                            args=call.args,
-                            thought_signature=call.thought_signature,
-                            result=f"Error: unknown tool {call.name}",
-                        )
+                        call.with_result(f"Error: unknown tool {call.name}")
                     )
                     continue
 
                 call_key = f"{call.name}:{call.args}"
                 if call_key in seen_calls:
                     tool_call_results.append(
-                        ToolCallResult(
-                            id=call.id,
-                            name=call.name,
-                            args=call.args,
-                            thought_signature=call.thought_signature,
-                            result="Error: this exact call was already made — use its earlier result",
+                        call.with_result(
+                            "Error: this exact call was already made — use its earlier result"
                         )
                     )
                     continue
@@ -512,12 +480,8 @@ class DataTableOperations(BaseLLMClient):
 
                 if total_result_chars >= self.PROPOSE_TOOL_BUDGET_CHARS:
                     tool_call_results.append(
-                        ToolCallResult(
-                            id=call.id,
-                            name=call.name,
-                            args=call.args,
-                            thought_signature=call.thought_signature,
-                            result="Error: investigation budget exhausted — stop calling tools and reply with your findings report",
+                        call.with_result(
+                            "Error: investigation budget exhausted — stop calling tools and reply with your findings report"
                         )
                     )
                     continue
@@ -535,15 +499,7 @@ class DataTableOperations(BaseLLMClient):
                 except Exception as e:
                     result = f"Error: {e}"
 
-                tool_call_results.append(
-                    ToolCallResult(
-                        id=call.id,
-                        name=call.name,
-                        args=call.args,
-                        result=result,
-                        thought_signature=call.thought_signature,
-                    )
-                )
+                tool_call_results.append(call.with_result(result))
 
         # Synthesis: the only place columns are authored. Strict schema output,
         # grounded in the investigator's report plus the raw tool results.
