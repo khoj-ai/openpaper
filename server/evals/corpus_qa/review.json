@@ -1,0 +1,160 @@
+{
+  "swaps": [
+    {
+      "persona": "biology",
+      "pool": "multi_hop",
+      "reject": "In my CRISPR genome editing papers, what were the mutation rates reported for the most efficient RNA aptamer-assisted construct in T1 plants and the most efficient sgRNA targeting quiescent viral genomes?",
+      "use": "One of my papers shows that the richness of a specific bacterial phylum is negatively correlated with the number of awakenings during sleep. According to my other work, which specific source of dietary fiber is associated with a greater abundance of this phylum?",
+      "reason": "It staples two unrelated lookups together with \"and\"."
+    },
+    {
+      "persona": "biology",
+      "pool": "synthesis",
+      "reject": "Where do my papers disagree on the best methods to handle dropouts and technical noise in scRNA-seq?",
+      "use": "How do the single-cell transcriptomics tools and pipelines in my library evaluate their performance, what specific datasets do they test on, and how do they benchmark against existing methods?",
+      "reason": "Its rubric scores points the question does not ask for (CEL-Seq2 sensitivity, epigenome QC)."
+    },
+    {
+      "persona": "biology",
+      "pool": "synthesis",
+      "reject": "I'm seeing conflicting advice in my library about achieving precise knock-ins and safely selecting edited cells. Where exactly do these papers disagree on the best methods?",
+      "use": "Where do my papers disagree or show conflicting results about the factors that shape gut microbiome composition?",
+      "reason": "It repeats another synthesis question's subtopic and angle (CRISPR knock-in strategies)."
+    },
+    {
+      "persona": "psychology",
+      "pool": "multi_hop",
+      "reject": "Two of my sleep restriction papers conclude that attention is more sensitive to sleep loss than memory. What specific memory-reliant tasks did they use?",
+      "use": "Based on my meta-analysis of medical students, would the duration of the audio mindfulness intervention used in my basketball study predict better or worse stress outcomes than longer programs?",
+      "reason": "Its premise fits three papers, not the two its gold uses."
+    },
+    {
+      "persona": "rag",
+      "pool": "multi_hop",
+      "reject": "Between my two papers that use a BM25 retriever, one uses it to find candidate neighbor chunks for a scoring LM. Does the other paper evaluate on any of the same datasets?",
+      "use": "In my RAG library, one paper uses Flan-T5Base to provide training signals for a retriever, while another uses Llama-3-Instruct 8B to provide coarse annotations for positive and negative documents. Which of these two proposed methods achieved a higher accuracy on the PopQA dataset, and what was its score?",
+      "reason": "\"My two papers that use BM25\": more papers in the library use it."
+    },
+    {
+      "persona": "psychology",
+      "pool": "conversation",
+      "reject": "Which of my papers look at how sleep deprivation affects working memory?",
+      "use": "Which of my papers are direct or conceptual replications of specific earlier studies?",
+      "reason": "It repeated the shorter sleep-deprivation thread's opener and papers."
+    }
+  ],
+  "edits": [
+    {
+      "persona": "psychology",
+      "question": "Pull up my papers on replications, meta-science, and open science.",
+      "promote": [
+        {
+          "paper_key": "psy-003",
+          "quote": "In the128 subsequent registered replication, we used the insights from the first experiment to adjust129 the procedure to closely replicate the stimulus visibility conditions of the original study."
+        }
+      ],
+      "reason": "psy-003 is judged core, but its quote did not survive PDF line numbering."
+    },
+    {
+      "persona": "rag",
+      "question": "Pull up my papers that apply RAG to vision-language models or visual QA.",
+      "promote": [
+        {
+          "paper_key": "rag-030",
+          "quote": "retrieved multimodal knowledge snippets, we propose a two-fold approach"
+        }
+      ],
+      "reason": "rag-030 is judged core, but its quote did not survive PDF hyphenation."
+    },
+    {
+      "persona": "rag",
+      "question": "In my RAG library, one paper uses Flan-T5Base to provide training signals for a retriever, while another uses Llama-3-Instruct 8B to provide coarse annotations for positive and negative documents. Which of these two proposed methods achieved a higher accuracy on the PopQA dataset, and what was its score?",
+      "key_facts": {
+        "f2": "The method trained with Flan-T5Base signals (AAR) scores lower on PopQA than CoRAG in every reported setting, at most 52.0%."
+      },
+      "reason": "The second key fact asked for more than the question does: AAR reports several PopQA scores.",
+      "answer": "The method that uses Llama-3-Instruct 8B for coarse annotations (CoRAG) achieved the higher accuracy on PopQA with a score of 71.2%, compared to a maximum of 52.0% for the method using Flan-T5Base as a source LM (AAR)."
+    },
+    {
+      "persona": "rag",
+      "question": "In my RAG papers, how does the impact of standard retrieval on exact match accuracy differ between the SQL and API generation study and the TriviaQA evaluation?",
+      "reword": "In my RAG papers, how does the effect of retrieval on exact match differ between the SQL and API generation study and the information-bottleneck noise-filtering paper's TriviaQA results?",
+      "reason": "Several papers evaluate on TriviaQA."
+    },
+    {
+      "persona": "rag",
+      "question": "What do I have on context compression or reranking retrieved passages?",
+      "reword": "What do I have on compressing, filtering, or reranking retrieved passages before generation?",
+      "reason": "Its intent and gold include filtering, which the question did not name."
+    },
+    {
+      "persona": "biology",
+      "question": "In the Rawsthorne-Manning et al. 2022 paper, what are the actual thrashing rates for the N2 control and the unc-58 CRISPR mutant?",
+      "reword": "In the Rawsthorne-Manning et al. 2022 paper, how does the thrashing of the unc-58 CRISPR mutant compare with the N2 control?",
+      "reason": "Asks for the comparison the chart makes rather than reading off two bars; the key facts carry the values."
+    },
+    {
+      "persona": "psychology",
+      "question": "In my copy of Lo et al. 2012, what are the approximate effect sizes of acute total sleep deprivation during the circadian day for the two sustained attention tasks?",
+      "reword": "In my copy of Lo et al. 2012, which of the two sustained attention tasks does acute total sleep deprivation during the circadian day hit harder, and by how much?",
+      "reason": "Asks for the comparison the chart makes rather than reading off two bars; the key facts carry the values."
+    },
+    {
+      "persona": "rag",
+      "question": "Looking at Yu et al. 2023, how many retrieved documents are needed to hit peak MMLU accuracy for the Flan-T5 Base model compared to the XL model?",
+      "key_facts": {
+        "f1": "The Flan-T5 Base model reaches its peak accuracy at 2 documents."
+      },
+      "reason": "Read against the rendered page, Fig 9(a) peaks at 2 documents, not 3.",
+      "answer": "The Base model peaks early, at 2 documents, whereas the XL model reaches its highest accuracy with 9 documents."
+    },
+    {
+      "persona": "biology",
+      "question": "I have a paper on the gut microbiome with alpha rarefaction curves split by sex and BMI. Roughly what Shannon diversity index does the curve for overweight and obese women plateau at?",
+      "key_facts": {
+        "f1": "The Shannon diversity index for overweight and obese women plateaus at about 5.3 (between 5.1 and 5.5)."
+      },
+      "reason": "The curve ends above the 5 gridline, nearer 5.3 than 5.",
+      "answer": "The curve for overweight and obese women plateaus at a Shannon diversity index of about 5.3."
+    },
+    {
+      "persona": "biology",
+      "question": "I recall a paper on CRISPR editing of HSV with a western blot of viral proteins at 10 hours post-infection, tested with and without PAA. Without PAA, how does the UL30-5 guide RNA affect gD and TK protein levels?",
+      "key_facts": {
+        "f2": "Without PAA, TK protein levels are largely unchanged by the UL30-5 guide RNA, unlike gD."
+      },
+      "reason": "On the blot the TK bands are comparable across the no-PAA lanes; only gD drops.",
+      "answer": "Without PAA, the UL30-5 guide RNA visibly reduces gD protein levels compared to the Cas9-only control, while TK levels are largely unchanged."
+    },
+    {
+      "persona": "psychology",
+      "question": "In one of my sleep papers, there's a plot showing the probability of enhancing a weak memory sequence depending on the duration of N2 sleep. At what training time does the probability reach 1.0 when there is no N2 sleep, and when there is 500s of N2 sleep?",
+      "key_facts": {
+        "f1": "With 0s N2 sleep, the probability of enhancement reaches 1.0 at a training time of 60 seconds."
+      },
+      "reason": "On the rendered panel the 0s N2 curve hits 1.0 at the 60 s point, not 70 s.",
+      "answer": "With no N2 sleep the probability reaches 1.0 at 60 seconds of training time, whereas with 500s of N2 sleep it gets there earlier, at 40 seconds."
+    },
+    {
+      "persona": "biology",
+      "question": "Which of my papers look at how diet affects the gut microbiome?",
+      "turn": 7,
+      "reword": "And the other one from my first question, what in the diet was linked to the differences it found?",
+      "reason": "Its wording named the dietary component, so library search could reach the paper without the thread."
+    },
+    {
+      "persona": "biology",
+      "question": "Which of my papers describe CRISPR knock-in strategies that avoid editing the coding sequence directly?",
+      "turn": 9,
+      "reword": "Did they ever test the first one I asked about in a live animal?",
+      "reason": "Its wording named the method, so library search could reach the paper without the thread."
+    },
+    {
+      "persona": "rag",
+      "question": "Which of my papers try to improve or expand the queries sent to the retriever?",
+      "turn": 7,
+      "reword": "Do any of the ones from my first question coordinate several agents?",
+      "reason": "Its wording restated the opening topic, so the turn resolved without the thread."
+    }
+  ]
+}

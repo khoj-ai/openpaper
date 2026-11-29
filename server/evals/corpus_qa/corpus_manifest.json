@@ -1,0 +1,2411 @@
+{
+  "version": "1.0",
+  "personas": {
+    "biology": {
+      "display_name": "Biology",
+      "description": "A molecular/cell biologist working on genome editing and single-cell methods. Reads PLOS and eLife.",
+      "clusters": {
+        "crispr_genome_editing": {
+          "label": "CRISPR genome editing",
+          "criterion": "The paper uses or engineers CRISPR/Cas-based genome editing or CRISPR interference/activation as a core experimental tool or object of study."
+        },
+        "single_cell_transcriptomics": {
+          "label": "Single-cell transcriptomics",
+          "criterion": "The paper generates or analyses single-cell (or single-nucleus) RNA sequencing data, or proposes a computational method for it."
+        },
+        "gut_microbiome": {
+          "label": "Gut microbiome",
+          "criterion": "The paper characterises the composition or function of a gut microbial community, or its interaction with host physiology."
+        }
+      }
+    },
+    "psychology": {
+      "display_name": "Psychology",
+      "description": "A cognitive/clinical psychologist tracking the replication debate and intervention research. Reads PsyArXiv preprints and PLOS.",
+      "clusters": {
+        "replication_and_open_science": {
+          "label": "Replication and open science",
+          "criterion": "The paper's own contribution is about the reliability of psychological research itself: it reports a direct or conceptual replication of a specific prior finding, or it is a meta-scientific study of replicability, publication bias, p-hacking, questionable research practices, or open-science reforms. A paper that merely preregistered its own study, reports a meta-analysis of a substantive effect, or mentions the replication crisis in its introduction does NOT satisfy this."
+        },
+        "mindfulness_interventions": {
+          "label": "Mindfulness interventions",
+          "criterion": "The paper evaluates a mindfulness or meditation-based intervention, or measures trait/state mindfulness in relation to a psychological outcome."
+        },
+        "sleep_and_memory": {
+          "label": "Sleep and memory consolidation",
+          "criterion": "The paper studies, in human participants, how sleep (or sleep loss) affects memory, learning, or cognitive performance."
+        }
+      }
+    },
+    "rag": {
+      "display_name": "RAG (single-topic library)",
+      "description": "A PhD student whose whole library is their dissertation topic: retrieval-augmented generation for question answering. Reads arXiv.",
+      "clusters": {
+        "retriever_training": {
+          "label": "Retriever training",
+          "criterion": "The paper trains, fine-tunes, or adapts the retriever of a retrieval-augmented generation system, either jointly with the generator or from the generator's feedback."
+        },
+        "context_compression_reranking": {
+          "label": "Context compression and reranking",
+          "criterion": "The paper compresses, filters, or reranks retrieved passages before they reach the generator of a retrieval-augmented system."
+        },
+        "iterative_retrieval": {
+          "label": "Iterative and adaptive retrieval",
+          "criterion": "The paper retrieves more than once per question, or decides when to retrieve: iterative, adaptive, or multi-hop retrieval interleaved with generation or reasoning."
+        },
+        "noisy_context_robustness": {
+          "label": "Robustness to noisy context",
+          "criterion": "The paper measures or improves how a retrieval-augmented generator copes with irrelevant, noisy, or conflicting retrieved passages."
+        }
+      }
+    }
+  },
+  "papers": [
+    {
+      "paper_key": "bio-001",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "crispr_genome_editing"
+      ],
+      "title": "CRISPR/Cas-based customization of pooled CRISPR libraries",
+      "authors": [
+        "Jiyeon Kweon",
+        "Da-eun Kim",
+        "An-Hee Jang",
+        "Yongsub Kim"
+      ],
+      "year": 2018,
+      "doi": "10.1371/journal.pone.0199473",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0199473",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0199473&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 9,
+      "n_chars": 27341,
+      "sha256": "0cbb16d13e7469704a832f63f06e9a93bf71d50b9d0b56a21b5092258ad85c12"
+    },
+    {
+      "paper_key": "bio-002",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "crispr_genome_editing"
+      ],
+      "title": "Rapid genome editing by CRISPR-Cas9-POLD3 fusion",
+      "authors": [
+        "Ganna Reint",
+        "Zhuokun Li ... Emma Haapaniemi"
+      ],
+      "year": 2021,
+      "doi": "10.7554/eLife.75415",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/75415",
+      "pdf_url": "https://cdn.elifesciences.org/articles/75415/elife-75415-v3.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 28,
+      "n_chars": 105362,
+      "sha256": "50b1fe88e748f7118924deb36a569b0ace1b54ded7d3081cf3bfd2957855d5a0"
+    },
+    {
+      "paper_key": "bio-003",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "crispr_genome_editing"
+      ],
+      "title": "Development of an RNA aptamer-assisted CRISPR/Cas9 system for efficiently generating and isolating Cas9-free mutants in plant",
+      "authors": [
+        "Sha Liu",
+        "Jiuyuan Bai",
+        "Bo Zhan",
+        "Junyu Yao",
+        "Jiayu Zhang",
+        "Jia Yi",
+        "Mengyue Dong",
+        "Qicong Li",
+        "Yucheng Shen",
+        "Yazhou Chen",
+        "Yun Zhao"
+      ],
+      "year": 2025,
+      "doi": "10.1371/journal.pgen.1011931",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pgen.1011931",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pgen.1011931&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 17,
+      "n_chars": 58345,
+      "sha256": "2f0e2d1e4683b33a02486c89fa1dd93136547516559cd82c3911b66928d62ce6"
+    },
+    {
+      "paper_key": "bio-004",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "crispr_genome_editing"
+      ],
+      "title": "Confounds of using the unc-58 selection marker highlights the importance of genotyping co-CRISPR genes",
+      "authors": [
+        "Helena Rawsthorne-Manning",
+        "Fernando Calahorro",
+        "Patricia G. Izquierdo",
+        "Philippe Tardy",
+        "Thomas Boulin",
+        "Lindy Holden-Dye",
+        "Vincent O’Connor",
+        "James Dillon"
+      ],
+      "year": 2022,
+      "doi": "10.1371/journal.pone.0253351",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0253351",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0253351&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 13,
+      "n_chars": 45975,
+      "sha256": "b791c8b331f0176111edcc192cb20bd276d2cb1d1f805bafcfe5192778c3f655"
+    },
+    {
+      "paper_key": "bio-005",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "crispr_genome_editing"
+      ],
+      "title": "An optimized CRISPR/Cas9 approach for precise genome editing in neurons",
+      "authors": [
+        "Huaqiang Fang",
+        "Alexei M Bygrave ... Richard L Huganir"
+      ],
+      "year": 2021,
+      "doi": "10.7554/eLife.65202",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/65202",
+      "pdf_url": "https://cdn.elifesciences.org/articles/65202/elife-65202-v1.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 25,
+      "n_chars": 87806,
+      "sha256": "3fef0ef06a1e82a5941dff0f0202cbd6558c44894232cbafec804cb222005c6f"
+    },
+    {
+      "paper_key": "bio-006",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "crispr_genome_editing"
+      ],
+      "title": "Efficient Multiple Genome Modifications Induced by the crRNAs, tracrRNA and Cas9 Protein Complex in Zebrafish",
+      "authors": [
+        "Hirohito Kotani",
+        "Kiyohito Taimatsu",
+        "Rie Ohga",
+        "Satoshi Ota",
+        "Atsuo Kawahara"
+      ],
+      "year": 2015,
+      "doi": "10.1371/journal.pone.0128319",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0128319",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0128319&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 16,
+      "n_chars": 48808,
+      "sha256": "85178c566d1fa2d445912ec816625ce83a9425b6789586e5fd5cb92ec56be473"
+    },
+    {
+      "paper_key": "bio-007",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "gut_microbiome"
+      ],
+      "title": "Diverse CRISPRs Evolving in Human Microbiomes",
+      "authors": [
+        "Mina Rho",
+        "Yu-Wei Wu",
+        "Haixu Tang",
+        "Thomas G. Doak",
+        "Yuzhen Ye"
+      ],
+      "year": 2012,
+      "doi": "10.1371/journal.pgen.1002441",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pgen.1002441",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pgen.1002441&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 12,
+      "n_chars": 65332,
+      "sha256": "2906701a09c0ca459a7f4fe9f16602b4448eb9483e799c50da0df39d7a5d0167"
+    },
+    {
+      "paper_key": "bio-008",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "Single-cell RNA sequencing reveals cellular and molecular heterogeneity in fibrocartilaginous enthesis formation",
+      "authors": [
+        "Tao Zhang",
+        "Liyang Wan ... Hongbin Lu"
+      ],
+      "year": 2023,
+      "doi": "10.7554/eLife.85873",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/85873",
+      "pdf_url": "https://cdn.elifesciences.org/articles/85873/elife-85873-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 20,
+      "n_chars": 72434,
+      "sha256": "d1156eb2eca408895c5829f9b30f911cd906e02c446c5aa1bf0f849aaf15557c"
+    },
+    {
+      "paper_key": "bio-009",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "Transcriptomic profile of early zebrafish PGCs by single cell sequencing",
+      "authors": [
+        "Xiaoyuan Zhang",
+        "Xintian Li",
+        "Ronghong Li",
+        "Yunbin Zhang",
+        "Yiping Li",
+        "Shifeng Li"
+      ],
+      "year": 2019,
+      "doi": "10.1371/journal.pone.0220364",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0220364",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0220364&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 17,
+      "n_chars": 47339,
+      "sha256": "46d8609eb121219cdf59d9e45745263d631650a627f48b4c37eaeb6ffb04a879"
+    },
+    {
+      "paper_key": "bio-010",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "Dr.seq2: A quality control and analysis pipeline for parallel single cell transcriptome and epigenome data",
+      "authors": [
+        "Chengchen Zhao",
+        "Sheng’en Hu",
+        "Xiao Huo",
+        "Yong Zhang"
+      ],
+      "year": 2017,
+      "doi": "10.1371/journal.pone.0180583",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0180583",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0180583&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 14,
+      "n_chars": 38549,
+      "sha256": "494406017e6848ab83b3fd43c83871bd040ec2db909aebbb62610c3b84d0bc69"
+    },
+    {
+      "paper_key": "bio-011",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "Gene regulatory network reconstruction using single-cell RNA sequencing of barcoded genotypes in diverse environments",
+      "authors": [
+        "Christopher A Jackson",
+        "Dayanne M Castro ... David Gresham"
+      ],
+      "year": 2020,
+      "doi": "10.7554/eLife.51254",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/51254",
+      "pdf_url": "https://cdn.elifesciences.org/articles/51254/elife-51254-v3.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 34,
+      "n_chars": 163627,
+      "sha256": "eaa07e603a99a652c6ff099a52d89bcd4004b1edeaf8dc306b0fbf394b3e5705"
+    },
+    {
+      "paper_key": "bio-012",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "Identification of grade and origin specific cell populations in serous epithelial ovarian cancer by single cell RNA-seq",
+      "authors": [
+        "Andrew J. Shih",
+        "Andrew Menzin",
+        "Jill Whyte",
+        "John Lovecchio",
+        "Anthony Liew",
+        "Houman Khalili",
+        "Tawfiqul Bhuiya",
+        "Peter K. Gregersen",
+        "Annette T. Lee"
+      ],
+      "year": 2018,
+      "doi": "10.1371/journal.pone.0206785",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0206785",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0206785&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 17,
+      "n_chars": 57288,
+      "sha256": "a1ed3cc7311d1f3636f7369b2ac9e28aa84ddd5b97eba479b516534cc4ff41e9"
+    },
+    {
+      "paper_key": "bio-013",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "G2S3: A gene graph-based imputation method for single-cell RNA sequencing data",
+      "authors": [
+        "Weimiao Wu",
+        "Yunqing Liu",
+        "Qile Dai",
+        "Xiting Yan",
+        "Zuoheng Wang"
+      ],
+      "year": 2021,
+      "doi": "10.1371/journal.pcbi.1009029",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pcbi.1009029",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pcbi.1009029&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 24,
+      "n_chars": 81011,
+      "sha256": "3fc7320bc427d0a4e8ec5898785de4b86baf5510648635f2a81e4c76f63278b0"
+    },
+    {
+      "paper_key": "bio-014",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "Functionally heterogeneous human satellite cells identified by single cell RNA sequencing",
+      "authors": [
+        "Emilie Barruet",
+        "Steven M Garcia ... Jason H Pomerantz"
+      ],
+      "year": 2020,
+      "doi": "10.7554/eLife.51576",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/51576",
+      "pdf_url": "https://cdn.elifesciences.org/articles/51576/elife-51576-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 27,
+      "n_chars": 104488,
+      "sha256": "618725c3400e901bc85b9feaf97bae5cbdcad5b9f14c63b2d54603b2aaa7b27d"
+    },
+    {
+      "paper_key": "bio-015",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "gut_microbiome"
+      ],
+      "title": "Gut microbiome diversity is associated with sleep physiology in humans",
+      "authors": [
+        "Robert P. Smith",
+        "Cole Easson",
+        "Sarah M. Lyle",
+        "Ritishka Kapoor",
+        "Chase P. Donnelly",
+        "Eileen J. Davidson",
+        "Esha Parikh",
+        "Jose V. Lopez",
+        "Jaime L. Tartar"
+      ],
+      "year": 2019,
+      "doi": "10.1371/journal.pone.0222394",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0222394",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0222394&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 17,
+      "n_chars": 62615,
+      "sha256": "73c6031c7c571b86ea08d8bf39c5f1f040d89fe2535b5705966139dd553f9e48"
+    },
+    {
+      "paper_key": "bio-016",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "gut_microbiome"
+      ],
+      "title": "The gut microbiota contributes to changes in the host immune response induced by Trichinella spiralis",
+      "authors": [
+        "Chengyao Li",
+        "Yi Liu",
+        "Xiaolei Liu",
+        "Xue Bai",
+        "Xuemin Jin",
+        "Fengyan Xu",
+        "Hong Chen",
+        "Yuanyuan Zhang",
+        "Isabelle Vallee",
+        "Mingyuan Liu",
+        "Yong Yang"
+      ],
+      "year": 2023,
+      "doi": "10.1371/journal.pntd.0011479",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pntd.0011479",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pntd.0011479&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 24,
+      "n_chars": 88441,
+      "sha256": "0989406c2b1e4274d1ac6175939275c33e42c09731d7a24c5f21576afa975888"
+    },
+    {
+      "paper_key": "bio-017",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "gut_microbiome"
+      ],
+      "title": "The microbiome interacts with the circadian clock and dietary composition to regulate metabolite cycling in the Drosophila gut",
+      "authors": [
+        "Yueliang Zhang",
+        "Sara B Noya ... Amita Sehgal"
+      ],
+      "year": 2025,
+      "doi": "10.7554/eLife.97130",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/97130",
+      "pdf_url": "https://cdn.elifesciences.org/articles/97130/elife-97130-v1.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 19,
+      "n_chars": 67802,
+      "sha256": "5b94757e6ccdc2c348d8085b35c1a64f78ec3b5dcb7185eeec18d1b20bab57b4"
+    },
+    {
+      "paper_key": "bio-018",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "gut_microbiome"
+      ],
+      "title": "Sex, Body Mass Index, and Dietary Fiber Intake Influence the Human Gut Microbiome",
+      "authors": [
+        "Christine Dominianni",
+        "Rashmi Sinha",
+        "James J. Goedert",
+        "Zhiheng Pei",
+        "Liying Yang",
+        "Richard B. Hayes",
+        "Jiyoung Ahn"
+      ],
+      "year": 2015,
+      "doi": "10.1371/journal.pone.0124599",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0124599",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0124599&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 14,
+      "n_chars": 45696,
+      "sha256": "59f7ec83798b5fe3ac95355ccfb2a739887346359d76b03ce62e971d3f6d70cd"
+    },
+    {
+      "paper_key": "bio-019",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "gut_microbiome"
+      ],
+      "title": "Comparison of the Distal Gut Microbiota from People and Animals in Africa",
+      "authors": [
+        "Richard J. Ellis",
+        "Kenneth D. Bruce",
+        "Claire Jenkins",
+        "J. Russell Stothard",
+        "Lilly Ajarova",
+        "Lawrence Mugisha",
+        "Mark E. Viney"
+      ],
+      "year": 2013,
+      "doi": "10.1371/journal.pone.0054783",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0054783",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0054783&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 11,
+      "n_chars": 49136,
+      "sha256": "4b595b9fc746687f902953c1ace3c19615f3f3a7fab4d45c84b34da291bfe67a"
+    },
+    {
+      "paper_key": "bio-020",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "gut_microbiome"
+      ],
+      "title": "Social networks predict gut microbiome composition in wild baboons",
+      "authors": [
+        "Jenny Tung",
+        "Luis B Barreiro ... Elizabeth A Archie"
+      ],
+      "year": 2015,
+      "doi": "10.7554/eLife.05224",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/05224",
+      "pdf_url": "https://cdn.elifesciences.org/articles/05224/elife-05224-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 18,
+      "n_chars": 77959,
+      "sha256": "c08be60afc40e5992e8a14f2915fff83409b153f760792b60e6cf47505d48128"
+    },
+    {
+      "paper_key": "bio-023",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "single_cell_transcriptomics"
+      ],
+      "title": "A transcriptomic taxonomy of Drosophila circadian neurons around the clock",
+      "authors": [
+        "Dingbang Ma",
+        "Dariusz Przybylski ... Michael Rosbash"
+      ],
+      "year": 2021,
+      "doi": "10.7554/eLife.63056",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/63056",
+      "pdf_url": "https://cdn.elifesciences.org/articles/63056/elife-63056-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 19,
+      "n_chars": 72299,
+      "sha256": "477a1f73728b336c29bfa47716f0be54c73c4b62baec405adff49dc2d3f6ee3b"
+    },
+    {
+      "paper_key": "bio-024",
+      "persona": "biology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "crispr_genome_editing"
+      ],
+      "title": "Herpesviral lytic gene functions render the viral genome susceptible to novel editing by CRISPR/Cas9",
+      "authors": [
+        "Hyung Suk Oh",
+        "Werner M Neuhausser ... David M Knipe"
+      ],
+      "year": 2019,
+      "doi": "10.7554/eLife.51662",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/51662",
+      "pdf_url": "https://cdn.elifesciences.org/articles/51662/elife-51662-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 30,
+      "n_chars": 104193,
+      "sha256": "d245501f3f7393890641367e8384854440b88821ddd82439519361a69082e3f4"
+    },
+    {
+      "paper_key": "bio-026",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Benchmarking RNA-seq differential expression analysis methods using spike-in and simulation data",
+      "authors": [
+        "Bukyung Baik",
+        "Sora Yoon",
+        "Dougu Nam"
+      ],
+      "year": 2020,
+      "doi": "10.1371/journal.pone.0232271",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0232271",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0232271&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 19,
+      "n_chars": 60835,
+      "sha256": "4099595c82ee8f9572a4f75f66855dea602024a20c356fc46934b4c339ef4185"
+    },
+    {
+      "paper_key": "bio-027",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Analysis of long and short enhancers in melanoma cell states",
+      "authors": [
+        "David Mauduit",
+        "Ibrahim Ihsan Taskiran ... Stein Aerts"
+      ],
+      "year": 2021,
+      "doi": "10.7554/eLife.71735",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/71735",
+      "pdf_url": "https://cdn.elifesciences.org/articles/71735/elife-71735-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 30,
+      "n_chars": 139121,
+      "sha256": "dce12adc5f3af3dff6418db71fbf426317f18ed6e30f05313fb51ca6e9974c52"
+    },
+    {
+      "paper_key": "bio-028",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Leveraging genomic signatures of oral microbiome-associated antibiotic resistance genes for diagnosing pancreatic cancer",
+      "authors": [
+        "Xiaojing Shen",
+        "Xiaolin Zhu",
+        "Hairong Liu",
+        "Rongtao Yuan",
+        "Qingyuan Guo",
+        "Peng Zhao"
+      ],
+      "year": 2024,
+      "doi": "10.1371/journal.pone.0302361",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0302361",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0302361&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 11,
+      "n_chars": 35154,
+      "sha256": "e236cdc0b2d6a009995463525dd738d3405706dbdc21b6cfeef19e009f52f02a"
+    },
+    {
+      "paper_key": "bio-029",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Biotic and Abiotic Properties Mediating Plant Diversity Effects on Soil Microbial Communities in an Experimental Grassland",
+      "authors": [
+        "Markus Lange",
+        "Maike Habekost",
+        "Nico Eisenhauer",
+        "Christiane Roscher",
+        "Holger Bessler",
+        "Christof Engels",
+        "Yvonne Oelmann",
+        "Stefan Scheu",
+        "Wolfgang Wilcke",
+        "Ernst-Detlef Schulze",
+        "Gerd Gleixner"
+      ],
+      "year": 2014,
+      "doi": "10.1371/journal.pone.0096182",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0096182",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0096182&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 9,
+      "n_chars": 46764,
+      "sha256": "ecdf897f9b9bb96ceeebf1883f1424aa7661a211550fb2099fa09e5be6fa899b"
+    },
+    {
+      "paper_key": "bio-030",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Full spectrum flow cytometry reveals mesenchymal heterogeneity in first trimester placentae and phenotypic convergence in culture, providing insight into the origins of placental mesenchymal stromal cells",
+      "authors": [
+        "Anna Leabourn Boss",
+        "Tanvi Damani ... Anna ES Brooks"
+      ],
+      "year": 2022,
+      "doi": "10.7554/eLife.76622",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/76622",
+      "pdf_url": "https://cdn.elifesciences.org/articles/76622/elife-76622-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 23,
+      "n_chars": 90759,
+      "sha256": "70c37736632efac66a15b1733e136814b8f7055715cb66c57abf526e1271c7e8"
+    },
+    {
+      "paper_key": "bio-033",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Minor taxa in human skin microbiome contribute to the personal identification",
+      "authors": [
+        "Hikaru Watanabe",
+        "Issei Nakamura",
+        "Sayaka Mizutani",
+        "Yumiko Kurokawa",
+        "Hiroshi Mori",
+        "Ken Kurokawa",
+        "Takuji Yamada"
+      ],
+      "year": 2018,
+      "doi": "10.1371/journal.pone.0199947",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0199947",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0199947&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 15,
+      "n_chars": 53708,
+      "sha256": "52be5f4a005a0e92a65144eb8ab9521c0773aa024c2499e10c21289ab2b7d73e"
+    },
+    {
+      "paper_key": "bio-034",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Biosensor-integrated transposon mutagenesis reveals rv0158 as a coordinator of redox homeostasis in Mycobacterium tuberculosis",
+      "authors": [
+        "Somnath Shee",
+        "Reshma T Veetil ... Amit Singh"
+      ],
+      "year": 2023,
+      "doi": "10.7554/eLife.80218",
+      "source": "elife",
+      "source_url": "https://elifesciences.org/articles/80218",
+      "pdf_url": "https://cdn.elifesciences.org/articles/80218/elife-80218-v2.pdf",
+      "license": "CC BY 4.0",
+      "n_pages": 44,
+      "n_chars": 176527,
+      "sha256": "28a5c84e9bc9941480be8ac5ef84c33723c65cf3889d7cefffa03f368533da13"
+    },
+    {
+      "paper_key": "bio-035",
+      "persona": "biology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Comparison of Zebrafish tmem88a mutant and morpholino knockdown phenotypes",
+      "authors": [
+        "Alexander M. J. Eve",
+        "Elsie S. Place",
+        "James C. Smith"
+      ],
+      "year": 2017,
+      "doi": "10.1371/journal.pone.0172227",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0172227",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0172227&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 17,
+      "n_chars": 47274,
+      "sha256": "cc66016fa8eb0959b4cc9ed7ce2e36e29bd6491cecaca22d54ecea5959139462"
+    },
+    {
+      "paper_key": "psy-001",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "A Small and Fragile Effect: Four Conceptual Replications of Dwyer et al. (2007) on Evaluative Conditioning of Foods with Body Images, and the Consequences of Stimulus-Assignment Choices",
+      "authors": [
+        "Patrycja Uram",
+        "Robert Balas",
+        "Sebastian Binyamin Skalski-Bednarz",
+        "Joanna Wąsowicz"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/4wjch",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/4wjch_v2/",
+      "pdf_url": "https://osf.io/download/4wjch/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 68,
+      "n_chars": 150802,
+      "sha256": "39c01437d5baf725f4b11c712d010f27e819623906f5f9cad97a86f6b4dfe2a8"
+    },
+    {
+      "paper_key": "psy-002",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "Ten simple rules for achieving computational reproducibility in cognitive neuroscience",
+      "authors": [
+        "Gaurav Mahajan",
+        "Caroline J Charpentier",
+        "Valentin Guigon"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/w7xpq",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/w7xpq_v1/",
+      "pdf_url": "https://osf.io/download/w7xpq/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 14,
+      "n_chars": 56367,
+      "sha256": "ed1d2014a1a9e7b5c20b1e3b9c0d8a6a958e2247db01ac08722a96d7c14fee5f"
+    },
+    {
+      "paper_key": "psy-003",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "Of Two Minds: A registered replication",
+      "authors": [
+        "Frederik Aust",
+        "Tobias Heycke",
+        "Benedek Kurdi",
+        "Pieter Van Dessel",
+        "Jeremy Cone",
+        "Melissa Ferguson",
+        "Xiaoqing Hu",
+        "Elsa Congjiao Jiang",
+        "Robert Rydell",
+        "Lisa Spitzer"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/v674w",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/v674w_v3/",
+      "pdf_url": "https://osf.io/download/v674w/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 42,
+      "n_chars": 82538,
+      "sha256": "35a3271e730e8e9453212d425809c017634d514cdb0749df02d0188b700667ca"
+    },
+    {
+      "paper_key": "psy-004",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "Why Risk it, When You Can {rix} it: A Tutorial for Computational Reproducibility Focused on Simulation Studies",
+      "authors": [
+        "Felipe Fontana Vieira",
+        "Jason Geller",
+        "Rodrigues Bruno"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/a3e8v",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/a3e8v_v2/",
+      "pdf_url": "https://osf.io/download/a3e8v/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 46,
+      "n_chars": 79701,
+      "sha256": "2e87e6f8405a95edbc16957b7898260abcc2d9cca63202e2adbb2bf281b570b3"
+    },
+    {
+      "paper_key": "psy-005",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "Are words perceived more clearly than nonwords? A conceptual replication and extension of Lupyan (2017)",
+      "authors": [
+        "Feng Wan",
+        "Jan Andrews",
+        "Ruofei Yao",
+        "Isabelle Borgstedt",
+        "Emily Anne Doucet",
+        "Joshua de Leeuw"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/2mhrp",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/2mhrp_v2/",
+      "pdf_url": "https://osf.io/download/2mhrp/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 56,
+      "n_chars": 98772,
+      "sha256": "98f571a0b21077c99b358e4fa66358616deb7475231c1d2d1a06990ae8961f2c"
+    },
+    {
+      "paper_key": "psy-006",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "Transparent reporting practices and computational reproducibility in psychological studies using the Experience Sampling Method: a large-scale audit",
+      "authors": [
+        "Benjamin Simsa",
+        "Ivan Ropovik",
+        "Artem Buts",
+        "Matus Adamkovic"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/b6n52",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/b6n52_v1/",
+      "pdf_url": "https://osf.io/download/b6n52/",
+      "license": "CC0 1.0 Universal",
+      "n_pages": 31,
+      "n_chars": 54485,
+      "sha256": "a0b411f9140d5ebca8cf413e077f5288b898cfca42ddb0556f60c26cf616bf96"
+    },
+    {
+      "paper_key": "psy-007",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "The Dark Side of Sequential Testing: A Simulation Study on Questionable Research Practices",
+      "authors": [
+        "Meike Snijder-Steinhilber",
+        "Martin Schnuerch",
+        "Anna-Lena Schubert"
+      ],
+      "year": 2025,
+      "doi": "10.31234/osf.io/vkbu3",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/vkbu3_v1/",
+      "pdf_url": "https://osf.io/download/vkbu3/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 25,
+      "n_chars": 88874,
+      "sha256": "6f662810a200553157e881d6f5627da818bf34aeca0554a5f77ce3ce6bf46881"
+    },
+    {
+      "paper_key": "psy-008",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "Effectiveness of brief mindfulness intervention for college students’ problematic smartphone use: The mediating role of self-control",
+      "authors": [
+        "Fengbo Liu",
+        "Zhongqiu Zhang",
+        "Shuqiang Liu",
+        "Zhantao Feng"
+      ],
+      "year": 2022,
+      "doi": "10.1371/journal.pone.0279621",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0279621",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0279621&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 13,
+      "n_chars": 47521,
+      "sha256": "79a2619b71c1c7bffd3319f68c9d3d9f27da2c8f5dd271154deedaf69d8420dc"
+    },
+    {
+      "paper_key": "psy-009",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "Trait Mindfulness Facets, Anxiety, and Cognitive Performance in a Diverse Young Adult Sample",
+      "authors": [
+        "Gabriel Hall",
+        "Katherine Hall",
+        "LaTasha R. Holden"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/mdep6",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/mdep6_v1/",
+      "pdf_url": "https://osf.io/download/mdep6/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 42,
+      "n_chars": 72238,
+      "sha256": "95d36a31435fbba3beaced1414107dcbeec76ba105ee5ce3b2fdc5896204856a"
+    },
+    {
+      "paper_key": "psy-010",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "Still facial photographs of long-term meditators are perceived by naïve observers as less neurotic, more conscientious and more mindful than non-meditating controls",
+      "authors": [
+        "Simon B. Goldberg",
+        "Matthew Hirshberg",
+        "Lawrence Y. Tello",
+        "Helen Y. Weng",
+        "Lisa Flook",
+        "Richard J. Davidson"
+      ],
+      "year": 2019,
+      "doi": "10.1371/journal.pone.0221782",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0221782",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0221782&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 13,
+      "n_chars": 51432,
+      "sha256": "1340adb180fc56eeb3e1d18dfe5666a9f45b48cf33a0684682d2c8b618b25d3c"
+    },
+    {
+      "paper_key": "psy-011",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "Effects of brief mindfulness intervention on mental fatigue and recovery in basketball tactical performance",
+      "authors": [
+        "Shudian Cao",
+        "Jia Liu",
+        "Soh Kim Geok",
+        "He Sun",
+        "Xiaopeng Wang"
+      ],
+      "year": 2024,
+      "doi": "10.1371/journal.pone.0306815",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0306815",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0306815&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 16,
+      "n_chars": 61736,
+      "sha256": "f3b7bf367270d35ec6cbb4c961308398f1280a62f60c7639264087c812f44085"
+    },
+    {
+      "paper_key": "psy-012",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "Mindfulness Promotes Adaptive Meaning-Making about Difficult Experiences in Introductory Physics: Evidence from Two Preregistered Randomized Controlled Trials",
+      "authors": [
+        "Brian Galla",
+        "Tessa Benson-Greenwald",
+        "Avital Pelakh",
+        "Michael J. Tumminia",
+        "Tyree Langley",
+        "Carol M Greco",
+        "Melanie Good",
+        "Eric Kuo",
+        "Timothy Nokes-Malach"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/f38rv",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/f38rv_v1/",
+      "pdf_url": "https://osf.io/download/f38rv/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 75,
+      "n_chars": 130339,
+      "sha256": "b1a0ea91dae394b55706afad59f43ed424c0dad55face456f7442cab6b30cb3f"
+    },
+    {
+      "paper_key": "psy-013",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "An 18-month meditation training selectively improves psychological well-being in older adults: A secondary analysis of a randomised controlled trial",
+      "authors": [
+        "Marco Schlosser",
+        "Olga M. Klimecki",
+        "Fabienne Collette",
+        "Julie Gonneaud",
+        "Matthias Kliegel",
+        "Natalie L. Marchant",
+        "Gaël Chételat",
+        "Antoine Lutz",
+        "for the Medit-Ageing Research Group"
+      ],
+      "year": 2023,
+      "doi": "10.1371/journal.pone.0294753",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0294753",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0294753&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 19,
+      "n_chars": 78980,
+      "sha256": "0c9965c5049a4c814e6c38329cb599f56ed88e8e23b1b2f790011b16addb0072"
+    },
+    {
+      "paper_key": "psy-014",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "The effect of mindfulness interventions on stress in medical students: A systematic review and meta-analysis",
+      "authors": [
+        "Edie L. Sperling",
+        "Jennifer M. Hulett",
+        "LeeAnne B. Sherwin",
+        "Sarah Thompson",
+        "B. Ann Bettencourt"
+      ],
+      "year": 2023,
+      "doi": "10.1371/journal.pone.0286387",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0286387",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0286387&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 24,
+      "n_chars": 76187,
+      "sha256": "8d32c8e3596755b3c77b8a01de0f49beb111d2bb4be134927a4a637065b53d46"
+    },
+    {
+      "paper_key": "psy-016",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "sleep_and_memory"
+      ],
+      "title": "The Effects of Two Types of Sleep Deprivation on Visual Working Memory Capacity and Filtering Efficiency",
+      "authors": [
+        "Sean P. A. Drummond",
+        "Dane E. Anderson",
+        "Laura D. Straus",
+        "Edward K. Vogel",
+        "Veronica B. Perez"
+      ],
+      "year": 2012,
+      "doi": "10.1371/journal.pone.0035653",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0035653",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0035653&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 8,
+      "n_chars": 45066,
+      "sha256": "3404ea4ab7516088581c8455943a3a25592c8287e955da37b9966a97a84000bf"
+    },
+    {
+      "paper_key": "psy-018",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "sleep_and_memory"
+      ],
+      "title": "Impaired memory consolidation in children with obstructive sleep disordered breathing",
+      "authors": [
+        "Kiran Maski",
+        "Erin Steinhart",
+        "Hannah Holbrook",
+        "Eliot S. Katz",
+        "Kush Kapur",
+        "Robert Stickgold"
+      ],
+      "year": 2017,
+      "doi": "10.1371/journal.pone.0186915",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0186915",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0186915&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 17,
+      "n_chars": 56130,
+      "sha256": "a817bb3925716be9df3e4076d96856ece21ef7c5c3754a39d92e1177e27beeaa"
+    },
+    {
+      "paper_key": "psy-020",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "sleep_and_memory"
+      ],
+      "title": "Transcranial Electrical Currents to Probe EEG Brain Rhythms and Memory Consolidation during Sleep in Humans",
+      "authors": [
+        "Lisa Marshall",
+        "Roumen Kirov",
+        "Julian Brade",
+        "Matthias Mölle",
+        "Jan Born"
+      ],
+      "year": 2011,
+      "doi": "10.1371/journal.pone.0016905",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0016905",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0016905&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 10,
+      "n_chars": 57305,
+      "sha256": "5ec2def44d1405e1a5406e46bb73bbb10dd86867db4e048b136454264b697978"
+    },
+    {
+      "paper_key": "psy-023",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Too Little, Too Much: Evidence for Quadratic Patterns in Emotion Regulation Strategy Use in Daily Life",
+      "authors": [
+        "Dominique Maciejewski",
+        "Yasemin Erbas",
+        "Tak Tsun Lo",
+        "Egon Dejonckheere",
+        "Merlijn Olthof",
+        "Andrea Bunge",
+        "Eeske van Roekel"
+      ],
+      "year": 2026,
+      "doi": "10.1007/s42761-026-00390-9",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/5u67v_v5/",
+      "pdf_url": "https://osf.io/download/5u67v/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 40,
+      "n_chars": 71312,
+      "sha256": "ae979b944f3d63594b90f56d7a321704aebf7e14cd638f0457307cb51fbacd75"
+    },
+    {
+      "paper_key": "psy-025",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Recycling Rivalry: Social Identity Appeals Increase Recycling When Combined with Intergroup Comparison",
+      "authors": [
+        "Hege Landsvik",
+        "Jareef Martuza",
+        "Sveinung Jørgensen",
+        "Lars Jacob Pedersen",
+        "Siv Skard"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/uwqag",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/uwqag_v7/",
+      "pdf_url": "https://osf.io/download/uwqag/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 36,
+      "n_chars": 80842,
+      "sha256": "e5f4443fa22bea9ced40960d496b46aa41c1324c5a82f72fa090d2cb171d1191"
+    },
+    {
+      "paper_key": "psy-030",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Differential roles of sleep spindles and sleep slow oscillations in memory consolidation",
+      "authors": [
+        "Yina Wei",
+        "Giri P. Krishnan",
+        "Maxim Komarov",
+        "Maxim Bazhenov"
+      ],
+      "year": 2018,
+      "doi": "10.1371/journal.pcbi.1006322",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pcbi.1006322",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pcbi.1006322&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 32,
+      "n_chars": 112349,
+      "sha256": "1b811828b32e1f37a9b212baf12153a562d02e6a35648e71809c4926051aedc4"
+    },
+    {
+      "paper_key": "psy-031",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science"
+      ],
+      "title": "Tales from the CREP: A Report on Varied Implementations of the Collaborative Replications and Education Project",
+      "authors": [
+        "Jared Branch",
+        "Jordan Wagge",
+        "Mark Brandt",
+        "Mona Ibrahim",
+        "Alannah Shelby Rivers",
+        "Lisa Willoughby",
+        "Amanda Mae Woodward",
+        "Carole Yue"
+      ],
+      "year": 2026,
+      "doi": "10.31234/osf.io/r2x76",
+      "source": "psyarxiv",
+      "source_url": "https://osf.io/preprints/psyarxiv/r2x76_v1/",
+      "pdf_url": "https://osf.io/download/r2x76/",
+      "license": "CC-By Attribution 4.0 International",
+      "n_pages": 34,
+      "n_chars": 58654,
+      "sha256": "3b5e5037bf3a624447b76a93c4c0ce1d2dfb2c07adf42f79941c2970ce79470a"
+    },
+    {
+      "paper_key": "psy-036",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Preliminary efficacy of cognitive-behavioral therapy on emotion regulation in adults with autism spectrum disorder: A pilot randomized waitlist-controlled study",
+      "authors": [
+        "Miho Kuroda",
+        "Yuki Kawakubo",
+        "Yoko Kamio",
+        "Hidenori Yamasue",
+        "Toshiaki Kono",
+        "Maiko Nonaka",
+        "Natsumi Matsuda",
+        "Muneko Kataoka",
+        "Akio Wakabayashi",
+        "Kazuhito Yokoyama",
+        "Yukiko Kano",
+        "Hitoshi Kuwabara"
+      ],
+      "year": 2022,
+      "doi": "10.1371/journal.pone.0277398",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0277398",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0277398&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 15,
+      "n_chars": 54068,
+      "sha256": "83768c8d69b7abd0d145b4114825beb62f53d7b031c3d4aacb0df0f599e7885f"
+    },
+    {
+      "paper_key": "psy-037",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "mindfulness_interventions"
+      ],
+      "title": "A Randomized Controlled Trial of Acceptance and Commitment Therapy for Type 2 Diabetes Management: The Moderating Role of Coping Styles",
+      "authors": [
+        "Zeinab Shayeghian",
+        "Hamidreza Hassanabadi",
+        "Maria E. Aguilar-Vafaie",
+        "Parisa Amiri",
+        "Mohammad Ali Besharat"
+      ],
+      "year": 2016,
+      "doi": "10.1371/journal.pone.0166599",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0166599",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0166599&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 14,
+      "n_chars": 45405,
+      "sha256": "9196027a41edff12444c12f1e81a7b424612f96c45ef920fd8ab2c92ba7bb812"
+    },
+    {
+      "paper_key": "psy-038",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Effect of physical exercise on sleep quality in college students: Mediating role of smartphone use",
+      "authors": [
+        "Chuan-Yi Xu",
+        "Kai-Tuo Zhu",
+        "Xiang-yan Ruan",
+        "Xiao-Ya Zhu",
+        "Yang-Sheng Zhang",
+        "Wen-Xia Tong",
+        "Bo Li"
+      ],
+      "year": 2023,
+      "doi": "10.1371/journal.pone.0288226",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0288226",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0288226&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 13,
+      "n_chars": 49054,
+      "sha256": "c369b0d3a69ffdc84a0e1532cb2f435d632b97533158ec0e8743c364a3826378"
+    },
+    {
+      "paper_key": "psy-039",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "sleep_and_memory"
+      ],
+      "title": "Sleep restriction impairs visually and memory-guided force control",
+      "authors": [
+        "Sarah A. Brinkerhoff",
+        "Gina M. Mathew",
+        "William M. Murrah",
+        "Anne-Marie Chang",
+        "Jaimie A. Roper",
+        "Kristina A. Neely"
+      ],
+      "year": 2022,
+      "doi": "10.1371/journal.pone.0274121",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0274121",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0274121&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 16,
+      "n_chars": 53026,
+      "sha256": "27d4eb7d3489636f4a5a28f806d5e2e4f5bb7651ae66fdb664b05f3962043066"
+    },
+    {
+      "paper_key": "psy-040",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "sleep_and_memory"
+      ],
+      "title": "Effects of Partial and Acute Total Sleep Deprivation on Performance across Cognitive Domains, Individuals and Circadian Phase",
+      "authors": [
+        "June C. Lo",
+        "John A. Groeger",
+        "Nayantara Santhi",
+        "Emma L. Arbon",
+        "Alpar S. Lazar",
+        "Sibah Hasan",
+        "Malcolm von Schantz",
+        "Simon N. Archer",
+        "Derk-Jan Dijk"
+      ],
+      "year": 2012,
+      "doi": "10.1371/journal.pone.0045987",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0045987",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0045987&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 16,
+      "n_chars": 95276,
+      "sha256": "55671d5ab88ff120c2b57e3f5e518c98b1715902522c4076df3c3539066bb2d6"
+    },
+    {
+      "paper_key": "psy-041",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "replication_and_open_science",
+        "sleep_and_memory"
+      ],
+      "title": "Does sleep protect memories against interference? A failure to replicate",
+      "authors": [
+        "Carrie Bailes",
+        "Mary Caldwell",
+        "Erin J. Wamsley",
+        "Matthew A. Tucker"
+      ],
+      "year": 2020,
+      "doi": "10.1371/journal.pone.0220419",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0220419",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0220419&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 14,
+      "n_chars": 49257,
+      "sha256": "43d341e7b135a730d8082aa2035f32e2c2e111d43ae6837d9302e6a4bc9f9a63"
+    },
+    {
+      "paper_key": "psy-042",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "High Trait Anxiety: A Challenge for Disrupting Fear Memory Reconsolidation",
+      "authors": [
+        "Marieke Soeter",
+        "Merel Kindt"
+      ],
+      "year": 2013,
+      "doi": "10.1371/journal.pone.0075239",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0075239",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0075239&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 8,
+      "n_chars": 39691,
+      "sha256": "e13abe8917b7a96bef00ff043568a18d2cd1040ee7318580ff1accb2690569a9"
+    },
+    {
+      "paper_key": "psy-043",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Internet-Delivered Cognitive Behavioral Therapy to Treat Insomnia: A Systematic Review and Meta-Analysis",
+      "authors": [
+        "Michael Seyffert",
+        "Pooja Lagisetty",
+        "Jessica Landgraf",
+        "Vineet Chopra",
+        "Paul N. Pfeiffer",
+        "Marisa L. Conte",
+        "Mary A. M. Rogers"
+      ],
+      "year": 2016,
+      "doi": "10.1371/journal.pone.0149139",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pone.0149139",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0149139&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 21,
+      "n_chars": 60579,
+      "sha256": "35405d30d6bab9259809af2178d35901d5cd59fe9109fefc02a8b7320b050c77"
+    },
+    {
+      "paper_key": "psy-044",
+      "persona": "psychology",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Psychological flexibility and self-compassion buffer the impact of shame on depression among adults with physical disabilities",
+      "authors": [
+        "Michael Christopher",
+        "Xander Kahle",
+        "Kaylia Pham"
+      ],
+      "year": 2026,
+      "doi": "10.1371/journal.pmen.0000707",
+      "source": "plos",
+      "source_url": "https://doi.org/10.1371/journal.pmen.0000707",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pmen.0000707&type=printable",
+      "license": "CC BY 4.0",
+      "n_pages": 8,
+      "n_chars": 34114,
+      "sha256": "31aa85856a67a845af8f618c94c41be0cd88b216d9a2b16dc22a23ba42ead791"
+    },
+    {
+      "paper_key": "rag-001",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking"
+      ],
+      "title": "H-RAG at SemEval-2026 Task 8: Hierarchical Parent-Child Retrieval for Multi-Turn RAG Conversations",
+      "authors": [
+        "Passant Elchafei",
+        "Hossam Emam",
+        "Mohamed Alansary",
+        "Monorama Swain",
+        "Markus Schedl"
+      ],
+      "year": 2026,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2605.00631",
+      "pdf_url": "https://arxiv.org/pdf/2605.00631",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 8,
+      "n_chars": 30363,
+      "sha256": "e97cdb6fbbb6fd13144e024113c152deff4c5547a5843622bd188ddf4ebe86bd"
+    },
+    {
+      "paper_key": "rag-002",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "A Survey on Transformer Context Extension: Approaches and Evaluation",
+      "authors": [
+        "Yijun Liu",
+        "Jinzheng Yu",
+        "Yang Xu",
+        "Zhongyang Li",
+        "Qingfu Zhu"
+      ],
+      "year": 2025,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2503.13299",
+      "pdf_url": "https://arxiv.org/pdf/2503.13299",
+      "license": "CC BY-SA 4.0",
+      "n_pages": 26,
+      "n_chars": 112883,
+      "sha256": "919767010bf08e6345f9f72f34f1d6e3bc44a3b699df48407d4289baf03d71c0"
+    },
+    {
+      "paper_key": "rag-004",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Knowledge Sanitization of Large Language Models",
+      "authors": [
+        "Yoichi Ishibashi",
+        "Hidetoshi Shimodaira"
+      ],
+      "year": 2023,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2309.11852",
+      "pdf_url": "https://arxiv.org/pdf/2309.11852",
+      "license": "CC BY 4.0",
+      "n_pages": 13,
+      "n_chars": 51143,
+      "sha256": "ab5a8b4ff42b7d66a14dc9e3d03884a7e4788f63e50edf804ed1c40fc024e6d8"
+    },
+    {
+      "paper_key": "rag-005",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Assessing Knowledge Editing in Language Models via Relation Perspective",
+      "authors": [
+        "Yifan Wei",
+        "Xiaoyan Yu",
+        "Huanhuan Ma",
+        "Fangyu Lei",
+        "Yixuan Weng",
+        "Ran Song",
+        "Kang Liu"
+      ],
+      "year": 2023,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2311.09053",
+      "pdf_url": "https://arxiv.org/pdf/2311.09053",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 9,
+      "n_chars": 36429,
+      "sha256": "08bf5139759942f0bf56690972138001a8662858d8b4eddac26e0fbb75975cbc"
+    },
+    {
+      "paper_key": "rag-006",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Naver Labs Europe @ WSDM CUP | Multilingual Retrieval",
+      "authors": [
+        "Thibault Formal",
+        "Maxime Louis",
+        "Hervé Déjean",
+        "Stéphane Clinchant"
+      ],
+      "year": 2026,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2602.20986",
+      "pdf_url": "https://arxiv.org/pdf/2602.20986",
+      "license": "CC BY-NC-SA 4.0",
+      "n_pages": 7,
+      "n_chars": 21217,
+      "sha256": "621b6b4b00b350eca012af4c4ac736109af44d0fc04d4b017bdbb8729f437cb5"
+    },
+    {
+      "paper_key": "rag-007",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Towards Better Understanding of User Satisfaction in Open-Domain Conversational Search",
+      "authors": [
+        "Zhumin Chu",
+        "Qingyao Ai",
+        "Zhihong Wang",
+        "Yiqun Liu",
+        "Yingye Huang",
+        "Rui Zhang",
+        "Min Zhang",
+        "Shaoping Ma"
+      ],
+      "year": 2022,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2204.02659",
+      "pdf_url": "https://arxiv.org/pdf/2204.02659",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 25,
+      "n_chars": 96218,
+      "sha256": "6255ce343a8a39e073e56e4dac2b45938cfcca2ee53af3c1fb9171f0be5fb7d6"
+    },
+    {
+      "paper_key": "rag-008",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "ScalingNote: Scaling up Retrievers with Large Language Models for Real-World Dense Retrieval",
+      "authors": [
+        "Suyuan Huang",
+        "Chao Zhang",
+        "Yuanyuan Wu",
+        "Haoxin Zhang",
+        "Yuan Wang",
+        "Maolin Wang",
+        "Shaosheng Cao",
+        "Tong Xu",
+        "Xiangyu Zhao",
+        "Zengchang Qin",
+        "Yan Gao",
+        "Yunhan Bai",
+        "Jun Fan",
+        "Yao Hu",
+        "Enhong Chen"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2411.15766",
+      "pdf_url": "https://arxiv.org/pdf/2411.15766",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 13,
+      "n_chars": 71629,
+      "sha256": "2a52da2eb66649c0b545080b9310945bab2f88c53249804e9671cf0a8ef0855b"
+    },
+    {
+      "paper_key": "rag-009",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "Ref-Long: Benchmarking the Long-context Referencing Capability of Long-context Language Models",
+      "authors": [
+        "Junjie Wu",
+        "Gefei Gu",
+        "Yanan Zheng",
+        "Dit-Yan Yeung",
+        "Arman Cohan"
+      ],
+      "year": 2025,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2507.09506",
+      "pdf_url": "https://arxiv.org/pdf/2507.09506",
+      "license": "CC BY 4.0",
+      "n_pages": 20,
+      "n_chars": 71449,
+      "sha256": "02d89409d655cf8ce9b8e9e5d410547f580ebdb98b83b414dcea4781c1015954"
+    },
+    {
+      "paper_key": "rag-010",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "TrustScore: Reference-Free Evaluation of LLM Response Trustworthiness",
+      "authors": [
+        "Danna Zheng",
+        "Danyang Liu",
+        "Mirella Lapata",
+        "Jeff Z. Pan"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2402.12545",
+      "pdf_url": "https://arxiv.org/pdf/2402.12545",
+      "license": "CC BY 4.0",
+      "n_pages": 13,
+      "n_chars": 42194,
+      "sha256": "cdf9c630e382cd8709a01b9dd764fb6deb4a66131cd5343befa53dbecd032752"
+    },
+    {
+      "paper_key": "rag-011",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "MLaKE: Multilingual Knowledge Editing Benchmark for Large Language Models",
+      "authors": [
+        "Zihao Wei",
+        "Jingcheng Deng",
+        "Liang Pang",
+        "Hanxing Ding",
+        "Huawei Shen",
+        "Xueqi Cheng"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2404.04990",
+      "pdf_url": "https://arxiv.org/pdf/2404.04990",
+      "license": "CC BY-NC-SA 4.0",
+      "n_pages": 17,
+      "n_chars": 67202,
+      "sha256": "b4f116adff250fdc71fd4e84732a2061a89a3487f6d0e750a535dfddb464446d"
+    },
+    {
+      "paper_key": "rag-012",
+      "persona": "rag",
+      "tier": 30,
+      "role": "distractor",
+      "clusters": [],
+      "title": "A Vertical PRF Architecture for Microblog Search",
+      "authors": [
+        "Flávio Martins",
+        "João Magalhães",
+        "Jamie Callan"
+      ],
+      "year": 2018,
+      "doi": "10.1145/3234944.3234960",
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/1810.03519",
+      "pdf_url": "https://arxiv.org/pdf/1810.03519",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 8,
+      "n_chars": 50430,
+      "sha256": "dd228d44c6ebd831c05b2f4d2791917d5337a94009a5aceef63ea6ffcb0fc80b"
+    },
+    {
+      "paper_key": "rag-013",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "iterative_retrieval",
+        "retriever_training"
+      ],
+      "title": "Retrieval-Pretrained Transformer: Long-range Language Modeling with Self-retrieval",
+      "authors": [
+        "Ohad Rubin",
+        "Jonathan Berant"
+      ],
+      "year": 2023,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2306.13421",
+      "pdf_url": "https://arxiv.org/pdf/2306.13421",
+      "license": "CC BY 4.0",
+      "n_pages": 16,
+      "n_chars": 62472,
+      "sha256": "72aeadfdd0652b642bc048d3129d5e2c69052a9c05f04e8ff1a2b54fafe1cd28"
+    },
+    {
+      "paper_key": "rag-014",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "retriever_training"
+      ],
+      "title": "Augmentation-Adapted Retriever Improves Generalization of Language Models as Generic Plug-In",
+      "authors": [
+        "Zichun Yu",
+        "Chenyan Xiong",
+        "Shi Yu",
+        "Zhiyuan Liu"
+      ],
+      "year": 2023,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2305.17331",
+      "pdf_url": "https://arxiv.org/pdf/2305.17331",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 14,
+      "n_chars": 54788,
+      "sha256": "a43b020edcfd3a720e8dad37ad3df366fb2aeb89391b36d6393d0e0f0ad8dd26"
+    },
+    {
+      "paper_key": "rag-015",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "retriever_training"
+      ],
+      "title": "Optimization Methods for Personalizing Large Language Models through Retrieval Augmentation",
+      "authors": [
+        "Alireza Salemi",
+        "Surya Kallumadi",
+        "Hamed Zamani"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2404.05970",
+      "pdf_url": "https://arxiv.org/pdf/2404.05970",
+      "license": "CC BY 4.0",
+      "n_pages": 11,
+      "n_chars": 71387,
+      "sha256": "eff26e7669405220461efa8b94750bab9bbf5fde88e3adff43e95fc0df929c18"
+    },
+    {
+      "paper_key": "rag-016",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "retriever_training"
+      ],
+      "title": "Retrieval-Augmented Visual Question Answering via Built-in Autoregressive Search Engines",
+      "authors": [
+        "Xinwei Long",
+        "Zhiyuan Ma",
+        "Ermo Hua",
+        "Kaiyan Zhang",
+        "Biqing Qi",
+        "Bowen Zhou"
+      ],
+      "year": 2025,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2502.16641",
+      "pdf_url": "https://arxiv.org/pdf/2502.16641",
+      "license": "CC BY 4.0",
+      "n_pages": 9,
+      "n_chars": 47385,
+      "sha256": "9763a08e13c247e5cfe5c87dfe6d296f263a86723095710680cefa5c0e2ea196"
+    },
+    {
+      "paper_key": "rag-017",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "retriever_training"
+      ],
+      "title": "Variational Open-Domain Question Answering",
+      "authors": [
+        "Valentin Liévin",
+        "Andreas Geert Motzfeldt",
+        "Ida Riis Jensen",
+        "Ole Winther"
+      ],
+      "year": 2022,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2210.06345",
+      "pdf_url": "https://arxiv.org/pdf/2210.06345",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 28,
+      "n_chars": 107242,
+      "sha256": "f2a15ae601432378adaa7a748e28cd9f8342d02331a99ac4485881c75d95a703"
+    },
+    {
+      "paper_key": "rag-018",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking",
+        "noisy_context_robustness"
+      ],
+      "title": "xRAG: Extreme Context Compression for Retrieval-augmented Generation with One Token",
+      "authors": [
+        "Xin Cheng",
+        "Xun Wang",
+        "Xingxing Zhang",
+        "Tao Ge",
+        "Si-Qing Chen",
+        "Furu Wei",
+        "Huishuai Zhang",
+        "Dongyan Zhao"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2405.13792",
+      "pdf_url": "https://arxiv.org/pdf/2405.13792",
+      "license": "CC BY 4.0",
+      "n_pages": 30,
+      "n_chars": 86309,
+      "sha256": "d188c68c67c91e52f481865b9fe08f968ceab6f3635568cb9e1245c7430c8214"
+    },
+    {
+      "paper_key": "rag-019",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking",
+        "noisy_context_robustness",
+        "retriever_training"
+      ],
+      "title": "Rethinking Retrieval-Augmented Generation as a Cooperative Decision-Making Problem",
+      "authors": [
+        "Lichang Song",
+        "Ting Long",
+        "Yi Chang"
+      ],
+      "year": 2026,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2602.18734",
+      "pdf_url": "https://arxiv.org/pdf/2602.18734",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 12,
+      "n_chars": 44905,
+      "sha256": "08c24b34ad305fb8509dcf6c75b5bb07541a62f6c1f2c42af1a9c584015b1922"
+    },
+    {
+      "paper_key": "rag-020",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking",
+        "noisy_context_robustness"
+      ],
+      "title": "An Information Bottleneck Perspective for Effective Noise Filtering on Retrieval-Augmented Generation",
+      "authors": [
+        "Kun Zhu",
+        "Xiaocheng Feng",
+        "Xiyuan Du",
+        "Yuxuan Gu",
+        "Weijiang Yu",
+        "Haotian Wang",
+        "Qianglong Chen",
+        "Zheng Chu",
+        "Jingchang Chen",
+        "Bing Qin"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2406.01549",
+      "pdf_url": "https://arxiv.org/pdf/2406.01549",
+      "license": "CC BY-NC-ND 4.0",
+      "n_pages": 26,
+      "n_chars": 87318,
+      "sha256": "4a25a2d6a39fe67ae6399ea8ce1352ddc0b57c4d6f9d3a0c558a443b19c9bb1c"
+    },
+    {
+      "paper_key": "rag-021",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking",
+        "iterative_retrieval"
+      ],
+      "title": "LegalMALR:Multi-Agent Query Understanding and LLM-Based Reranking for Chinese Statute Retrieval",
+      "authors": [
+        "Yunhan Li",
+        "Mingjie Xie",
+        "Gaoli Kang",
+        "Zihan Gong",
+        "Gengshen Wu",
+        "Min Yang"
+      ],
+      "year": 2026,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2601.17692",
+      "pdf_url": "https://arxiv.org/pdf/2601.17692",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 31,
+      "n_chars": 102237,
+      "sha256": "2302e02a124f676c0ce13919bc50e665107c30eedd690e7d6e534aa77478cf22"
+    },
+    {
+      "paper_key": "rag-022",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "iterative_retrieval"
+      ],
+      "title": "Auto-RAG: Autonomous Retrieval-Augmented Generation for Large Language Models",
+      "authors": [
+        "Tian Yu",
+        "Shaolei Zhang",
+        "Yang Feng"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2411.19443",
+      "pdf_url": "https://arxiv.org/pdf/2411.19443",
+      "license": "CC BY 4.0",
+      "n_pages": 32,
+      "n_chars": 117888,
+      "sha256": "e0c25047c12635a0dabe5bc98d8de04c1e02e506f83c1789c41fec7b82d1ce42"
+    },
+    {
+      "paper_key": "rag-023",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "iterative_retrieval"
+      ],
+      "title": "LLM-Independent Adaptive RAG: Let the Question Speak for Itself",
+      "authors": [
+        "Maria Marina",
+        "Nikolay Ivanov",
+        "Sergey Pletenev",
+        "Mikhail Salnikov",
+        "Daria Galimzianova",
+        "Nikita Krayko",
+        "Vasily Konovalov",
+        "Alexander Panchenko",
+        "Viktor Moskvoretskii"
+      ],
+      "year": 2025,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2505.04253",
+      "pdf_url": "https://arxiv.org/pdf/2505.04253",
+      "license": "CC BY 4.0",
+      "n_pages": 11,
+      "n_chars": 41935,
+      "sha256": "04c31239b16d642334134598b95b311b0c4d380ffab940b48a8a5a8d88f09197"
+    },
+    {
+      "paper_key": "rag-024",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "iterative_retrieval",
+        "noisy_context_robustness"
+      ],
+      "title": "Finding What Matters: Anchoring Context Knowledge with Evolving Indices for Iterative Retrieval",
+      "authors": [
+        "Mingyan Wu",
+        "Zhenghao Liu",
+        "Xinze Li",
+        "Yuqing Lan",
+        "Yukun Yan",
+        "Shuo Wang",
+        "Cheng Yang",
+        "Minghe Yu",
+        "Zheni Zeng",
+        "Maosong Sun"
+      ],
+      "year": 2026,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2601.16462",
+      "pdf_url": "https://arxiv.org/pdf/2601.16462",
+      "license": "CC BY-SA 4.0",
+      "n_pages": 22,
+      "n_chars": 85952,
+      "sha256": "c6ded1c1dfdaab25bf7d1d33fb9a17dc11851e4110ba28f5ca98ca471d4e8e02"
+    },
+    {
+      "paper_key": "rag-025",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "iterative_retrieval"
+      ],
+      "title": "Adaptive Retrieval Without Self-Knowledge? Bringing Uncertainty Back Home",
+      "authors": [
+        "Viktor Moskvoretskii",
+        "Maria Lysyuk",
+        "Mikhail Salnikov",
+        "Nikolay Ivanov",
+        "Sergey Pletenev",
+        "Daria Galimzianova",
+        "Nikita Krayko",
+        "Vasily Konovalov",
+        "Irina Nikishina",
+        "Alexander Panchenko"
+      ],
+      "year": 2025,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2501.12835",
+      "pdf_url": "https://arxiv.org/pdf/2501.12835",
+      "license": "CC BY-SA 4.0",
+      "n_pages": 29,
+      "n_chars": 102311,
+      "sha256": "4fec0e5ec3a23e47d26727dafd26250d19e516d043b17294544017f621b8e152"
+    },
+    {
+      "paper_key": "rag-026",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking",
+        "iterative_retrieval",
+        "noisy_context_robustness"
+      ],
+      "title": "RAG Strategies for Natural Language-Based SQL Query and REST API Call Generation",
+      "authors": [
+        "Tim Schlippe",
+        "Simon Martin",
+        "Michael Marketsmüller"
+      ],
+      "year": 2026,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2602.07086",
+      "pdf_url": "https://arxiv.org/pdf/2602.07086",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 8,
+      "n_chars": 47253,
+      "sha256": "9cfc267372434fa0b88752e16c588c9d436a1e81cab6ac6e589012c0daf09bcb"
+    },
+    {
+      "paper_key": "rag-027",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "noisy_context_robustness"
+      ],
+      "title": "E2E-AFG: An End-to-End Model with Adaptive Filtering for Retrieval-Augmented Generation",
+      "authors": [
+        "Yun Jiang",
+        "Zilong Xie",
+        "Wei Zhang",
+        "Yun Fang",
+        "Shuai Pan"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2411.00437",
+      "pdf_url": "https://arxiv.org/pdf/2411.00437",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 12,
+      "n_chars": 33296,
+      "sha256": "1f5acd093c8c21685186077cece420c42a86e6c00027d869899f52c19efee0e1"
+    },
+    {
+      "paper_key": "rag-028",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "noisy_context_robustness"
+      ],
+      "title": "Tug-of-War Between Knowledge: Exploring and Resolving Knowledge Conflicts in Retrieval-Augmented Language Models",
+      "authors": [
+        "Zhuoran Jin",
+        "Pengfei Cao",
+        "Yubo Chen",
+        "Kang Liu",
+        "Xiaojian Jiang",
+        "Jiexin Xu",
+        "Qiuxia Li",
+        "Jun Zhao"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2402.14409",
+      "pdf_url": "https://arxiv.org/pdf/2402.14409",
+      "license": "CC BY 4.0",
+      "n_pages": 12,
+      "n_chars": 68762,
+      "sha256": "ba668ae158fa2f13e915a033191881951d666a57a86ceb8c4120431621e2ef0e"
+    },
+    {
+      "paper_key": "rag-029",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "iterative_retrieval",
+        "noisy_context_robustness"
+      ],
+      "title": "SA-RAG: Structuring Noisy Conversations for Retrieval-Augmented Generation",
+      "authors": [
+        "Kaiqiao Han",
+        "LuAn Tang",
+        "Renliang Sun",
+        "Peng Yuan",
+        "Wei Cheng",
+        "Haoyu Wang",
+        "Wei Wang",
+        "Yizhou Sun",
+        "Haifeng Chen"
+      ],
+      "year": 2026,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2605.24366",
+      "pdf_url": "https://arxiv.org/pdf/2605.24366",
+      "license": "CC BY-NC-ND 4.0",
+      "n_pages": 22,
+      "n_chars": 78628,
+      "sha256": "f8a2b5fdfd0714a730defc57773c42fa99fa233ec312e81c4d350c4f5bfe2a45"
+    },
+    {
+      "paper_key": "rag-030",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking",
+        "iterative_retrieval",
+        "noisy_context_robustness"
+      ],
+      "title": "RoRA-VLM: Robust Retrieval-Augmented Vision Language Models",
+      "authors": [
+        "Jingyuan Qi",
+        "Zhiyang Xu",
+        "Rulin Shao",
+        "Yang Chen",
+        "Jin Di",
+        "Yu Cheng",
+        "Qifan Wang",
+        "Lifu Huang"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2410.08876",
+      "pdf_url": "https://arxiv.org/pdf/2410.08876",
+      "license": "CC BY 4.0",
+      "n_pages": 15,
+      "n_chars": 54972,
+      "sha256": "ea51bba282071299decf8c0194e9cfd4327070e46e7744ba43fe5fb14b1fe402"
+    },
+    {
+      "paper_key": "rag-031",
+      "persona": "rag",
+      "tier": 30,
+      "role": "cluster",
+      "clusters": [
+        "context_compression_reranking",
+        "noisy_context_robustness"
+      ],
+      "title": "Astute RAG: Overcoming Imperfect Retrieval Augmentation and Knowledge Conflicts for Large Language Models",
+      "authors": [
+        "Fei Wang",
+        "Xingchen Wan",
+        "Ruoxi Sun",
+        "Jiefeng Chen",
+        "Sercan Ö. Arık"
+      ],
+      "year": 2024,
+      "doi": null,
+      "source": "arxiv",
+      "source_url": "https://arxiv.org/abs/2410.07176",
+      "pdf_url": "https://arxiv.org/pdf/2410.07176",
+      "license": "arXiv.org perpetual non-exclusive license",
+      "n_pages": 19,
+      "n_chars": 57191,
+      "sha256": "44bf0649b0ff62cd46c4fd55b4c2fe95db27b9aa7f7e57f762ad2fa378fad597"
+    }
+  ]
+}

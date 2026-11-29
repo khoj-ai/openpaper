@@ -57,6 +57,10 @@ eval_dataset.json
 eval*.json
 comparison_all.csv
 server/evals/results/charts/*.png
+# CorpusQA multi-paper benchmark: PDFs, extracted text, build-time LLM cache,
+# ingest bookkeeping, and run results are all reproducible, never committed.
+server/evals/corpus_qa/cache/
+server/evals/results/
 neurips.md
 
 # paper outputs

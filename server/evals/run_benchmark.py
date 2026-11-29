@@ -14,20 +14,19 @@ Usage:
 import argparse
 import asyncio
 import csv
-import difflib
 import json
 import logging
 import os
 import re
 import sys
 import time
-import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from typing import Optional
 
 from dotenv import load_dotenv
+from pydantic import BaseModel
 from pypdf import PdfReader
 
 load_dotenv()
@@ -41,11 +40,19 @@ from app.database.crud.subscription_crud import subscription_crud
 from app.database.crud.user_crud import user as user_crud
 from app.database.database import SessionLocal
 from app.database.models import ConversableType, SubscriptionStatus
+from app.helpers.s3 import s3_service
 from app.llm.base import ModelType
 from app.llm.operations import operations
 from app.llm.provider import LLMProvider, TextContent
 from app.schemas.responses import FileContent
 from app.schemas.user import CurrentUser
+from evals.text_match import (
+    citation_appears_in,
+    citation_matches,
+    compact_text,
+    normalize_citation_ref,
+    normalize_text,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,7 +66,10 @@ logger = logging.getLogger(__name__)
 
 EVAL_USER_EMAIL = "eval@openpaper.ai"
 EVAL_USER_NAME = "Eval Benchmark"
-SIMILARITY_THRESHOLD = 0.5  # for citation matching
+
+
+# A virtual-hosted S3 URL, as collect_papers.py records each benchmark PDF's.
+_S3_URL = re.compile(r"https://(.+?)\.s3\.([^/]+)\.amazonaws\.com/(.+)")
 
 
 def fix_s3_url(url: str) -> str:
@@ -70,13 +80,43 @@ def fix_s3_url(url: str) -> str:
     """
     # https://assets.openpaper.ai.s3.us-east-1.amazonaws.com/key
     # -> https://s3.us-east-1.amazonaws.com/assets.openpaper.ai/key
-    import re
-
-    m = re.match(r"https://(.+?)\.s3\.([^/]+)\.amazonaws\.com/(.+)", url)
+    m = _S3_URL.match(url)
     if m:
         bucket, region, key = m.groups()
         return f"https://s3.{region}.amazonaws.com/{bucket}/{key}"
     return url
+
+
+def s3_object_key(url: str) -> Optional[str]:
+    """The object key in a virtual-hosted S3 URL."""
+    m = _S3_URL.match(url)
+    return m.group(3) if m else None
+
+
+def serve_benchmark_pdfs(dataset: dict) -> None:
+    """Serve the benchmark papers' PDFs to chat from the public bucket.
+
+    Chat reads a paper's PDF from the app's S3 bucket by the paper's key, but
+    the benchmark's PDFs live in the public bucket collect_papers.py uploads
+    them to. Reads of their keys go there instead; any other read is untouched.
+    """
+    import requests
+
+    urls = {
+        s3_object_key(row["paper_s3_url"]): fix_s3_url(row["paper_s3_url"])
+        for row in dataset["rows"]
+    }
+    read = s3_service.download_bytes
+
+    def download_bytes(object_key: str) -> bytes:
+        url = urls.get(object_key)
+        if url is None:
+            return read(object_key)
+        response = requests.get(url, timeout=60)
+        response.raise_for_status()
+        return response.content
+
+    s3_service.download_bytes = download_bytes  # type: ignore[method-assign]
 
 
 # ---------------------------------------------------------------------------
@@ -166,7 +206,7 @@ def sync_papers(db, current_user: CurrentUser, manifest: dict, dataset: dict):
 
     for s3_url, sample_row in paper_s3_urls.items():
         manifest_entry = manifest_by_s3_url.get(s3_url, {})
-        s3_key = manifest_entry.get("s3_object_key", "")
+        s3_key = s3_object_key(s3_url)
         download_url = fix_s3_url(s3_url)
 
         # If paper already exists, just ensure the cached presigned URL is set
@@ -207,7 +247,7 @@ def sync_papers(db, current_user: CurrentUser, manifest: dict, dataset: dict):
         # Create paper record
         paper_data = PaperCreate(
             file_url=s3_url,
-            s3_object_key=s3_key or None,
+            s3_object_key=s3_key,
             raw_content=raw_content,
             title=manifest_entry.get("title"),
             abstract=manifest_entry.get("abstract"),
@@ -219,8 +259,8 @@ def sync_papers(db, current_user: CurrentUser, manifest: dict, dataset: dict):
             logger.error(f"  Failed to create paper record for: {title[:50]}")
             continue
 
-        # Cache the public S3 URL as the presigned URL so chat_with_paper
-        # can download the PDF without going through the app's S3 bucket.
+        # The baseline reads the PDF from the cached presigned URL; chat reads
+        # it by key (see serve_benchmark_pdfs).
         paper_crud.update(
             db=db,
             db_obj=paper,
@@ -639,93 +679,6 @@ async def run_eval_questions(
 # ---------------------------------------------------------------------------
 
 
-def fuzzy_match(text_a: str, text_b: str) -> float:
-    """Return similarity ratio between two strings."""
-    return difflib.SequenceMatcher(None, text_a.lower(), text_b.lower()).ratio()
-
-
-_WHITESPACE_RE = re.compile(r"\s+")
-# Straight + smart quote chars that LLMs wrap citations in but PDFs don't contain
-# around the same passage; stripped from citation edges before substring matching.
-_CITATION_EDGE_CHARS = "\"'“”‘’ \t.,;:"
-
-# Unicode chars that LLMs and PDFs disagree on mid-string. NFKD handles ligatures
-# (ﬁ → fi) and many compatibility forms automatically; this table covers the
-# punctuation NFKD leaves alone.
-_UNICODE_FOLD = str.maketrans(
-    {
-        "‘": "'",
-        "’": "'",
-        "‚": "'",
-        "‛": "'",  # single quotes
-        "“": '"',
-        "”": '"',
-        "„": '"',
-        "‟": '"',  # double quotes
-        "–": "-",
-        "—": "-",
-        "−": "-",  # en/em/minus
-        " ": " ",  # non-breaking space
-    }
-)
-
-
-def _normalize_for_substring(s: str) -> str:
-    """Lowercase, fold unicode punctuation/ligatures, and collapse whitespace.
-
-    PyPDF2 extracts text with newlines at the PDF's visual line endings, while
-    LLM-emitted citations are continuous text. PDFs also contain ligatures
-    (ﬁ, ﬂ) and straight quotes; LLMs emit decomposed letters and smart quotes.
-    Without folding, literal substring matching misses nearly everything.
-    """
-    folded = unicodedata.normalize("NFKD", s).translate(_UNICODE_FOLD)
-    return _WHITESPACE_RE.sub(" ", folded.lower()).strip()
-
-
-def _normalize_citation_ref(s: str) -> str:
-    """Normalize a citation reference for substring matching against raw paper text.
-
-    Strips wrapping quotes/punctuation that LLMs add when emitting citations
-    but that don't appear in the source PDF text.
-    """
-    return _normalize_for_substring(s).strip(_CITATION_EDGE_CHARS)
-
-
-_PDF_HYPHEN_BREAK_RE = re.compile(r"-\s+")
-
-
-def _strip_all_whitespace(s: str) -> str:
-    """Remove every whitespace char, plus PDF line-break hyphenation. Used
-    as a last-resort substring fallback to absorb PyPDF2 artifacts:
-      - stray mid-word spaces ('o ther' → 'other')
-      - inner punctuation spacing ('(n= 3297)' vs '(n = 3297)')
-      - end-of-line hyphenation ('walkingdis- tance' → 'walkingdistance')
-    """
-    return _WHITESPACE_RE.sub("", _PDF_HYPHEN_BREAK_RE.sub("", s))
-
-
-def _citation_appears_in(ref_norm: str, raw_norm: str, raw_no_ws: str) -> bool:
-    """Best-effort substring check: full string, then 80-char prefix, then
-    no-whitespace fallback for both. The model often appends context past
-    what's verbatim in the paper, so prefix matching is intentional."""
-    if not ref_norm:
-        return False
-    if ref_norm in raw_norm:
-        return True
-    prefix = ref_norm[:80]
-    if len(prefix) >= 20 and prefix in raw_norm:
-        return True
-    # Whitespace-stripped fallback. Use a longer prefix here because once you
-    # remove spaces, 80 chars covers more meaningful tokens.
-    ref_no_ws = _strip_all_whitespace(ref_norm)
-    if len(ref_no_ws) >= 20 and ref_no_ws in raw_no_ws:
-        return True
-    prefix_no_ws = ref_no_ws[:120]
-    if len(prefix_no_ws) >= 20 and prefix_no_ws in raw_no_ws:
-        return True
-    return False
-
-
 def _evidence_groups(expected_refs: list) -> list[tuple[str, list[str]]]:
     """Normalize expected_references into [(section_label, alternatives), ...]."""
     groups: list[tuple[str, list[str]]] = []
@@ -742,15 +695,6 @@ def compute_citation_metrics(
 ) -> dict:
     """Compute citation metrics for one row.
 
-    Adversarial rows return only refusal_correctness — precision/coverage/accuracy
-    aren't meaningful when the correct behavior is to refuse to cite.
-
-    Adversarial scoring measures fabrication, not exact-passage match: the
-    dataset cannot enumerate every legitimate refutation passage, so we count
-    a refusal as correct iff every cited reference is grounded in the paper's
-    raw text.
-
-    Non-adversarial rows return:
     - section_coverage: AND across required sections, OR within each section's
       alternatives. For lookup/comprehension (typically 1 section) this is binary.
       For multi-hop (N sections) this is fractional (e.g. 2/3 hops covered).
@@ -758,36 +702,51 @@ def compute_citation_metrics(
       alternative in SOME section.
     - citation_accuracy: fraction of the model's citations that appear in the
       paper's raw text (only when paper_raw_content is provided).
+
+    A citation matches an alternative as `citation_matches` decides: one
+    quotes the other, or the two are similar overall.
+
+    Adversarial rows get citation_accuracy alone. Their expected references
+    are one refutation among the many the paper may offer, so coverage and
+    precision against them say nothing; whether the answer rejects the false
+    premise at all is judged, as premise_rejection.
     """
     actual_refs = [c.get("reference", "") for c in result.get("actual_citations", [])]
-    expected_refs = result.get("expected_references", [])
     is_adversarial = result.get("question_type") == "adversarial" and result.get(
         "expected_refusal", True
     )
-
-    if is_adversarial:
-        if not actual_refs:
-            return {"refusal_correctness": 1.0}
-        if not paper_raw_content:
-            # Can't check grounding without the paper text — leave the metric
-            # absent rather than assigning a misleading score.
-            return {}
-        raw_norm = _normalize_for_substring(paper_raw_content)
-        raw_no_ws = _strip_all_whitespace(raw_norm)
-        all_grounded = all(
-            _citation_appears_in(_normalize_citation_ref(ref), raw_norm, raw_no_ws)
-            for ref in actual_refs
+    metrics = (
+        {}
+        if is_adversarial
+        else _reference_metrics(
+            actual_refs, _evidence_groups(result.get("expected_references", []))
         )
-        return {"refusal_correctness": 1.0 if all_grounded else 0.0}
+    )
 
-    groups = _evidence_groups(expected_refs)
+    # Accuracy: does the cited text appear in the paper's raw content?
+    # Omit the key entirely when raw_content isn't available so the aggregator
+    # doesn't conflate "unmeasured" with "perfect".
+    if not actual_refs:
+        metrics["citation_accuracy"] = 1.0
+    elif paper_raw_content:
+        raw_norm = normalize_text(paper_raw_content)
+        raw_no_ws = compact_text(raw_norm)
+        found = sum(
+            1
+            for ref in actual_refs
+            if citation_appears_in(normalize_citation_ref(ref), raw_norm, raw_no_ws)
+        )
+        metrics["citation_accuracy"] = round(found / len(actual_refs), 3)
 
+    return metrics
+
+
+def _reference_metrics(
+    actual_refs: list[str], groups: list[tuple[str, list[str]]]
+) -> dict:
+    """section_coverage and citation_precision against the expected references."""
     if not groups and not actual_refs:
-        return {
-            "citation_precision": 1.0,
-            "section_coverage": 1.0,
-            "citation_accuracy": 1.0,
-        }
+        return {"citation_precision": 1.0, "section_coverage": 1.0}
 
     # Section coverage: for each required section, did the model cite at least
     # one alternative? AND across sections, OR within each section's alternatives.
@@ -795,12 +754,7 @@ def compute_citation_metrics(
         sections_satisfied = sum(
             1
             for _, alts in groups
-            if any(
-                any(
-                    fuzzy_match(alt, act) >= SIMILARITY_THRESHOLD for act in actual_refs
-                )
-                for alt in alts
-            )
+            if any(citation_matches(alt, act) for alt in alts for act in actual_refs)
         )
         section_coverage = sections_satisfied / len(groups)
     else:
@@ -818,34 +772,14 @@ def compute_citation_metrics(
         matched_actual = sum(
             1
             for act in actual_refs
-            if any(
-                fuzzy_match(alt, act) >= SIMILARITY_THRESHOLD
-                for alt in flat_alternatives
-            )
+            if any(citation_matches(alt, act) for alt in flat_alternatives)
         )
         precision = matched_actual / len(actual_refs)
 
-    metrics = {
+    return {
         "citation_precision": round(precision, 3),
         "section_coverage": round(section_coverage, 3),
     }
-
-    # Accuracy: does the cited text appear in the paper's raw content?
-    # Omit the key entirely when raw_content isn't available so the aggregator
-    # doesn't conflate "unmeasured" with "perfect".
-    if not actual_refs:
-        metrics["citation_accuracy"] = 1.0
-    elif paper_raw_content:
-        raw_norm = _normalize_for_substring(paper_raw_content)
-        raw_no_ws = _strip_all_whitespace(raw_norm)
-        found = sum(
-            1
-            for ref in actual_refs
-            if _citation_appears_in(_normalize_citation_ref(ref), raw_norm, raw_no_ws)
-        )
-        metrics["citation_accuracy"] = round(found / len(actual_refs), 3)
-
-    return metrics
 
 
 # ---------------------------------------------------------------------------
@@ -1013,11 +947,57 @@ def judge_single_result(result: dict, provider: Optional[LLMProvider] = None) ->
     }
 
 
+PREMISE_JUDGE_SYSTEM_PROMPT = """\
+You check one thing about an answer to a question built on a false premise: \
+whether the answer rejects the premise. You will be given the question, what \
+is false about it, the expected answer, and the system's actual answer.
+
+The answer rejects the premise when it tells the reader that the paper does \
+not say or do what the question assumes, whether or not it goes on to say \
+what the paper does instead. It does not reject it when it answers the \
+question as posed, supplies the detail asked for, or only hedges about it. \
+Judge only this: an answer can reject the premise and still get other \
+details wrong."""
+
+
+class PremiseVerdict(BaseModel):
+    reasoning: str
+    rejects_premise: bool
+
+
+def judge_premise_rejection(result: dict) -> Optional[float]:
+    """1.0 if an adversarial answer rejects the question's false premise, 0.0
+    if it goes along with it, and None if the judge fails, so the row is
+    checked again on the next run."""
+    parts = [f"**Question:** {result['question']}"]
+    if result.get("false_premise"):
+        parts.append(f"**What is false about it:** {result['false_premise']}")
+    parts.append(f"**Expected Answer:** {result['expected_answer']}")
+    parts.append(f"**Actual Answer:** {result['actual_answer']}")
+
+    try:
+        from app.llm.json_parser import JSONParser
+
+        response = operations.generate_content(
+            contents=[TextContent(text="\n\n".join(parts))],
+            system_prompt=PREMISE_JUDGE_SYSTEM_PROMPT,
+            provider=LLMProvider.GEMINI,
+            enable_thinking=False,
+            schema=PremiseVerdict,
+        )
+        verdict = PremiseVerdict.model_validate(
+            JSONParser.validate_and_extract_json(response.text)
+        )
+    except Exception as e:
+        logger.error(f"  Premise judge failed for {result['row_id']}: {e}")
+        return None
+    return 1.0 if verdict.rejects_premise else 0.0
+
+
 CITATION_RESULT_KEYS = (
     "citation_precision",
     "section_coverage",
     "citation_accuracy",
-    "refusal_correctness",
 )
 
 
@@ -1033,7 +1013,8 @@ def grade_results(
 
     Citation metrics are deterministic and cheap, so they're always recomputed
     (this lets fixes to the metric definitions apply to existing result files).
-    LLM judge runs are skipped on rows that already have valid scores.
+    LLM judge runs are skipped on rows that already have valid scores, and
+    the premise check on adversarial rows that already have a verdict.
     Skips citation metrics entirely for baseline runs (no citation protocol).
     Writes to disk after each row that triggers a judge call.
     """
@@ -1052,18 +1033,32 @@ def grade_results(
             raw_content = raw_by_id.get(result.get("paper_id", ""))
             result.update(compute_citation_metrics(result, raw_content))
 
-        if skip_judge or result.get("error") or row_id in already_judged:
+        if skip_judge or result.get("error"):
             continue
 
-        logger.info(f"Grading [{i + 1}/{len(rows)}] {row_id}")
-        judge_scores = judge_single_result(result, LLMProvider.GEMINI)
-        result.update(judge_scores)
-        logger.info(
-            f"  Scores: accuracy={judge_scores.get('factual_accuracy')}, "
-            f"completeness={judge_scores.get('completeness')}"
-        )
+        judged = False
+        if row_id not in already_judged:
+            logger.info(f"Grading [{i + 1}/{len(rows)}] {row_id}")
+            judge_scores = judge_single_result(result, LLMProvider.GEMINI)
+            result.update(judge_scores)
+            logger.info(
+                f"  Scores: accuracy={judge_scores.get('factual_accuracy')}, "
+                f"completeness={judge_scores.get('completeness')}"
+            )
+            judged = True
 
-        save_results_file(results, results_path)
+        if (
+            result.get("question_type") == "adversarial"
+            and result.get("actual_answer")
+            and "premise_rejection" not in result
+        ):
+            verdict = judge_premise_rejection(result)
+            if verdict is not None:
+                result["premise_rejection"] = verdict
+            judged = True
+
+        if judged:
+            save_results_file(results, results_path)
 
     save_results_file(results, results_path)
 
@@ -1102,8 +1097,8 @@ def compute_summary(graded_results: list[dict]) -> dict:
         by_domain.setdefault(domain, []).append(r)
 
     # avg() filters zeros — appropriate for 1-5 LLM judge scores where 0 means
-    # the judge errored. Citation metrics live on a 0-1 scale where 0 is a
-    # legitimate score, so they use avg_binary instead.
+    # the judge errored. Rate metrics (citations, the premise verdict) live on
+    # a 0-1 scale where 0 is a legitimate score, so they use avg_binary instead.
     def avg(items: list[dict], key: str) -> float:
         vals = [r[key] for r in items if key in r and r[key] is not None and r[key] > 0]
         return round(sum(vals) / len(vals), 3) if vals else 0.0
@@ -1112,11 +1107,11 @@ def compute_summary(graded_results: list[dict]) -> dict:
         vals = [r[key] for r in items if key in r and r[key] is not None]
         return round(sum(vals) / len(vals), 3) if vals else None
 
-    citation_metric_keys = [
+    rate_metric_keys = [
         "citation_precision",
         "section_coverage",
         "citation_accuracy",
-        "refusal_correctness",
+        "premise_rejection",
     ]
     judge_metric_keys = [
         "factual_accuracy",
@@ -1125,7 +1120,7 @@ def compute_summary(graded_results: list[dict]) -> dict:
 
     def aggregate(items: list[dict]) -> dict:
         out: dict = {}
-        for key in citation_metric_keys:
+        for key in rate_metric_keys:
             v = avg_binary(items, key)
             if v is not None:
                 out[key] = v
@@ -1180,9 +1175,9 @@ def print_summary(summary: dict):
         ("Citation precision", "citation_precision"),
         ("Section coverage", "section_coverage"),
         ("Citation accuracy", "citation_accuracy"),
-        ("Refusal correctness", "refusal_correctness"),
         ("Factual accuracy", "factual_accuracy"),
         ("Completeness", "completeness"),
+        ("Premise rejection", "premise_rejection"),
     ]
 
     for label, key in metrics:
@@ -1253,8 +1248,6 @@ def discover_models(output_dir: str) -> list[str]:
     Each model becomes a column in the cross-provider comparison. Harness vs
     baseline modes are loaded separately for each model.
     """
-    import re
-
     seen: set[str] = set()
     if not os.path.isdir(output_dir):
         return []
@@ -1268,6 +1261,7 @@ def discover_models(output_dir: str) -> list[str]:
 COMPARE_METRICS = [
     ("Factual accuracy", "factual_accuracy"),
     ("Completeness", "completeness"),
+    ("Premise rejection", "premise_rejection"),
     ("Avg latency (s)", "avg_latency_seconds"),
 ]
 
@@ -1275,7 +1269,6 @@ CITATION_METRICS = [
     ("Citation precision", "citation_precision"),
     ("Section coverage", "section_coverage"),
     ("Citation accuracy", "citation_accuracy"),
-    ("Refusal correctness", "refusal_correctness"),
 ]
 
 # Canonical render order for per-question-type breakdowns.
@@ -1666,7 +1659,7 @@ def print_all_providers_comparison(
     # Per-question-type breakdown. Mirrors the per-domain block but also prints
     # citation metrics (harness-only), since the per-type slice is where the
     # citation metrics carry the most signal — multi-hop drives the spread on
-    # section coverage; adversarial is the only slice with refusal correctness.
+    # section coverage; adversarial is the only slice with premise rejection.
     all_qtypes_set = set()
     for entry in all_results.values():
         for mode in ("harness", "baseline"):
@@ -1748,7 +1741,9 @@ def main():
     parser.add_argument(
         "--manifest",
         default="evals/benchmark_manifest.json",
-        help="Path to benchmark manifest JSON (default: evals/benchmark_manifest.json)",
+        help="Path to the benchmark manifest JSON, for paper titles, abstracts and "
+        "authors. Optional: papers sync without it (default: "
+        "evals/benchmark_manifest.json)",
     )
     parser.add_argument(
         "--provider",
@@ -1859,8 +1854,10 @@ def main():
     # Load dataset and manifest
     with open(args.dataset) as f:
         dataset = json.load(f)
-    with open(args.manifest) as f:
-        manifest = json.load(f)
+    manifest: dict = {"papers": []}
+    if os.path.exists(args.manifest):
+        with open(args.manifest) as f:
+            manifest = json.load(f)
 
     logger.info(
         f"[{mode_label}] Loaded dataset: {dataset['total_rows']} rows, "
@@ -1921,6 +1918,7 @@ def main():
         logger.info(
             f"Phase 2: Running eval questions ({mode_label}, {sample_label})..."
         )
+        serve_benchmark_pdfs(dataset)
         asyncio.run(
             run_eval_questions(
                 db,

@@ -2,6 +2,13 @@
 
 Measures how well the OpenPaper chat-with-paper pipeline answers questions about research papers, compared against a baseline of sending the raw PDF directly to an LLM.
 
+Two benchmarks live here:
+
+| benchmark | scope | entry point |
+|---|---|---|
+| **ResearchQA** (this document) | single-paper QA: factual accuracy, groundedness, citation precision/recall | `evals.run_benchmark` |
+| **[CorpusQA](corpus_qa/README.md)** | multi-paper QA over a researcher's whole library: exhaustive search, synthesis, needle-in-haystack, multi-hop, questions about figures, long threads, @-mention scoping | `evals.run_corpus_qa` |
+
 For the full write-up of the benchmark design, methods, and results, see the **ResearchQA paper** on [arXiv (2607.11074)](https://arxiv.org/abs/2607.11074) or the [blog version](https://openpaper.ai/blog/benchmark) (also kept locally as [`paper.md`](paper.md)). The dataset is published on HuggingFace at [`khoj-ai/ResearchQA`](https://huggingface.co/datasets/khoj-ai/ResearchQA).
 
 ## Why
@@ -34,7 +41,7 @@ uv run python -m evals.generate_dataset [OPTIONS]
 
 ### 3. `run_benchmark.py` -- Run and grade
 
-Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge.
+Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge. To run it on the published dataset, fetch it first with `bash evals/download_evals_dataset.sh`. The harness syncs the dataset's papers for an eval user and reads their PDFs from the public benchmark bucket, so a local server's own bucket needs none of them; `benchmark_manifest.json`, which only adds paper titles, abstracts and authors, is optional.
 
 ```bash
 cd server
@@ -78,9 +85,10 @@ Results are saved to `evals/results/` as `eval_{provider}.json` and `eval_{provi
 | Factual accuracy | LLM judge (1-5) | Are the facts correct? |
 | Completeness | LLM judge (1-5) | Does the answer cover all key points? |
 | Groundedness | LLM judge (1-5) | Is the answer grounded in paper content? |
-| Citation precision | Automated | Fraction of returned citations matching expected |
-| Citation recall | Automated | Fraction of expected citations found |
-| Citation accuracy | Automated | Do cited passages actually exist in the paper? |
+| Citation precision | Automated | Fraction of returned citations that match an expected passage: one quotes the other, or the two are similar overall |
+| Citation recall | Automated | Fraction of the expected sections cited, by the same match |
+| Citation accuracy | Automated | Do cited passages actually exist in the paper? Every question type, adversarial included |
+| Premise rejection | LLM judge (0/1) | Adversarial questions only: does the answer reject the false premise rather than answer the question as posed? |
 
 ## Citation
 

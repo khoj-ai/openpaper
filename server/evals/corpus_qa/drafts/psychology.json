@@ -1,0 +1,3687 @@
+{
+  "tier": 30,
+  "pools": {
+    "exhaustive": [
+      {
+        "question": "Pull up my papers on replications, meta-science, and open science.",
+        "intent": "The user expects papers that report a direct or conceptual replication of a prior study, or that present meta-scientific research on replicability, questionable research practices, or open-science reforms.",
+        "seed_cluster": "replication_and_open_science"
+      },
+      {
+        "question": "What do I have on mindfulness interventions or trait mindfulness?",
+        "intent": "The user expects papers that evaluate a mindfulness or meditation-based intervention, or that measure trait or state mindfulness in relation to a psychological outcome.",
+        "seed_cluster": "mindfulness_interventions"
+      },
+      {
+        "question": "Pull up my papers on how sleep and sleep deprivation affect memory and cognitive performance.",
+        "intent": "The user expects papers that investigate how sleep or sleep loss impacts memory consolidation, learning, or cognitive performance in human participants.",
+        "seed_cluster": "sleep_and_memory"
+      },
+      {
+        "question": "Pull up any of my papers that measure smartphone use.",
+        "intent": "I expect to see the studies that include smartphone use as a variable, such as the mindfulness intervention for problematic use and the study on how it mediates exercise and sleep.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Which of my papers evaluate Cognitive Behavioral Therapy or Acceptance and Commitment Therapy?",
+        "intent": "I want to retrieve any papers in my library that test or review Cognitive Behavioral Therapy (CBT) or Acceptance and Commitment Therapy (ACT) interventions.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Which of my papers specifically measure working memory?",
+        "intent": "I expect to see the studies that assess working memory capacity or performance, such as the ones looking at the effects of sleep restriction.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Which of my papers use or evaluate the Experience Sampling Method?",
+        "intent": "I expect to see papers that either use the Experience Sampling Method to collect daily life data or methodologically audit its use.",
+        "seed_cluster": null
+      }
+    ],
+    "absence": [
+      {
+        "question": "Are there any papers in my library on mindfulness interventions for insomnia?",
+        "intent": "I expect no results because while I have papers on mindfulness and a meta-analysis on CBT for insomnia, none of my papers apply mindfulness to treat insomnia."
+      },
+      {
+        "question": "Do I have any studies testing mindfulness interventions on children or adolescents?",
+        "intent": "I am looking for papers in my library that evaluate the effects of mindfulness training specifically in child or adolescent populations."
+      },
+      {
+        "question": "Do I have any papers looking at whether mindfulness interventions improve memory consolidation?",
+        "intent": "I expect no results because my library has papers on mindfulness for stress or fatigue and papers on sleep for memory consolidation, but none combining mindfulness and memory consolidation."
+      },
+      {
+        "question": "Do I have any studies looking at how sleep deprivation affects emotion regulation?",
+        "intent": "I want to find papers that measure changes in emotion regulation or emotional reactivity following a period of sleep deprivation or restriction."
+      }
+    ],
+    "synthesis": [
+      {
+        "type": "synthesis",
+        "question": "What is the current state of the replication crisis in my papers, both regarding empirical replication attempts and computational reproducibility standards?",
+        "seed_cluster": "replication_and_open_science",
+        "rubric": [
+          {
+            "point": "A large registered replication found overwhelming evidence against the previously reported dissociation between implicit and explicit evaluations in evaluative learning.",
+            "supporting_paper_keys": [
+              "psy-003"
+            ]
+          },
+          {
+            "point": "Replications of evaluative conditioning with food and body images yielded much smaller effects that were heavily confounded by fixed stimulus-to-condition assignments.",
+            "supporting_paper_keys": [
+              "psy-001"
+            ]
+          },
+          {
+            "point": "Replications of top-down visual perception effects indicate that familiar words appearing sharper is driven by memory and task context rather than low-level perception.",
+            "supporting_paper_keys": [
+              "psy-005"
+            ]
+          },
+          {
+            "point": "Sharing data and analytical code is insufficient for computational reproducibility unless the exact software and system-level environment is also preserved.",
+            "supporting_paper_keys": [
+              "psy-002",
+              "psy-004"
+            ]
+          },
+          {
+            "point": "Tools like Nix and the {rix} R package are recommended to build isolated, project-specific software environments to ensure code executes consistently.",
+            "supporting_paper_keys": [
+              "psy-004"
+            ]
+          },
+          {
+            "point": "Sequential testing methods like SPRT remain highly susceptible to questionable research practices, which can inflate Type I error rates up to 99%.",
+            "supporting_paper_keys": [
+              "psy-007"
+            ]
+          },
+          {
+            "point": "Audits of Experience Sampling Method studies reveal that preregistration and open data sharing remain infrequent despite high researcher degrees of freedom.",
+            "supporting_paper_keys": [
+              "psy-006"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-001",
+          "psy-002",
+          "psy-003",
+          "psy-004",
+          "psy-005",
+          "psy-006",
+          "psy-007"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "How effective are brief versus long-term mindfulness interventions across different populations in my library, and what mechanisms or moderators drive these outcomes?",
+        "seed_cluster": "mindfulness_interventions",
+        "rubric": [
+          {
+            "point": "Brief 30-minute mindfulness interventions can significantly reduce problematic smartphone use and restore tactical sports performance after mental fatigue.",
+            "supporting_paper_keys": [
+              "psy-008",
+              "psy-011"
+            ]
+          },
+          {
+            "point": "A 5-day mindfulness intervention improves academic motivation by increasing adaptive meaning-making about learning struggles.",
+            "supporting_paper_keys": [
+              "psy-012"
+            ]
+          },
+          {
+            "point": "A meta-analysis of medical students found that mindfulness interventions with fewer hours and less required practice actually yielded better stress reduction.",
+            "supporting_paper_keys": [
+              "psy-014"
+            ]
+          },
+          {
+            "point": "Observers rate long-term meditators as less neurotic and more conscientious, but an 8-week mindfulness training produces no such observable changes.",
+            "supporting_paper_keys": [
+              "psy-010"
+            ]
+          },
+          {
+            "point": "An 18-month meditation training for older adults improved a composite well-being score but did not significantly improve the PWBS total score.",
+            "supporting_paper_keys": [
+              "psy-013"
+            ]
+          },
+          {
+            "point": "Self-control completely mediates the effect of a brief mindfulness intervention on reducing problematic smartphone use.",
+            "supporting_paper_keys": [
+              "psy-008"
+            ]
+          },
+          {
+            "point": "The Acting with Awareness facet of trait mindfulness predicts cognitive performance better than total trait mindfulness or anxiety severity.",
+            "supporting_paper_keys": [
+              "psy-009"
+            ]
+          },
+          {
+            "point": "The effectiveness of Acceptance and Commitment Therapy on diabetes management is moderated by the patient's coping style.",
+            "supporting_paper_keys": [
+              "psy-037"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-008",
+          "psy-009",
+          "psy-010",
+          "psy-011",
+          "psy-012",
+          "psy-013",
+          "psy-014",
+          "psy-037"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "Do my papers show that sleep loss impairs all cognitive domains equally, or are specific processes like working memory and consolidation uniquely vulnerable?",
+        "seed_cluster": "sleep_and_memory",
+        "rubric": [
+          {
+            "point": "Total sleep deprivation impairs visual working memory filtering efficiency, but neither total nor partial sleep deprivation reduces visual working memory capacity.",
+            "supporting_paper_keys": [
+              "psy-016"
+            ]
+          },
+          {
+            "point": "Sleep restriction decreases the magnitude of visually guided force production but does not impair memory-guided force production.",
+            "supporting_paper_keys": [
+              "psy-039"
+            ]
+          },
+          {
+            "point": "Sustained attention and subjective alertness are more severely affected by both partial and total sleep deprivation than working memory or executive functions.",
+            "supporting_paper_keys": [
+              "psy-040"
+            ]
+          },
+          {
+            "point": "Children with obstructive sleep apnea show impaired memory consolidation compared to controls, an effect mediated by lower N2 sigma power.",
+            "supporting_paper_keys": [
+              "psy-018"
+            ]
+          },
+          {
+            "point": "Applying theta-frequency transcranial direct current stimulation (theta-tDCS) during NonREM sleep decreases slow oscillatory activity and impairs declarative memory consolidation.",
+            "supporting_paper_keys": [
+              "psy-020"
+            ]
+          },
+          {
+            "point": "A replication study failed to find evidence that sleep protects memories against retroactive interference any better than daytime wakefulness.",
+            "supporting_paper_keys": [
+              "psy-041"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-016",
+          "psy-018",
+          "psy-020",
+          "psy-039",
+          "psy-040",
+          "psy-041"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "Which of the replication studies in my folders disagree with the original published findings, and what do they show instead?",
+        "seed_cluster": "replication_and_open_science",
+        "rubric": [
+          {
+            "point": "The replication of Dwyer et al. found a substantially smaller effect size for the evaluative conditioning of food with body images.",
+            "supporting_paper_keys": [
+              "psy-001"
+            ]
+          },
+          {
+            "point": "The replication of Dwyer et al. failed to reproduce the original claim that acquired food devaluation resists extinction.",
+            "supporting_paper_keys": [
+              "psy-001"
+            ]
+          },
+          {
+            "point": "The replication of Rydell et al. found overwhelming evidence against the dissociation between implicit and explicit evaluations.",
+            "supporting_paper_keys": [
+              "psy-003"
+            ]
+          },
+          {
+            "point": "The replication of Lupyan showed that the perceived clarity of words over nonwords is sensitive to memory and task context, rather than being a direct top-down perceptual effect.",
+            "supporting_paper_keys": [
+              "psy-005"
+            ]
+          },
+          {
+            "point": "The replication of Ellenbogen et al. failed to find that sleep protects memories against retroactive interference.",
+            "supporting_paper_keys": [
+              "psy-041"
+            ]
+          },
+          {
+            "point": "The sleep replication demonstrated that interference learning was equally detrimental to memory in both sleep and wake conditions.",
+            "supporting_paper_keys": [
+              "psy-041"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-001",
+          "psy-003",
+          "psy-005",
+          "psy-041"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "Where do my papers disagree on the required dose for mindfulness interventions and the actual cognitive mechanisms driving their effects?",
+        "seed_cluster": "mindfulness_interventions",
+        "rubric": [
+          {
+            "point": "A meta-analysis indicates that shorter mindfulness interventions with less required practice actually yield better stress reduction outcomes.",
+            "supporting_paper_keys": [
+              "psy-014"
+            ]
+          },
+          {
+            "point": "Short-term mindfulness training of eight weeks failed to produce observable changes in facial expressions, a trait only found in long-term meditators.",
+            "supporting_paper_keys": [
+              "psy-010"
+            ]
+          },
+          {
+            "point": "Very brief interventions, such as a single 30-minute session, successfully reduced problematic smartphone use and restored basketball tactical performance.",
+            "supporting_paper_keys": [
+              "psy-008",
+              "psy-011"
+            ]
+          },
+          {
+            "point": "One paper explicitly disputes the definition of mindfulness as purely non-elaborative bare attention, arguing it actively constructs adaptive meaning.",
+            "supporting_paper_keys": [
+              "psy-012"
+            ]
+          },
+          {
+            "point": "Total trait mindfulness scores did not predict cognitive performance when modeled jointly with anxiety, but the specific acting with awareness facet did.",
+            "supporting_paper_keys": [
+              "psy-009"
+            ]
+          },
+          {
+            "point": "An 18-month meditation trial improved a custom meditation-based well-being score but failed to show between-group differences on the standard Psychological Well-being Scale.",
+            "supporting_paper_keys": [
+              "psy-013"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-008",
+          "psy-009",
+          "psy-010",
+          "psy-011",
+          "psy-012",
+          "psy-013",
+          "psy-014"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "I am preparing a talk on the replication debate in sleep research; where do my papers disagree or show contrasting effects regarding how sleep loss impacts working memory and consolidation?",
+        "seed_cluster": "sleep_and_memory",
+        "rubric": [
+          {
+            "point": "A replication study found that sleep does not protect memories against retroactive interference any better than wakefulness, contradicting prior claims.",
+            "supporting_paper_keys": [
+              "psy-041"
+            ]
+          },
+          {
+            "point": "Working memory tasks are less affected by partial and total sleep deprivation compared to sustained attention and alertness.",
+            "supporting_paper_keys": [
+              "psy-040"
+            ]
+          },
+          {
+            "point": "Total sleep deprivation impairs visual working memory filtering efficiency, but partial sleep deprivation does not.",
+            "supporting_paper_keys": [
+              "psy-016"
+            ]
+          },
+          {
+            "point": "Neither total nor partial sleep deprivation reduces overall visual working memory capacity.",
+            "supporting_paper_keys": [
+              "psy-016"
+            ]
+          },
+          {
+            "point": "Sleep restriction decreases the magnitude of visually guided force production but does not impair memory-guided force production.",
+            "supporting_paper_keys": [
+              "psy-039"
+            ]
+          },
+          {
+            "point": "Obstructive sleep apnea impairs memory consolidation in children, whereas primary snoring does not.",
+            "supporting_paper_keys": [
+              "psy-018"
+            ]
+          },
+          {
+            "point": "Applying theta-frequency transcranial direct current stimulation during NonREM sleep actually decreases declarative memory consolidation.",
+            "supporting_paper_keys": [
+              "psy-020"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-016",
+          "psy-018",
+          "psy-020",
+          "psy-039",
+          "psy-040",
+          "psy-041"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "In my saved replication failures, how do specific choices about what stimuli are measured and how they are assigned explain the disappearing effects?",
+        "seed_cluster": "replication_and_open_science",
+        "rubric": [
+          {
+            "point": "Treating food images as a random rather than fixed factor eliminated the statistical significance of the evaluative conditioning effect.",
+            "supporting_paper_keys": [
+              "psy-001"
+            ]
+          },
+          {
+            "point": "Using a fixed stimulus-to-condition assignment artificially inflates precision by confounding item identity with the experimental condition.",
+            "supporting_paper_keys": [
+              "psy-001"
+            ]
+          },
+          {
+            "point": "The previously reported double dissociation between explicit self-reports and implicit IAT scores for social evaluation completely failed to replicate.",
+            "supporting_paper_keys": [
+              "psy-003"
+            ]
+          },
+          {
+            "point": "The finding that words are perceived more clearly than nonwords disappeared when the target stimulus was changed to a nonword.",
+            "supporting_paper_keys": [
+              "psy-005"
+            ]
+          },
+          {
+            "point": "The clarity advantage for words over nonwords is stronger in memory-based tasks than in immediate perceptual judgments.",
+            "supporting_paper_keys": [
+              "psy-005"
+            ]
+          },
+          {
+            "point": "Sleep did not protect newly learned declarative memories against retroactive interference any better than daytime wakefulness.",
+            "supporting_paper_keys": [
+              "psy-041"
+            ]
+          },
+          {
+            "point": "Intrinsic motivation improved initial task acquisition but did not alter the lack of sleep-wake differences in memory interference.",
+            "supporting_paper_keys": [
+              "psy-041"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-001",
+          "psy-003",
+          "psy-005",
+          "psy-041"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "When evaluating mindfulness interventions, what specific outcomes and control conditions are my papers actually using, and how comparable are these designs?",
+        "seed_cluster": "mindfulness_interventions",
+        "rubric": [
+          {
+            "point": "Notes that intervention durations range drastically, from single 30-minute sessions to an 18-month training program.",
+            "supporting_paper_keys": [
+              "psy-008",
+              "psy-011",
+              "psy-013"
+            ]
+          },
+          {
+            "point": "Identifies that control conditions vary widely, including neutral news audio, English language training, and active relaxation.",
+            "supporting_paper_keys": [
+              "psy-008",
+              "psy-012",
+              "psy-013"
+            ]
+          },
+          {
+            "point": "States that evaluations frequently rely on self-report questionnaires like the Freiburg Mindfulness Inventory or the Five Facet Mindfulness Questionnaire.",
+            "supporting_paper_keys": [
+              "psy-008",
+              "psy-009"
+            ]
+          },
+          {
+            "point": "Highlights the use of non-self-report measures, such as observer ratings of facial photographs or basketball tactical performance.",
+            "supporting_paper_keys": [
+              "psy-010",
+              "psy-011"
+            ]
+          },
+          {
+            "point": "Mentions that clinical evaluations measure disease-specific physiological markers, such as HbA1c levels in diabetes patients.",
+            "supporting_paper_keys": [
+              "psy-037"
+            ]
+          },
+          {
+            "point": "Points out that a meta-analysis found a wide variety of mindfulness interventions for medical students, complicating direct protocol comparisons.",
+            "supporting_paper_keys": [
+              "psy-014"
+            ]
+          },
+          {
+            "point": "Observes that academic evaluations measure specific cognitive and motivational outcomes, such as challenge-type stress appraisals in physics students.",
+            "supporting_paper_keys": [
+              "psy-012"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "psy-008",
+          "psy-009",
+          "psy-010",
+          "psy-011",
+          "psy-012",
+          "psy-013",
+          "psy-014",
+          "psy-037"
+        ]
+      }
+    ],
+    "needle": [
+      {
+        "question": "I'm programming the VWM capacity task from Drummond et al. 2012 for a new study. How many total trials did they use?",
+        "answer": "120 trials",
+        "quote": "The task consisted of 120 trials",
+        "location": "Methods, Task Procedure",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "psy-016",
+        "names_paper": true
+      },
+      {
+        "question": "In the registered replication I have on evaluative learning, how many participants from the initial Yale University sample did they exclude due to unverified frame rates?",
+        "answer": "68 participants",
+        "quote": "68 participants",
+        "location": "Table 1",
+        "from_table_or_figure": true,
+        "type": "needle",
+        "paper_key": "psy-003",
+        "names_paper": false
+      },
+      {
+        "question": "I'm setting up a PVT and want to match Maski et al. 2017. What inter-stimulus interval did they use?",
+        "answer": "2–12 seconds",
+        "quote": "The inter-stimulus interval varied randomly from 2–12 seconds.",
+        "location": "Materials and methods, Psychomotor vigilance test (PVT)",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "psy-018",
+        "names_paper": true
+      },
+      {
+        "question": "In my sleep and memory folder, there's a failure to replicate the Ellenbogen interference effect. How long was each word pair presented during the initial training?",
+        "answer": "7s",
+        "quote": "all 60 word pairs were presented for 7s each.",
+        "location": "Methods, Paired associates task",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "psy-041",
+        "names_paper": false
+      },
+      {
+        "question": "I'm looking at the meditation intervention in Schlosser et al. 2023. How many hours of practice did the retreat day involve?",
+        "answer": "5 hours",
+        "quote": "5 hours",
+        "location": "Methods, Interventions, Meditation training",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "psy-013",
+        "names_paper": true
+      },
+      {
+        "question": "In my papers on mindfulness interventions, there's a study using a single 30-minute audio session for smartphone use. Exactly how long was the body scanning portion of that recording?",
+        "answer": "25-minute",
+        "quote": "The recording included 5-minute mindfulness breathing and 25-minute body scanning",
+        "location": "Methods, Procedure",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "psy-008",
+        "names_paper": false
+      },
+      {
+        "question": "For the Wei et al. 2018 paper, what time step did they use for the Runge-Kutta integration in their model simulations?",
+        "answer": "0.02 ms",
+        "quote": "All model simulations were performed using a fourth-order Runge-Kutta integration method with a time step of 0.02 ms.",
+        "location": "Materials and methods, Computational methods",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "psy-030",
+        "names_paper": true
+      },
+      {
+        "question": "In the paper I have on recycling at a football stadium, what percentage of cups were recycled in the control condition of their second field experiment?",
+        "answer": "34.7%",
+        "quote": "34.7%",
+        "location": "Table 3",
+        "from_table_or_figure": true,
+        "type": "needle",
+        "paper_key": "psy-025",
+        "names_paper": false
+      },
+      {
+        "question": "I'm checking floor effects in the Maciejewski et al. 2026 ESM study. What percentage of responses for reappraisal were zeros?",
+        "answer": "15.09",
+        "quote": "15.09",
+        "location": "Table 1",
+        "from_table_or_figure": true,
+        "type": "needle",
+        "paper_key": "psy-023",
+        "names_paper": true
+      },
+      {
+        "question": "In the meta-analysis I have on internet-delivered CBT for insomnia, what percentage of participants in the intervention group actually completed the treatment?",
+        "answer": "74.5%",
+        "quote": "In the internet-delivered CBTI group, 74.5% completed the intervention",
+        "location": "Results, Risk of Bias section",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "psy-043",
+        "names_paper": false
+      }
+    ],
+    "multi_hop": [
+      {
+        "type": "multi_hop",
+        "question": "In my papers on brief mindfulness interventions, what psychological variables were found to mediate the interventions' effects on problematic smartphone use and physics motivation?",
+        "answer": "In your research, self-control completely mediated the reduction in problematic smartphone use, whereas changes in meaning-making mediated the improvements in physics motivation.",
+        "key_facts": [
+          {
+            "fact": "Self-control completely mediates the efficacy of brief mindfulness interventions in reducing problematic smartphone use.",
+            "paper_key": "psy-008"
+          },
+          {
+            "fact": "Changes in meaning-making mediate the improvements in physics motivation following mindfulness training.",
+            "paper_key": "psy-012"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-008",
+          "psy-012"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-008",
+            "quote": "Self-control can completely mediate the efficacy of the mindfulness intervention in reducing problematic smartphone use.",
+            "location": "Abstract > Conclusions"
+          },
+          {
+            "paper_key": "psy-012",
+            "quote": "meaning-making changes mediated improvements in both challenge-type stress appraisals and physics motivation.",
+            "location": "Abstract"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Two of my sleep studies found that working memory showed only small or non-significant impairments from the experimental interventions. What were the interventions, and what specific task was used to measure working memory in each study?",
+        "answer": "In one study, the intervention was partial and acute total sleep deprivation, and working memory was measured using verbal n-back tasks. In the other study, the intervention was theta-tDCS (transcranial direct current stimulation) during REM sleep, and working memory was measured using the Digit Span test.",
+        "key_facts": [
+          {
+            "fact": "One study found that working memory, measured via n-back tasks, showed smaller impairments from partial and total sleep deprivation compared to other cognitive domains.",
+            "paper_key": "psy-040"
+          },
+          {
+            "fact": "Another study found that working memory, measured via the digit span task, showed a non-significant reduction following theta-tDCS.",
+            "paper_key": "psy-020"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-020",
+          "psy-040"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-040",
+            "quote": "Overall, however, Subjective Alertness and Sustained Attention were more affected by both partial and total sleep deprivation than other cognitive domains and tasks including n-back tasks of Working Memory, even when implemented with a high executive load.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-020",
+            "quote": "The slight reduction in mean working memory performance as indicated by the digit span task did not obtain significance (P = 0.06).",
+            "location": "Results > Performance on psychometric and cognitive control tests"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my 2023 meta-analysis on medical students, which two studies evaluated an intervention with the exact same name as the active control condition from my 2019 observer ratings paper?",
+        "answer": "Hassed et al. (2009) and Kakoschke et al. (2021) evaluated the Health Enhancement Program.",
+        "key_facts": [
+          {
+            "fact": "The 2019 observer ratings paper used the health enhancement program as an active control condition.",
+            "paper_key": "psy-010"
+          },
+          {
+            "fact": "The 2023 meta-analysis included studies by Hassed et al. (2009) and Kakoschke et al. (2021) that evaluated the Health Enhancement Program.",
+            "paper_key": "psy-014"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-010",
+          "psy-014"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-010",
+            "quote": "an active control comparison condition (health enhancement program; n = 29)",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-014",
+            "quote": "Hassed et al. (2009)",
+            "location": "Table 2"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my sleep and memory papers found no correlation between NREM slow oscillation power and memory consolidation. What specific population did that study examine, and what intervention in my other paper demonstrated that suppressing these oscillations impairs declarative memory?",
+        "answer": "The study finding no correlation examined children with obstructive sleep disordered breathing (specifically, primary snoring and obstructive sleep apnea). The other paper demonstrated that applying theta-tDCS (transcranial direct current stimulation oscillating at 5 Hz) during NonREM sleep decreased slow oscillatory activity and impaired declarative memory consolidation.",
+        "key_facts": [
+          {
+            "fact": "One study found no association between NREM slow oscillation power and sleep-dependent memory consolidation in children with primary snoring and obstructive sleep apnea.",
+            "paper_key": "psy-018"
+          },
+          {
+            "fact": "Another study showed that applying theta-tDCS during NonREM sleep decreased slow oscillatory activity and impaired the consolidation of declarative memory.",
+            "paper_key": "psy-020"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-018",
+          "psy-020"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-018",
+            "quote": "We did not detect associations between sleep-dependent memory consolidation and NREM slow oscillation power across participants or within groups",
+            "location": "Results > Sleep measures and memory consolidation"
+          },
+          {
+            "paper_key": "psy-020",
+            "quote": "Theta-tDCS during NonREM sleep produced a global decrease in slow oscillatory activity conjoint with a local reduction of frontal slow EEG spindle power (8–12 Hz) and a decrement in consolidation of declarative memory",
+            "location": "Abstract"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Between the reviews cited in my papers on computational reproducibility, did the one examining 2021-2022 simulation studies or the one examining 2024-2025 ESM papers report a higher rate of code sharing?",
+        "answer": "The review of 2024-2025 ESM papers reported a higher rate, finding that 41% of the papers shared open code. In contrast, the review of 2021-2022 simulation studies found that nearly two-thirds provided no code, meaning only about a third shared their code.",
+        "key_facts": [
+          {
+            "fact": "A cited review of ESM papers published between January 2024 and January 2025 found that 41% shared open code or syntax.",
+            "paper_key": "psy-006"
+          },
+          {
+            "fact": "A cited review of simulation studies published in psychology journals in 2021 and 2022 found that nearly two-thirds provided no code.",
+            "paper_key": "psy-004"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-004",
+          "psy-006"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-006",
+            "quote": "In a set of recent ESM papers (published between January 2024 and January 2025), Peeters et al. (2025) found that 41% shared open code/syntax",
+            "location": "Introduction"
+          },
+          {
+            "paper_key": "psy-004",
+            "quote": "Indeed, Siepe et al. (2024) report that, among the 100 simulation studies they identified in psychology journals in 2021 and 2022, nearly two-thirds provide no code",
+            "location": "Why Risk it, When You Can {rix} it: A Tutorial for Computational Reproducibility Focused on Simulation Studies"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Two of my sleep restriction papers conclude that attention is more sensitive to sleep loss than memory. What specific memory-reliant tasks did they use?",
+        "answer": "One study used a memory-guided continuous force production task (maintaining a pinch grip without visual feedback), and the other used verbal n-back tasks.",
+        "key_facts": [
+          {
+            "fact": "One sleep restriction study found that visually guided force production is more sensitive to sleep loss than memory-guided force production.",
+            "paper_key": "psy-039"
+          },
+          {
+            "fact": "Another sleep restriction study found that sustained attention is more affected by sleep loss than working memory, which was assessed using verbal n-back tasks.",
+            "paper_key": "psy-040"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-039",
+          "psy-040"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-039",
+            "quote": "The finding that visually guided force production is more sensitive (to sleep restriction) than memory-guided force production is consistent with literature reporting that memory is less affected by sleep loss than simple attention [6].",
+            "location": "Discussion"
+          },
+          {
+            "paper_key": "psy-040",
+            "quote": "We assessed Working Memory and Executive Functions with verbal n-back tasks in which participants repeatedly compare the current stimulus with the one presented 1 to 3 items before.",
+            "location": "Results"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Between my two RCTs involving mindfulness, one found no significant increase in FFMQ total scores. What was the primary medical outcome variable in the other trial?",
+        "answer": "Glycated hemoglobin (HbA1c)",
+        "key_facts": [
+          {
+            "fact": "The RCT that found no significant increase in FFMQ total scores is the Age-Well meditation trial.",
+            "paper_key": "psy-013"
+          },
+          {
+            "fact": "The other RCT involving mindfulness utilized an ACT protocol that incorporates mindfulness meditation.",
+            "paper_key": "psy-037"
+          },
+          {
+            "fact": "The primary medical outcome variable in that ACT trial was glycated hemoglobin (HbA1C).",
+            "paper_key": "psy-037"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-013",
+          "psy-037"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-013",
+            "quote": "In Age-Well, meditation did not increase FFMQ total scores from V1 to V2 (unstandardised estimate: -0.09 [95% CI: -1.76, 1.94], p = 0.993) or V1 to V3 (1.58 [95% CI: -0.27, 3.43], p = 0.112).",
+            "location": "Results > Meditation-based well-being dimensions"
+          },
+          {
+            "paper_key": "psy-037",
+            "quote": "The protocol used during the training program was based on the structure and format of the 10-session protocol contained in The ACT for diabetes, “The Acceptance and Commitment Therapy for Diabetes Self-Management”, which utilizes mindfulness meditation to enhance an individual’s ability to respond effectively to difficult thoughts and feelings across a variety of problems",
+            "location": "Materials and Methods > Intervention > Treatment protocols. ACT and education"
+          },
+          {
+            "paper_key": "psy-037",
+            "quote": "The primary medical outcome variable was HbA1C, which is commonly used in diabetes research.",
+            "location": "Materials and Methods > Measures"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my sleep deprivation studies where participants were restricted to 4 or 5 hours in bed for four nights, which visually guided task was significantly impaired, and which visually guided tasks were unaffected?",
+        "answer": "Visually guided force production was significantly impaired, whereas visual working memory capacity and filtering efficiency were unaffected.",
+        "key_facts": [
+          {
+            "fact": "A study restricting participants to five hours in bed for four nights found that they produced less force in a visually guided condition.",
+            "paper_key": "psy-039"
+          },
+          {
+            "fact": "A study restricting participants to four hours in bed for four nights found that this partial sleep deprivation did not reduce visual working memory capacity and generally did not change filtering efficiency.",
+            "paper_key": "psy-016"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-016",
+          "psy-039"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-039",
+            "quote": "Specifically, in the visually guided condition, participants produced less force after four nights of sleep restriction compared to baseline.",
+            "location": "Page 12, Discussion"
+          },
+          {
+            "paper_key": "psy-016",
+            "quote": "Results showed neither type of sleep deprivation reduced visual working memory capacity. Partial sleep deprivation also generally did not change filtering efficiency.",
+            "location": "Page 1, Abstract"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my library's conceptual replications of specific prior studies, what original claims regarding the effects' resistance to extinction and their direct influence on early visual perception failed to replicate, and what alternative mechanism was proposed for the visual effect?",
+        "answer": "The conceptual replications failed to reproduce two key original claims: first, that the evaluative conditioning of foods is resistant to extinction, and second, that the \"words look sharper\" effect is driven by direct perceptual mechanisms. Instead of early visual perception, the authors proposed that the visual sharpening effect actually stems from memory-related or post-perceptual processes.",
+        "key_facts": [
+          {
+            "fact": "The conceptual replication of Dwyer et al. failed to reproduce the original claim that the evaluative devaluation of foods is extinction-resistant.",
+            "paper_key": "psy-001"
+          },
+          {
+            "fact": "The conceptual replication of Lupyan failed to support the claim that the \"words look sharper\" effect is driven by direct perceptual mechanisms.",
+            "paper_key": "psy-005"
+          },
+          {
+            "fact": "The visual sharpening effect for words was instead proposed to stem from memory-related processes.",
+            "paper_key": "psy-005"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-001",
+          "psy-005",
+          "psy-031"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-001",
+            "quote": "The original strong, extinction-resistant devaluation was not reproduced.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-005",
+            "quote": "This pattern supports our hypothesis that the “words look sharper” effect reported by Lupyan may stem from memory-related processes rather than from direct perceptual mechanisms [12].",
+            "location": "Experiment 1 > Discussion"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Among my papers on mindfulness, how does the duration of the intervention that successfully restored basketball tactical performance compare to the MBSR course that failed to significantly alter observer ratings of the participants?",
+        "answer": "The mindfulness intervention that successfully restored basketball tactical performance was a brief 30-minute audio session, whereas the MBSR course that failed to alter observer ratings was an 8-week program.",
+        "key_facts": [
+          {
+            "fact": "The mindfulness intervention used to restore basketball tactical performance consisted of a 30-minute audio session.",
+            "paper_key": "psy-011"
+          },
+          {
+            "fact": "The MBSR course that showed no significant effect on observer-rated changes of the participants was an eight-week intervention.",
+            "paper_key": "psy-010"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-010",
+          "psy-011",
+          "psy-014"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-011",
+            "quote": "Subsequently, players in the MF-MG engaged in a 30-minute audio mindfulness intervention.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-010",
+            "quote": "In fact, neither MBSR nor the active control condition (HEP) differed from the waitlist group in observer-rated changes over the course of the eight-week interventions.",
+            "location": "Discussion"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "What specific tasks did my sleep deprivation studies use to measure the type of memory capacity that both papers found to be resilient to partial and total sleep loss?",
+        "answer": "One study used verbal n-back tasks to measure working memory, while the other used a visual working memory capacity task that required participants to remember target images of colored squares.",
+        "key_facts": [
+          {
+            "fact": "One sleep deprivation study found that working memory is less affected by sleep loss than other cognitive domains, and it measured this using verbal n-back tasks.",
+            "paper_key": "psy-040"
+          },
+          {
+            "fact": "Another sleep deprivation study found that visual working memory capacity is not reduced by partial or total sleep deprivation, and it measured this using a task involving target and probe images of colored squares.",
+            "paper_key": "psy-016"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-016",
+          "psy-018",
+          "psy-040"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-040",
+            "quote": "Overall, however, Subjective Alertness and Sustained Attention were more affected by both partial and total sleep deprivation than other cognitive domains and tasks including n-back tasks of Working Memory, even when implemented with a high executive load.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-016",
+            "quote": "The task measuring capacity involved a target image composed of four to eight colored squares presented for 100 milliseconds (ms), followed by a fixation screen lasting 900 ms, and then a probe image with an identical number of squares as the original image (Figure 2).",
+            "location": "Methods > Task Procedure"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "How does the home practice requirement in my mindfulness trial for older adults contradict the findings of my meta-analysis on mindfulness?",
+        "answer": "Your meta-analysis found that mindfulness interventions without required home practice actually produced larger effect sizes, whereas your trial for older adults explicitly required at least 20 minutes of daily home practice.",
+        "key_facts": [
+          {
+            "fact": "The meta-analysis found that mindfulness interventions without required home practice yielded larger effect sizes than those requiring it.",
+            "paper_key": "psy-014"
+          },
+          {
+            "fact": "The mindfulness trial for older adults required participants to complete at least 20 minutes of daily home practice.",
+            "paper_key": "psy-013"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-013",
+          "psy-014"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-014",
+            "quote": "The average effect size associated with the absence of required home practice was larger in the two-arm studies (d = 0.586, p < .001) than that associated with studies which required home practice (d = 0.318, p < 0.001; Q-between = 1.370, p of Q = 0.242); this was also true for the one-arm studies",
+            "location": "Results / Moderator analyses"
+          },
+          {
+            "paper_key": "psy-013",
+            "quote": "The 18-month meditation training consisted of weekly group sessions (2 hours), daily home practice (≥20 minutes), and one retreat day that involved 5 hours of practice.",
+            "location": "Methods / Interventions / Meditation training"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Among my papers evaluating interventions that incorporate mindfulness strategies, one focuses on managing type 2 diabetes. In the other study, what specific mindfulness practice acronym was taught to the participants?",
+        "answer": "In the other study, participants were taught a mindfulness practice called RAIN, which stands for Recognize, Allow/Accept, Investigate, and Non-Identify.",
+        "key_facts": [
+          {
+            "fact": "One of the papers evaluates Acceptance and Commitment Therapy (ACT) for patients with type 2 diabetes, noting that ACT is an intervention that uses mindfulness strategies.",
+            "paper_key": "psy-037"
+          },
+          {
+            "fact": "The other paper evaluating a mindfulness intervention taught participants a practice known by the acronym RAIN (Recognize, Allow/Accept, Investigate, and Non-Identify).",
+            "paper_key": "psy-012"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-012",
+          "psy-037"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-037",
+            "quote": "Acceptance and commitment therapy is a unique empirically based psychological intervention that uses mindfulness strategies and acceptance along with commitment and behavior change strategies, to increase psychological flexibility",
+            "location": "Introduction"
+          },
+          {
+            "paper_key": "psy-012",
+            "quote": "The training used a mindfulness practice originally developed by Michele McDonald (https://learn.tricycle.org/p/rain) called “RAIN.” RAIN is an acronym that stands for Recognize, Allow/Accept, Investigate, and Non-Identify",
+            "location": "Method > Interventions > Mindfulness Training"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my studies comparing partial and total sleep deprivation, what results contradict the assumption that working memory capacity and executive functions are highly vulnerable to sleep loss?",
+        "answer": "One study found that neither partial nor total sleep deprivation reduced visual working memory capacity, while the other demonstrated that executive functions (assessed via high-executive-load working memory tasks) were less affected by sleep loss than sustained attention.",
+        "key_facts": [
+          {
+            "fact": "Neither partial nor total sleep deprivation reduced visual working memory capacity.",
+            "paper_key": "psy-016"
+          },
+          {
+            "fact": "Subjective alertness and sustained attention are more affected by partial and total sleep deprivation than executive functions assessed via high-executive-load working memory tasks.",
+            "paper_key": "psy-040"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-016",
+          "psy-040"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-016",
+            "quote": "Results showed neither type of sleep deprivation reduced visual working memory capacity.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-040",
+            "quote": "The data show that Subjective Alertness and Sustained Attention are more affected by both repeated PSD and acute TSD than Executive Functions, as assessed by a Working Memory task implemented with a high executive load.",
+            "location": "Discussion"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my papers notes that an 18-month intervention surprisingly failed to improve total scores on a widely used mindfulness questionnaire. Based on my other papers, which specific facet of that same questionnaire significantly predicts cognitive performance?",
+        "answer": "The \"Acting with Awareness\" facet of the Five Facet Mindfulness Questionnaire (FFMQ).",
+        "key_facts": [
+          {
+            "fact": "An 18-month meditation training intervention had no impact on total scores of the Five Facet Mindfulness Questionnaire (FFMQ).",
+            "paper_key": "psy-013"
+          },
+          {
+            "fact": "The Acting with Awareness facet of the FFMQ is a significant predictor of cognitive performance.",
+            "paper_key": "psy-009"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-009",
+          "psy-013"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-013",
+            "quote": "Second, in the present study, 18 months of meditation training had no impact on FFMQ total scores, which, despite its limitations (see [39]), is the current ‘gold standard’ measure of mindfulness and commonly used as a marker of MBIs’ efficacy.",
+            "location": "Discussion"
+          },
+          {
+            "paper_key": "psy-009",
+            "quote": "Acting with Awareness was the only significant facet-level predictor (β = 0.47, p = .001, R² = .219) and retained significance when modeled alongside GAD-7.",
+            "location": "Abstract"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my reproducibility papers, how does the verified data availability rate in the 2,431-paper ESM audit compare to the rate reported for the 600-article social and behavioral sciences sample?",
+        "answer": "The 600-article sample in the social and behavioral sciences reported a data availability rate of 24.0%, which is notably higher than the 9.1% verified accessible data rate found in the audit of 2,431 ESM papers.",
+        "key_facts": [
+          {
+            "fact": "A stratified sample of 600 articles in the social and behavioral sciences found that data were available for 24.0% of the articles.",
+            "paper_key": "psy-002"
+          },
+          {
+            "fact": "A field-wide audit of 2,431 ESM papers found that open data were verifiably accessible in only 9.1% of the studies.",
+            "paper_key": "psy-006"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-001",
+          "psy-002",
+          "psy-006"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-002",
+            "quote": "In a recent stratified sample of 600 articles in the social and behavioral sciences, data provided by the authors were available for only 24.0% of the articles.",
+            "location": "Introduction"
+          },
+          {
+            "paper_key": "psy-006",
+            "quote": "In our field-wide audit of 2,431 published ESM papers in psychology and related fields, we found (pre-/post-) registration to be rare and open code/data sharing to be uncommon. A registration was declared in 4.6% of papers and verifiably accessible in 4.4%; open code was declared in 9.6% and accessible in 9.2%, open data were declared in 9.8% and accessible in 9.1%.",
+            "location": "Discussion"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my library's mindfulness intervention studies, how does the duration of the training that successfully increased challenge-type stress appraisals compare to the length of the course that failed to alter how strangers perceived participants' personalities?",
+        "answer": "The mindfulness training that successfully increased challenge-type stress appraisals was much shorter, lasting only 5 days, compared to the 8-week mindfulness course that failed to alter stranger-rated personality traits.",
+        "key_facts": [
+          {
+            "fact": "The mindfulness intervention that successfully increased challenge-type stress appraisals lasted for five days.",
+            "paper_key": "psy-012"
+          },
+          {
+            "fact": "The mindfulness course that failed to produce changes in observer (stranger) ratings of participants' personalities lasted for eight weeks.",
+            "paper_key": "psy-010"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-009",
+          "psy-010",
+          "psy-012"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-012",
+            "quote": "Students randomly assigned to receive five days of mindfulness training reported more positive meaning-making about these learning difficulties during the training week (Experiment 1) and one week later (Experiment 2) when compared to audiobook and active relaxation controls, respectively. In Experiment 1, gains in positive meaning-making were sustained for three months after training. As predicted by our theory of change, in Experiment 2, increases in positive meaning-making were associated with greater challenge-type stress appraisals and motivation to engage with physics.",
+            "location": "Discussion"
+          },
+          {
+            "paper_key": "psy-010",
+            "quote": "In contrast, no evidence was found suggesting effects of short-term meditation training on observer ratings. In fact, neither MBSR nor the active control condition (HEP) differed from the waitlist group in observer-rated changes over the course of the eight-week interventions.",
+            "location": "Discussion"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Of my two sleep studies that used a word paired-associates task, what intervention impaired memory consolidation in the one that didn't investigate retroactive interference?",
+        "answer": "The application of theta-tDCS (transcranial direct current stimulation oscillating at 5 Hz) during NonREM sleep.",
+        "key_facts": [
+          {
+            "fact": "One study in the library used a paired associates task to investigate whether sleep protects memories against retroactive interference.",
+            "paper_key": "psy-041"
+          },
+          {
+            "fact": "Another study used a word paired-associate learning task to test the effects of an electrical intervention.",
+            "paper_key": "psy-020"
+          },
+          {
+            "fact": "Applying theta-tDCS during NonREM sleep was found to strongly impair the consolidation of declarative word pairs.",
+            "paper_key": "psy-020"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-018",
+          "psy-020",
+          "psy-041"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-041",
+            "quote": "Here we used the paired associates task from Ellenbogen et al. (2009) [9], designed to provide a within-subjects manipulation of interference.",
+            "location": "Methods > Paired associates task"
+          },
+          {
+            "paper_key": "psy-020",
+            "quote": "We found that application of theta-tDCS during NonREM sleep strongly impaired consolidation of the declarative word pairs.",
+            "location": "Results > Theta tDCS during NonREM sleep decreases memory performance"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Based on my meta-analysis of medical students, would the duration of the audio mindfulness intervention used in my basketball study predict better or worse stress outcomes than longer programs?",
+        "answer": "It would predict better outcomes. The basketball study used a brief 30-minute intervention, and the meta-analysis found that mindfulness programs with fewer total hours and no required home practice actually resulted in significantly better stress outcomes.",
+        "key_facts": [
+          {
+            "fact": "The basketball study utilized a 30-minute audio mindfulness intervention to restore performance.",
+            "paper_key": "psy-011"
+          },
+          {
+            "fact": "The meta-analysis demonstrated that mindfulness interventions with fewer total hours and no required home practice yielded better stress outcomes.",
+            "paper_key": "psy-014"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-011",
+          "psy-014"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-011",
+            "quote": "Subsequently, players in the MF-MG engaged in a 30-minute audio mindfulness intervention.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-014",
+            "quote": "The absence of required home practice and less total hours in the mindfulness intervention resulted in significantly better stress outcomes.",
+            "location": "Discussion"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my sleep research library, two studies used the Psychomotor Vigilance Task (PVT) to control for attention. Did both the experimental sleep deprivation study and the pediatric sleep-disordered breathing study find significant PVT impairments?",
+        "answer": "No. The experimental sleep deprivation study found significant impairments in PVT performance (lapses and median reaction time) following sleep loss, whereas the pediatric sleep-disordered breathing study found no significant group differences in PVT measures between children with obstructive sleep apnea, primary snoring, and healthy controls.",
+        "key_facts": [
+          {
+            "fact": "The experimental sleep deprivation study found that sleep deprivation produced significant impairments on the PVT, specifically in lapses and median reaction time.",
+            "paper_key": "psy-016"
+          },
+          {
+            "fact": "The pediatric sleep-disordered breathing study found no significant group differences or main effects for PVT measures (mean reaction time, omissions, or commissions).",
+            "paper_key": "psy-018"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-016",
+          "psy-018"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-016",
+            "quote": "Both measures did show significant impairments with sleep deprivation (main effect of Night for lapses: p = .001; partial eta-square = .258; median RT: p ,.001; partial eta-square = .285).",
+            "location": "Results section, paragraph 3"
+          },
+          {
+            "paper_key": "psy-018",
+            "quote": "There were no main effects for group or time-of-day and no group x time interactions for mean reaction time, omissions or commissions (P’s >0.11). These findings suggest that attention was not different between groups",
+            "location": "Results section, PVT data subsection"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "What platform did my student replication projects transition to after the platform hosting the simulation scripts for my sequential ANOVA study discontinued its project support?",
+        "answer": "Zenodo (or Zenodo.org)",
+        "key_facts": [
+          {
+            "fact": "The simulation scripts for the sequential ANOVA study are hosted on the Open Science Framework (OSF).",
+            "paper_key": "psy-007"
+          },
+          {
+            "fact": "The student replication projects (CREP) transitioned to Zenodo after the OSF discontinued support for projects in the way they typically used them.",
+            "paper_key": "psy-031"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-007",
+          "psy-031"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-007",
+            "quote": "All simulation scripts, the simulation results, the simulated raw data, and the analysis code can be found at the Open Science Framework (https://osf.io/przvh/).",
+            "location": "Author Note"
+          },
+          {
+            "paper_key": "psy-031",
+            "quote": "In November 2026, the OSF discontinued support for projects in the way that CREP projects typically use them; CREP transitioned to a new platform, Zenodo.org.",
+            "location": "Footnote 1, Page 7"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my library's mindfulness-based intervention studies, which scales were used to measure mindfulness or acceptance in the 30-minute single-session trial versus the 10-session group trial?",
+        "answer": "The 30-minute single-session trial used the Freiburg Mindfulness Inventory (FMI), while the 10-session group trial used the Acceptance and Action Diabetes Questionnaire (AADQ).",
+        "key_facts": [
+          {
+            "fact": "The 30-minute single-session mindfulness intervention study measured state mindfulness using the Freiburg Mindfulness Inventory (FMI).",
+            "paper_key": "psy-008"
+          },
+          {
+            "fact": "The 10-session group-based acceptance and commitment therapy study measured acceptance using the Acceptance and Action Diabetes Questionnaire (AADQ).",
+            "paper_key": "psy-037"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-008",
+          "psy-037"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-008",
+            "quote": "The mindfulness group took part in a brief (30 min) single-session mindfulness intervention. The control group was instructed to listen to a neutral news audio recording for the same duration (30 min). The Freiburg Mindfulness Inventory, Mobile Phone Addiction Tendency Scale, and Self-control Scale were used to measure state mindfulness, problematic smartphone use, and self-control of college students at pre-intervention and post-intervention, respectively.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-037",
+            "quote": "Changes in ACT processes were measured by the Acceptance and Action Diabetes Questionnaire (AADQ).",
+            "location": "Measures > The acceptance and action diabetes question (AADQ)"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Which mindfulness scales were administered in my college student studies to measure state mindfulness for the smartphone use intervention versus trait mindfulness for the cognitive performance battery?",
+        "answer": "The Freiburg Mindfulness Inventory (FMI) was used to measure state mindfulness in the smartphone use study, while the Five Facet Mindfulness Questionnaire (FFMQ) was used to measure trait mindfulness in the cognitive performance study.",
+        "key_facts": [
+          {
+            "fact": "The Freiburg Mindfulness Inventory (FMI) was used to measure state mindfulness in the study on college students' problematic smartphone use.",
+            "paper_key": "psy-008"
+          },
+          {
+            "fact": "The Five Facet Mindfulness Questionnaire (FFMQ) was used to measure trait mindfulness in the study on university students' cognitive performance.",
+            "paper_key": "psy-009"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-008",
+          "psy-009"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-008",
+            "quote": "The Freiburg Mindfulness Inventory, Mobile Phone Addiction Tendency Scale, and Self-control Scale were used to measure state mindfulness, problematic smartphone use, and self-control of college students at pre-intervention and post-intervention, respectively.",
+            "location": "Abstract > Methods"
+          },
+          {
+            "paper_key": "psy-009",
+            "quote": "Participants (N = 127) were self-identified racial and ethnic minority university students who completed five verbal cognitive tasks, the Five Facet Mindfulness Questionnaire (FFMQ), and the GAD-7.",
+            "location": "Abstract > Methods"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Two of my sleep studies use the Psychomotor Vigilance Task to assess attention; how do their findings differ regarding the impact of sleep disruption or deprivation on this task?",
+        "answer": "The study examining children with sleep-disordered breathing found no significant group differences in PVT performance, indicating attention was unaffected by the condition. Conversely, the study on healthy adults found that PVT performance significantly deteriorated during both partial and acute total sleep deprivation.",
+        "key_facts": [
+          {
+            "fact": "A study on children with sleep-disordered breathing found no significant group differences in PVT performance, suggesting attention was not impacted.",
+            "paper_key": "psy-018"
+          },
+          {
+            "fact": "A study on healthy adults found that PVT response speed significantly deteriorated during partial and total sleep deprivation.",
+            "paper_key": "psy-040"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-018",
+          "psy-040"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-018",
+            "quote": "There were no main effects for group or time-of-day and no group x time interactions for mean reaction time, omissions or commissions (P’s >0.11). These findings suggest that attention was not different between groups",
+            "location": "Results > PVT data"
+          },
+          {
+            "paper_key": "psy-040",
+            "quote": "Response speed of the 10% slowest responses deteriorated during PSD and TSD",
+            "location": "Results > Effects of Repeated Partial and Acute Total Sleep Deprivation, and Circadian Phase Depend on Cognitive Domain"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Of my papers evaluating mindfulness or meditation interventions, what active comparator was used in the study with the longest intervention period?",
+        "answer": "The longest intervention was an 18-month meditation training, which used English language training as its active comparator.",
+        "key_facts": [
+          {
+            "fact": "One study evaluated a 30-minute mindfulness intervention.",
+            "paper_key": "psy-011"
+          },
+          {
+            "fact": "Another study evaluated a 10-session acceptance and commitment therapy intervention.",
+            "paper_key": "psy-037"
+          },
+          {
+            "fact": "The longest intervention was an 18-month meditation training, which used English language training as its active comparator.",
+            "paper_key": "psy-013"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-011",
+          "psy-013",
+          "psy-037"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-011",
+            "quote": "Subsequently, players in the MF-MG engaged in a 30-minute audio mindfulness intervention.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-037",
+            "quote": "One hundred and six patients with type 2 diabetes were randomly assigned either to the education alone (n = 53) or to a combination of education and group-based acceptance and commitment therapy (n = 53) over a period of 10 sessions.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-013",
+            "quote": "randomised 137 healthy older adults (age range: 65 to 84 years) to an 18-month meditation training, an active comparator (English language training), or a passive control.",
+            "location": "Abstract"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Two of my papers on sleep loss agree that attention is more sensitive to sleep deprivation than memory. What specific tasks did each study use to compare these domains?",
+        "answer": "One study used the Psychomotor Vigilance Task (PVT) and Sustained Attention to Response Task (SART) to measure attention, comparing them against verbal n-back tasks for working memory. The other study compared visually guided force production (which requires sustained attention) against memory-guided force production.",
+        "key_facts": [
+          {
+            "fact": "One study found that sustained attention is more affected by sleep deprivation than working memory, assessing attention with the PVT and SART, and working memory with verbal n-back tasks.",
+            "paper_key": "psy-040"
+          },
+          {
+            "fact": "Another study found that visually guided force production is more sensitive to sleep loss than memory-guided force production, aligning with literature that simple attention is more affected by sleep loss than memory.",
+            "paper_key": "psy-039"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-039",
+          "psy-040",
+          "psy-041"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-040",
+            "quote": "Overall, however, Subjective Alertness and Sustained Attention were more affected by both partial and total sleep deprivation than other cognitive domains and tasks including n-back tasks of Working Memory, even when implemented with a high executive load.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-039",
+            "quote": "The finding that visually guided force production is more sensitive (to sleep restriction) than memory-guided force production is consistent with literature reporting that memory is less affected by sleep loss than simple attention [6].",
+            "location": "Discussion"
+          }
+        ]
+      }
+    ],
+    "scoped": [
+      {
+        "type": "scoped",
+        "question": "How long were the brief mindfulness interventions in these two papers, and what did the control groups do during that time?",
+        "answer": "Both papers utilized a 30-minute mindfulness intervention. To match this duration, the control group in the smartphone use study listened to a neutral news audio recording, while the control groups in the basketball study read a basketball magazine.",
+        "key_facts": [
+          {
+            "fact": "The brief mindfulness intervention in the smartphone use study lasted 30 minutes.",
+            "paper_key": "psy-008"
+          },
+          {
+            "fact": "The control group in the smartphone use study listened to a neutral news audio recording.",
+            "paper_key": "psy-008"
+          },
+          {
+            "fact": "The mindfulness intervention in the basketball study lasted 30 minutes.",
+            "paper_key": "psy-011"
+          },
+          {
+            "fact": "The control condition in the basketball study involved reading a basketball magazine.",
+            "paper_key": "psy-011"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-008",
+          "psy-011"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-008",
+            "quote": "Participants in the control group were instructed to listen to a neutral news audio recording for the same duration (30 minutes).",
+            "location": "2.3 Procedure"
+          },
+          {
+            "paper_key": "psy-011",
+            "quote": "The control condition for the mindfulness intervention involved reading a basketball magazine for the same duration.",
+            "location": "2.4 Experimental manipulation"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "psy-008",
+          "psy-011"
+        ]
+      },
+      {
+        "type": "scoped",
+        "question": "Did the sleep manipulations in these two papers significantly impair working memory?",
+        "answer": "No, neither paper found a significant impairment in working memory. One study showed that neither total nor partial sleep deprivation reduced visual working memory capacity, while the other found that applying theta-tDCS during sleep did not significantly reduce working memory performance on a digit span task.",
+        "key_facts": [
+          {
+            "fact": "Neither total nor partial sleep deprivation significantly reduced visual working memory capacity.",
+            "paper_key": "psy-016"
+          },
+          {
+            "fact": "Applying theta-tDCS during sleep did not result in a significant reduction in working memory performance on the digit span task.",
+            "paper_key": "psy-020"
+          }
+        ],
+        "required_paper_keys": [
+          "psy-016",
+          "psy-020"
+        ],
+        "evidence": [
+          {
+            "paper_key": "psy-016",
+            "quote": "Results showed neither type of sleep deprivation reduced visual working memory capacity.",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "psy-020",
+            "quote": "The slight reduction in mean working memory performance as indicated by the digit span task did not obtain significance (P = 0.06).",
+            "location": "Results / Performance on psychometric and cognitive control tests"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "psy-016",
+          "psy-020"
+        ]
+      },
+      {
+        "question": "I'm looking at this audit on open science—what percentage of the ESM papers actually justified their sample size?",
+        "answer": "19.5%",
+        "quote": "Sample size was explicitly justified in 19.5% of the ESM papers.",
+        "location": "Results, Methodological choices",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "psy-006",
+        "mentioned_paper_keys": [
+          "psy-006"
+        ]
+      },
+      {
+        "question": "I'm looking at this paper on basketball tactical performance—what specific task did they use to induce mental fatigue?",
+        "answer": "A 30-minute incongruent Stroop task.",
+        "quote": "The incongruent Stroop task, lasting for 30 minutes, was created using the \"E-Prime\" software to induce mental fatigue",
+        "location": "Section 2.4 Experimental manipulation",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "psy-011",
+        "mentioned_paper_keys": [
+          "psy-011"
+        ]
+      },
+      {
+        "question": "What percentage of the sample in this paper actually had good sleep quality?",
+        "answer": "23.567%",
+        "quote": "the proportion of college students with good sleep quality was 23.567%.",
+        "location": "Abstract, Results",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "psy-038",
+        "mentioned_paper_keys": [
+          "psy-038"
+        ]
+      },
+      {
+        "question": "In this paper on the CREP initiative, what percentage of incoming university students do they say are actually familiar with the replication crisis?",
+        "answer": "18%",
+        "quote": "only 18% of incoming university students are familiar with the idea of a replication crisis in psychology",
+        "location": "Page 5, Replication Research and Students",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "psy-031",
+        "mentioned_paper_keys": [
+          "psy-031"
+        ]
+      }
+    ],
+    "visual": [
+      {
+        "feasible": true,
+        "figure_label": "Table 1",
+        "visual_kind": "image table",
+        "what_to_read": "The table provides the exact mean Pediatric Sleep Questionnaire scores for each group, whereas the text only mentions that the questionnaire was used to screen for snoring.",
+        "question": "In a table from one of my sleep papers comparing baseline clinical characteristics of kids with OSA and primary snoring, what was the mean Pediatric Sleep Questionnaire score for the controls?",
+        "answer": "The mean Pediatric Sleep Questionnaire score for the control group was 2.8.",
+        "key_facts": [
+          "The mean Pediatric Sleep Questionnaire score for the control group was 2.8."
+        ],
+        "type": "visual",
+        "paper_key": "psy-018",
+        "page": 4,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table 2",
+        "visual_kind": "image table",
+        "what_to_read": "The specific mean scores for the Compassionate Love Scale in the meditation group at the pre, mid, and post visits, which are not detailed in the text.",
+        "question": "In the Schlosser et al. 2023 paper, how does the mean Compassionate Love Scale score change over the three visits for the meditation group?",
+        "answer": "The mean score increases steadily at each assessment, starting at 92.8 pre-intervention, rising to 95.6 at mid-intervention, and reaching 98.2 post-intervention.",
+        "key_facts": [
+          "The mean score increases from pre-intervention to mid-intervention.",
+          "The mean score increases further from mid-intervention to post-intervention.",
+          "The final post-intervention mean score is approximately 98."
+        ],
+        "type": "visual",
+        "paper_key": "psy-013",
+        "page": 8,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 4",
+        "visual_kind": "diagram",
+        "what_to_read": "The figure visually demonstrates that the remaining target word stays in its original upper position rather than re-centering, a spatial detail the text omits when stating only that the target remains visible.",
+        "question": "I remember a schematic of the memory block trial sequence in one of the Lupyan replication papers. In the final step shown, where is the remaining target word positioned on the screen after the sample disappears?",
+        "answer": "The target word remains in the upper half of the screen, keeping the exact same position it had when both strings were visible.",
+        "key_facts": [
+          "The final screen shows the remaining word located in the upper half of the display.",
+          "The word maintains the same spatial position it occupied during the simultaneous presentation step."
+        ],
+        "type": "visual",
+        "paper_key": "psy-005",
+        "page": 13,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 1",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific tasks recommended during the 'downtime' phase (team training, data analysis plan, final reporting), which are detailed in the flowchart boxes but not in the main text.",
+        "question": "In Branch et al. 2026, what does the CREP timeline suggest students work on during the downtime while waiting for their initial project review?",
+        "answer": "During the downtime, students should conduct team training, create a data analysis plan, and consider their final reporting.",
+        "key_facts": [
+          "Conduct team training",
+          "Create a data analysis plan",
+          "Consider final reporting"
+        ],
+        "type": "visual",
+        "paper_key": "psy-031",
+        "page": 8,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 4",
+        "visual_kind": "plot",
+        "what_to_read": "The relative widths of the confidence intervals in the forest plot, specifically identifying Kemper 2014 as having the widest one, which is not stated in the main text.",
+        "question": "I have a meta-analysis on mindfulness interventions that includes a forest plot of the one-arm studies. Which study in that plot shows the widest confidence interval?",
+        "answer": "Kemper 2014 has the widest confidence interval, spanning from -0.698 to 1.070.",
+        "key_facts": [
+          "Kemper 2014 has the widest confidence interval in the plot.",
+          "The confidence interval for Kemper 2014 ranges from -0.698 to 1.070."
+        ],
+        "type": "visual",
+        "paper_key": "psy-014",
+        "page": 15,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table 2",
+        "visual_kind": "image table",
+        "what_to_read": "The correlation coefficients between MPATS (problematic smartphone use) and SCS (self-control) at pre- and post-intervention, which the text omits when summarizing the other correlations.",
+        "question": "In Liu et al. 2022, how strongly did self-control correlate with problematic smartphone use before and after the intervention?",
+        "answer": "Self-control (SCS) had a significant negative correlation with problematic smartphone use (MPATS), at -0.53 before the intervention and -0.46 afterwards.",
+        "key_facts": [
+          "Self-control and problematic smartphone use were negatively correlated.",
+          "The pre-intervention correlation was -0.53.",
+          "The post-intervention correlation was -0.46."
+        ],
+        "type": "visual",
+        "paper_key": "psy-008",
+        "page": 6,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 8",
+        "visual_kind": "plot",
+        "what_to_read": "The specific peak log-likelihood ratio and the stopping sample size for the filtered data are only shown on the plot's axes, not in the text or caption.",
+        "question": "I have a preprint about sequential testing QRPs with a plot illustrating the 'filtering the data' strategy. Roughly what log-likelihood ratio does the filtered dataset reach before it stops, and at what sample size?",
+        "answer": "The filtered dataset reaches a log-likelihood ratio of about 11 (between 10 and 12) and stops at a sample size of roughly 120 (between 110 and 130).",
+        "key_facts": [
+          "The filtered dataset reaches a log-likelihood ratio between 10 and 12.",
+          "The filtered dataset stops at a sample size between 110 and 130."
+        ],
+        "type": "visual",
+        "paper_key": "psy-007",
+        "page": 10,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 10",
+        "visual_kind": "plot",
+        "what_to_read": "The figure lists the specific studies (Holmqvist 2014 and Blom 2015) included in the meta-analysis for this comparison, which the caption and the page's text do not mention.",
+        "question": "In the Seyffert et al. 2016 meta-analysis, which specific trials are pooled in the forest plot comparing internet-delivered to in-person therapy?",
+        "answer": "The plot pools data from two trials: Holmqvist (2014) and Blom (2015).",
+        "key_facts": [
+          "The comparison includes data from Holmqvist (2014).",
+          "The comparison includes data from Blom (2015)."
+        ],
+        "type": "visual",
+        "paper_key": "psy-043",
+        "page": 15,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 2",
+        "visual_kind": "plot",
+        "what_to_read": "The plot shows a distinct V-shape where the 'Combined' coping style yields lower absolute self-care scores than the 'Ineffective' style for both groups, a detail not mentioned in the text.",
+        "question": "In that line plot from one of my diabetes papers showing how coping styles moderate ACT's effect on self-care, which coping style has the lowest overall scores for both groups?",
+        "answer": "The combined coping style.",
+        "key_facts": [
+          "Both the ACT and control lines reach their minimum SDSCA value at the 'Combined' coping style."
+        ],
+        "type": "visual",
+        "paper_key": "psy-037",
+        "page": 10,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 3",
+        "visual_kind": "plot",
+        "what_to_read": "The top marginal histograms show the specific shapes and spreads of the recognition accuracy distributions for each flash duration, contrasting the narrow peak of the 13 ms condition with the wide spread of the 27 ms condition, which the text does not describe.",
+        "question": "In the Aust et al. (2026) replication, what do the scatterplot's top marginal histograms show about the spread of recognition accuracy at 13 ms versus 27 ms?",
+        "answer": "The histograms show that recognition accuracy for the 13 ms duration is narrowly peaked around chance (0.5), while the 27 ms duration has a much wider spread extending above 0.8.",
+        "key_facts": [
+          "The recognition accuracy distribution for the 13 ms duration is narrowly peaked around 0.5.",
+          "The recognition accuracy distribution for the 27 ms duration is spread much wider, extending above 0.8."
+        ],
+        "type": "visual",
+        "paper_key": "psy-003",
+        "page": 34,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 3",
+        "visual_kind": "plot",
+        "what_to_read": "The figure shows the EEG power curve crossing the 0.1 $\\mu V^2$ threshold exactly at 20 Hz, which is a specific data point not mentioned in the text.",
+        "question": "I recall a line plot in one of my sleep papers showing the EEG power spectrum during REM sleep under theta-tDCS. At what frequency does the power drop below 0.1 $\\mu V^2$?",
+        "answer": "The EEG spectral power drops below 0.1 $\\mu V^2$ at approximately 20 Hz.",
+        "key_facts": [
+          "The EEG spectral power drops below 0.1 $\\mu V^2$ at about 20 Hz."
+        ],
+        "type": "visual",
+        "paper_key": "psy-020",
+        "page": 7,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table S6",
+        "visual_kind": "image table",
+        "what_to_read": "The specific daily means for mindful interpretations during the training week to identify the peak day and value for each group, which are not detailed in the text.",
+        "question": "In the Galla et al. 2026 paper, on which days of the training week did the mindfulness and relaxation groups reach their highest mean mindful interpretations?",
+        "answer": "The mindfulness group peaked on Day 11 with a mean score of 4.37, while the relaxation group peaked on Day 10 with a mean of 4.17.",
+        "key_facts": [
+          "The mindfulness group's mean mindful interpretations peaked on Day 11 at 4.37.",
+          "The relaxation group's mean mindful interpretations peaked on Day 10 at 4.17."
+        ],
+        "type": "visual",
+        "paper_key": "psy-012",
+        "page": 66,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 2",
+        "visual_kind": "plot",
+        "what_to_read": "The visual overlap of the three confounding severity curves in the average CI width panel, which synthesizes the data into a single visual trend not explicitly described in the text.",
+        "question": "I have a paper with a four-panel plot showing how a causal effect estimator performs across sample sizes. In the panel plotting average CI width, how do the curves for the different confounding severities differ?",
+        "answer": "They do not differ visually; the curves for all three confounding severities overlap almost completely, forming a single downward trend as sample size increases.",
+        "key_facts": [
+          "The curves for mild, none, and severe confounding overlap almost completely.",
+          "The overlapping curves show a downward trend as sample size increases."
+        ],
+        "type": "visual",
+        "paper_key": "psy-004",
+        "page": 39,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 1",
+        "visual_kind": "diagram",
+        "what_to_read": "The figure explicitly shows the retention numbers for the waitlist group at each stage, confirming zero dropouts, whereas the text only details the dropouts for the CBT group.",
+        "question": "Looking at Kuroda et al. 2022 in my library, how many participants in the waitlist control group dropped out before the final follow-up?",
+        "answer": "None of them dropped out; all 29 participants who were initially allocated to the waitlist group completed the week 16 follow-up assessment.",
+        "key_facts": [
+          "29 participants were allocated to the waitlist group",
+          "29 participants completed the week 16 follow-up assessment",
+          "Zero participants dropped out of the waitlist group"
+        ],
+        "type": "visual",
+        "paper_key": "psy-036",
+        "page": 5,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 4",
+        "visual_kind": "chart",
+        "what_to_read": "The figure explicitly calculates and labels the gap between declared and accessible proportions for each practice, showing a 0.7% gap for data (which is the largest), whereas the text does not state the gaps and provides slightly different rounded numbers that would yield a 0.6% gap.",
+        "question": "In one of my open science audit papers, there's a bar chart comparing declared versus actually accessible materials. According to its gap labels, which practice has the largest discrepancy?",
+        "answer": "Publicly available data has the largest discrepancy, with the chart explicitly labeling a gap of 0.7%.",
+        "key_facts": [
+          "The largest gap between declared and accessible materials is for publicly available data.",
+          "The gap for data availability is explicitly labeled as 0.7%."
+        ],
+        "type": "visual",
+        "paper_key": "psy-006",
+        "page": 17,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 2",
+        "visual_kind": "chart",
+        "what_to_read": "The specific effect size values for PVT speed and SART A' from the y-axis of the circadian day plot, as the text only states that sustained attention was more affected than working memory without giving the numbers.",
+        "question": "In my copy of Lo et al. 2012, what are the approximate effect sizes of acute total sleep deprivation during the circadian day for the two sustained attention tasks?",
+        "answer": "The chart shows that during the circadian day, the effect size for PVT speed is about 3.0, which is higher than the effect size for SART A' at approximately 1.7.",
+        "key_facts": [
+          "The effect size for PVT speed is about 3.0 (between 2.8 and 3.2)",
+          "The effect size for SART A' is about 1.7 (between 1.5 and 1.9)"
+        ],
+        "type": "visual",
+        "paper_key": "psy-040",
+        "page": 4,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 8",
+        "visual_kind": "plot",
+        "what_to_read": "The exact training times where the probability curves reach 1.0 for specific N2 sleep durations, which the text only generalizes as '~60 sec'.",
+        "question": "In one of my sleep papers, there's a plot showing the probability of enhancing a weak memory sequence depending on the duration of N2 sleep. At what training time does the probability reach 1.0 when there is no N2 sleep, and when there is 500s of N2 sleep?",
+        "answer": "When there is no N2 sleep, the probability reaches 1.0 at 70 seconds of training time, whereas with 500s of N2 sleep, it reaches 1.0 earlier at 40 seconds.",
+        "key_facts": [
+          "With 0s N2 sleep, the probability of enhancement reaches 1.0 at a training time of 70 seconds.",
+          "With 500s N2 sleep, the probability reaches 1.0 at a training time of 40 seconds."
+        ],
+        "type": "visual",
+        "paper_key": "psy-030",
+        "page": 16,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig2",
+        "visual_kind": "diagram",
+        "what_to_read": "The specific standardized factor loadings for the digit span tasks in the joint model (panel c), which the text does not list.",
+        "question": "Looking at Hall et al. 2026 from my library, what are the standardized factor loadings for the two digit span tasks when GAD-7 and FFMQ are modeled as joint predictors?",
+        "answer": "In the joint model, Digit Span Backward has a standardized loading of 0.63, and Digit Span Ordering has a loading of 0.66.",
+        "key_facts": [
+          "Digit Span Backward has a standardized loading of 0.63.",
+          "Digit Span Ordering has a standardized loading of 0.66."
+        ],
+        "type": "visual",
+        "paper_key": "psy-009",
+        "page": 16,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 1",
+        "visual_kind": "plot",
+        "what_to_read": "The text notes that attractiveness did not significantly differ between the groups, but only the figure shows that it received the lowest absolute ratings of all the measured dimensions.",
+        "question": "I'm looking for a bar chart in one of my mindfulness papers comparing observer ratings of long-term meditators and naive controls. Which trait received the lowest absolute ratings for both groups?",
+        "answer": "Attractiveness received the lowest ratings, scoring between 2.5 and 3.0 for both groups.",
+        "key_facts": [
+          "The 'Attractive' dimension has the lowest bars for both groups.",
+          "The ratings for attractiveness are between 2.5 and 3.0, while all other traits score above 3.0."
+        ],
+        "type": "visual",
+        "paper_key": "psy-010",
+        "page": 8,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 3",
+        "visual_kind": "chart",
+        "what_to_read": "The exact predicted probabilities for the conditions (64.9% and 28.7%) are only provided as labels on the bars in the figure, not in the body text or caption on this page.",
+        "question": "In Landsvik et al. 2026, what are the predicted recycling probabilities for the ingroup and outgroup appeals when an intergroup comparison is present?",
+        "answer": "When an intergroup comparison is present, the predicted probability of recycling is 64.9% for the ingroup appeal and 28.7% for the outgroup appeal.",
+        "key_facts": [
+          "With an intergroup comparison present, the predicted recycling probability for the ingroup appeal is 64.9%.",
+          "With an intergroup comparison present, the predicted recycling probability for the outgroup appeal is 28.7%."
+        ],
+        "type": "visual",
+        "paper_key": "psy-025",
+        "page": 16,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 1",
+        "visual_kind": "plot",
+        "what_to_read": "The specific pairwise significance markers (*) indicating which groups had significant pre-to-post changes in panels A and H, as these post-hoc results are not detailed in the text or Table 2.",
+        "question": "In a figure from my basketball and mental fatigue papers showing bar charts for various metrics, which groups had a significant pre-to-post change in mental fatigue, and which in mindfulness state, based on the significance markers?",
+        "answer": "For mental fatigue, only the mental fatigue group (MFG) showed a significant pre-to-post change, whereas for mindfulness state, only the mindfulness group (MF-MG) showed a significant change.",
+        "key_facts": [
+          "For mental fatigue, only the mental fatigue group (MFG) had a significant pre-to-post change.",
+          "For mindfulness state, only the mental fatigue and mindfulness group (MF-MG) had a significant pre-to-post change."
+        ],
+        "type": "visual",
+        "paper_key": "psy-011",
+        "page": 9,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Table 1",
+        "visual_kind": "image table",
+        "what_to_read": "The specific number of acquisition (3) and extinction (12) trials for the Soeter & Kindt 2012b study, which the text explicitly leaves to the table.",
+        "question": "In the Soeter and Kindt 2013 paper I have on trait anxiety, looking at the summary table of their past experiments, how did the number of extinction trials compare to acquisition trials for the 2012b study?",
+        "answer": "There were four times as many extinction trials as acquisition trials, specifically 12 of each stimulus during extinction versus 3 during acquisition.",
+        "key_facts": [
+          "The 2012b study used 3 acquisition trials for each stimulus (CS1+ and CS2).",
+          "The 2012b study used 12 extinction trials for each stimulus."
+        ],
+        "type": "visual",
+        "paper_key": "psy-042",
+        "page": 4,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 3",
+        "visual_kind": "plot",
+        "what_to_read": "The text and table only report the overall 12-second average force, while only the line plot in Fig 3B shows the continuous downward trajectory and the specific start and end values.",
+        "question": "I'm thinking of a line graph in my sleep papers that tracks force production over a 12-second trial. Under sleep restriction, how does the visually guided force change from the beginning to the end of those 12 seconds?",
+        "answer": "It starts near the 25% target at 0 seconds and trends downward, ending between 22% and 23% by the 12-second mark.",
+        "key_facts": [
+          "The visually guided force starts near the 25% target at 0 seconds.",
+          "The force trends downward over the course of the 12 seconds.",
+          "The force ends between 22% and 23% by the 12-second mark."
+        ],
+        "type": "visual",
+        "paper_key": "psy-039",
+        "page": 9,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 3",
+        "visual_kind": "plot",
+        "what_to_read": "The specific upper bounds of the 90% confidence intervals for both studies, which are shown on the y-axis but not detailed in the text.",
+        "question": "In the Bailes et al. 2020 replication, roughly what is the upper bound of the 90% confidence interval for their interaction effect, and what was the upper bound for the original Ellenbogen study?",
+        "answer": "The upper bound of the 90% confidence interval for the Bailes et al. replication is about 0.05, while the upper bound for the original Ellenbogen study is approximately 0.25.",
+        "key_facts": [
+          "The upper bound of the 90% confidence interval for the Bailes et al. replication is about 0.05",
+          "The upper bound of the 90% confidence interval for the Ellenbogen et al. 2009 study is about 0.25"
+        ],
+        "type": "visual",
+        "paper_key": "psy-041",
+        "page": 11,
+        "pattern": "interpretation"
+      }
+    ],
+    "conversation": [
+      {
+        "type": "conversation",
+        "question": "Which of my primary studies test brief mindfulness interventions on college or university students?",
+        "length": 3,
+        "seed_cluster": "mindfulness_interventions",
+        "focus_paper_keys": [
+          "psy-011",
+          "psy-008",
+          "psy-014",
+          "psy-013",
+          "psy-012"
+        ],
+        "turns": [
+          {
+            "question": "Which of my primary studies test brief mindfulness interventions on college or university students?",
+            "kind": "set",
+            "intent": "Primary research studies testing brief (short-term or single-session) mindfulness interventions on college or university student populations.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How long was the actual training in the physics one?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The training consisted of five consecutive days of 20-minute audio guided sessions.",
+                "paper_key": "psy-012",
+                "quote": "five consecutive days of 20-minute audio guided mindfulness training"
+              }
+            ]
+          },
+          {
+            "question": "Did the smartphone study use a similar dosage?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "No, it used a single 30-minute session.",
+                "paper_key": "psy-008",
+                "quote": "The mindfulness group took part in a brief (30 min) single-session mindfulness intervention."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers replicate specific past psychology experiments?",
+        "length": 3,
+        "seed_cluster": "replication_and_open_science",
+        "focus_paper_keys": [
+          "psy-006",
+          "psy-002",
+          "psy-005",
+          "psy-001",
+          "psy-003"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers replicate specific past psychology experiments?",
+            "kind": "set",
+            "intent": "Papers in the library that report direct or conceptual replications of specific prior psychological experiments.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those conducted exactly four experiments or studies?",
+            "kind": "set",
+            "intent": "Papers reporting replications of specific prior psychological experiments that conducted exactly four experiments or studies.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How many participants were initially recruited for the first experiment or study in each?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "For the evaluative conditioning paper, 68 participants were recruited via Prolific.",
+                "paper_key": "psy-001",
+                "quote": "A  total  of  68  participants  were  recruited  for  the  study  via  the  Prolific  platform."
+              },
+              {
+                "fact": "For the word blurriness paper, 100 participants were recruited.",
+                "paper_key": "psy-005",
+                "quote": "A  total  of  100  participants  were  recruited  for  the  study"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at how sleep deprivation or restriction affects memory or cognitive performance?",
+        "length": 5,
+        "seed_cluster": "sleep_and_memory",
+        "focus_paper_keys": [
+          "psy-018",
+          "psy-041",
+          "psy-039",
+          "psy-020",
+          "psy-016"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at how sleep deprivation or restriction affects memory or cognitive performance?",
+            "kind": "set",
+            "intent": "Papers investigating the effects of sleep deprivation or sleep restriction on memory or cognitive performance.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the one testing visual working memory, did they find a difference between the two types of deprivation?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Neither total nor partial sleep deprivation reduced visual working memory capacity.",
+                "paper_key": "psy-016",
+                "quote": "neither type of sleep deprivation reduced visual working memory capacity."
+              },
+              {
+                "fact": "Total sleep deprivation impaired filtering performance, whereas partial sleep deprivation generally did not.",
+                "paper_key": "psy-016",
+                "quote": "Partial sleep deprivation also generally did not change filtering efficiency. Total sleep deprivation, on the other hand, did impair performance in the filtering task."
+              }
+            ]
+          },
+          {
+            "question": "Did the study on force control find a similar impairment for its memory-guided condition?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Sleep restriction decreased the magnitude of visually guided force production, but not memory-guided force production.",
+                "paper_key": "psy-039",
+                "quote": "After sleep restriction, participants decreased the magnitude of visually guided, but not memory-guided, force production"
+              }
+            ]
+          },
+          {
+            "question": "Do any of my other papers use a visual memory task like the one in the working memory study?",
+            "kind": "set",
+            "intent": "Papers in the library, excluding the sleep deprivation and restriction studies already discussed, that employ a visual or visuospatial memory task.",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Did the kids with sleep issues in that pediatric study show worse consolidation on it?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Children with obstructive sleep apnea had poorer overall memory consolidation than controls, with OSA participants showing a mean of -18.7% compared to 1.9% for controls.",
+                "paper_key": "psy-018",
+                "quote": "OSA participants had poorer overall memory consolidation than controls across Wake and Sleep conditions [OSA: mean = -18.7% (5.8), controls: mean = 1.9% (7.2), t = -2.20, P = 0.04]."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers evaluate mindfulness interventions in university or medical students?",
+        "length": 5,
+        "seed_cluster": "mindfulness_interventions",
+        "focus_paper_keys": [
+          "psy-013",
+          "psy-009",
+          "psy-012",
+          "psy-010",
+          "psy-014"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers evaluate mindfulness interventions in university or medical students?",
+            "kind": "set",
+            "intent": "Papers evaluating mindfulness interventions in university or medical student populations.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What was the overall effect size on stress in the meta-analysis?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Two-arm studies in the meta-analysis showed a significant improvement in stress with an effect size of d = 0.370.",
+                "paper_key": "psy-014",
+                "quote": "Mindfulness intervention s significantly improved stress among medical students in both the two-arm studies (d = 0.370, k = 19, n = 2,199, 95% CI 0.239–0.501, p < .001)"
+              }
+            ]
+          },
+          {
+            "question": "Did the one on introductory physics find that the training changed how they appraised their struggles?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The mindfulness training led to more adaptive interpretations, which mediated improvements in challenge-type stress appraisals.",
+                "paper_key": "psy-012",
+                "quote": "In both experiments, preregistered analyses showed that mindfulness students reported more adaptive interpretations, and in Experiment 2, meaning-making changes mediated improvements in both challenge-type stress appraisals and physics motivation."
+              }
+            ]
+          },
+          {
+            "question": "Do I have any failed replications regarding sleep and memory consolidation?",
+            "kind": "set",
+            "intent": "Papers reporting a failure to replicate effects of sleep on memory consolidation.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those interventions found effects at least as large as the two-arm studies, while using an active control like the physics trial?",
+            "kind": "set",
+            "intent": "Papers evaluating mindfulness interventions in university or medical students that used an active control group and reported an effect size of d = 0.370 or greater.",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": []
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers are registered or conceptual replications of previous studies?",
+        "length": 8,
+        "seed_cluster": "replication_and_open_science",
+        "focus_paper_keys": [
+          "psy-007",
+          "psy-005",
+          "psy-003",
+          "psy-002",
+          "psy-041"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers are registered or conceptual replications of previous studies?",
+            "kind": "set",
+            "intent": "Papers in the library that are registered or conceptual replications of previous studies",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What was the specific original finding they tested in the registered one?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The original study found that briefly flashed negative words paired with a positively described person produced positive explicit ratings but negative IAT scores.",
+                "paper_key": "psy-003",
+                "quote": "Briefly flashed negative words paired with a person described as behaving positively produced positive ratings of that person but negative Implicit Association Test scores."
+              }
+            ]
+          },
+          {
+            "question": "Did they manage to reproduce that dissociation?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "They found overwhelming evidence against the dissociation between directly and indirectly measured evaluations.",
+                "paper_key": "psy-003",
+                "quote": "we too found overwhelming evidence against the dissociation between directly and indirectly measured evaluations."
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers reports a failure to replicate the finding that sleep protects memories from retroactive interference?",
+            "kind": "set",
+            "intent": "Papers reporting a failure to replicate the finding that sleep protects memories against retroactive interference",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How many participants did they recruit to make sure they had enough power?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "They used a sample of 97 participants, which was more than double the original study's sample size.",
+                "paper_key": "psy-041",
+                "quote": "The sample used in this replication (N = 97), which was more than double the sample size of the original study"
+              }
+            ]
+          },
+          {
+            "question": "What was the effect size from the 2009 original study that they used for that power analysis?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4,
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "They used a partial eta squared of 0.0985 from the 2009 original study's Sleep x Interference interaction.",
+                "paper_key": "psy-041",
+                "quote": "effect size was calculated from the Ellenbogen et al. (2009) Sleep x Interference interaction effect, which was the primary statistic demonstrating that the effect of interference on memory depended on sleep/wake condition (ηp2 (partial eta squared = 0.0985"
+              }
+            ]
+          },
+          {
+            "question": "What were the conceptual replications we found at the start?",
+            "kind": "set",
+            "intent": "Papers in the library that are conceptual replications of previous studies",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "In the one on visual perception, how did they change the original task to test if the effect was actually driven by memory?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "They introduced a response-time manipulation contrasting a no-delay perceptual condition with a delayed memory condition.",
+                "paper_key": "psy-005",
+                "quote": "we introduced a response-time manipulation, contrasting a no-delay perceptual condition with a delayed memory condition"
+              },
+              {
+                "fact": "They replaced the slider-based matching task with a forced-choice paradigm.",
+                "paper_key": "psy-005",
+                "quote": "and replaced Lupyan’s slider-based matching task with a forced-choice paradigm."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at how sleep deprivation affects working memory?",
+        "length": 8,
+        "seed_cluster": "sleep_and_memory",
+        "focus_paper_keys": [
+          "psy-039",
+          "psy-041",
+          "psy-016",
+          "psy-020",
+          "psy-040"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at how sleep deprivation affects working memory?",
+            "kind": "set",
+            "intent": "psy-016, psy-039, psy-040",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those directly compare partial and total sleep loss?",
+            "kind": "set",
+            "intent": "psy-016, psy-040",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What did the visual one find about capacity?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Neither total nor partial sleep deprivation decreased visual working memory capacity.",
+                "paper_key": "psy-016",
+                "quote": "Neither TSD nor PSD decreased VWM capacity."
+              }
+            ]
+          },
+          {
+            "question": "And how did the two types of deprivation affect the filtering task there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "Total sleep deprivation reduced filtering efficiency at all difficulty levels, whereas partial sleep deprivation generally did not.",
+                "paper_key": "psy-016",
+                "quote": "TSD reduced filtering efficiency at each level of difficulty while PSD generally did not affect filtering efficiency."
+              }
+            ]
+          },
+          {
+            "question": "What about the other study comparing the two types? Did they find working memory was heavily impaired?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "Detrimental effects were more prominent for subjective alertness and sustained attention than for working memory.",
+                "paper_key": "psy-040",
+                "quote": "the detrimental effects were more prominent for Subjective Alertness and Sustained Attention measures than for Working Memory"
+              }
+            ]
+          },
+          {
+            "question": "Did they find any genetic differences in how people responded to the restriction?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              2,
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "The PER35/5 genotype experienced the greatest negative effect on subjective alertness from sleep restriction.",
+                "paper_key": "psy-040",
+                "quote": "the negative effect of sleep restriction on Subjective Alertness was greatest in the PER35/5 participants."
+              }
+            ]
+          },
+          {
+            "question": "Do I have any replication attempts testing if sleep protects against retroactive interference?",
+            "kind": "set",
+            "intent": "psy-041",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Did they find the protective effect?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "The study failed to replicate the finding that sleep protects memories against retroactive interference, finding similar detrimental effects in both wake and sleep groups.",
+                "paper_key": "psy-041",
+                "quote": "We were unable to replicate the finding that sleep protects memories against retroactive interference, with the detrimental effects of interference learning being essentially the same in wake and sleep participants."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at brief mindfulness interventions?",
+        "length": 12,
+        "seed_cluster": "mindfulness_interventions",
+        "focus_paper_keys": [
+          "psy-013",
+          "psy-008",
+          "psy-012",
+          "psy-037",
+          "psy-010"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at brief mindfulness interventions?",
+            "kind": "set",
+            "intent": "Papers in the library studying brief mindfulness interventions.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How long was the training in the smartphone study?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The intervention consisted of a single 30-minute session.",
+                "paper_key": "psy-008",
+                "quote": "The mindfulness group took part in a brief (30 min) single-session mindfulness intervention ."
+              }
+            ]
+          },
+          {
+            "question": "Did they find what mediated the effect?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Self-control mediated the relationship between the intervention and problematic smartphone use.",
+                "paper_key": "psy-008",
+                "quote": "In the regression model, self-control had a mediating effect between mindfulness intervention and problematic smartphone use (95% CI [0.490, 7.216])."
+              }
+            ]
+          },
+          {
+            "question": "What about the one with physics students?",
+            "kind": "set",
+            "intent": "Papers in the library studying brief mindfulness interventions in physics students.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What did they use as a control condition there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "The control conditions were a no-training audiobook and an active relaxation training.",
+                "paper_key": "psy-012",
+                "quote": "Participants were randomly assigned to receive five consecutive days of 20-minute audio guided mindfulness training or to a no-training audiobook control (Experiment 1) or an active relaxation training (Experiment 2)."
+              }
+            ]
+          },
+          {
+            "question": "Do I have anything on long-term meditation training instead of these short ones?",
+            "kind": "set",
+            "intent": "Papers in the library studying long-term meditation training or long-term meditators.",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How long was the intervention in the older adult trial?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "The meditation training lasted 18 months.",
+                "paper_key": "psy-013",
+                "quote": "This study presents a secondary analysis of the Age-Well trial (ClinicalTrials.gov: NCT02977819), which randomised 137 healthy older adults (age range: 65 to 84 years) to an 18-month meditation training, an active comparator (English language training), or a passive control."
+              }
+            ]
+          },
+          {
+            "question": "Did it actually improve their overall psychological well-being scores?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6,
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "There were no significant differences between groups on the total Psychological Well-being Scale score.",
+                "paper_key": "psy-013",
+                "quote": "There were no between-group differences in PWBS total score."
+              }
+            ]
+          },
+          {
+            "question": "Which of those looked at how others perceive the practitioners?",
+            "kind": "set",
+            "intent": "Papers in the library studying long-term meditation training that measure second-person observer effects or how others perceive the meditators.",
+            "refers_to": [
+              6
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What specific traits did the observers rate them higher on?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6,
+              9
+            ],
+            "key_facts": [
+              {
+                "fact": "Observers rated long-term meditators as more conscientious, mindful, and comfortable in their own skin, as well as less neurotic.",
+                "paper_key": "psy-010",
+                "quote": "Results indicated that relative to MNPs, LTMs were rated as less neurotic and more conscientious, mindful, and “comfortable in their own skin” at baseline (ds = 0.61 to 0.70, ps < .050), although not more agreeable or attractive."
+              }
+            ]
+          },
+          {
+            "question": "Do I have any papers using ACT for chronic health conditions?",
+            "kind": "set",
+            "intent": "Papers in the library studying Acceptance and Commitment Therapy (ACT) for chronic health conditions.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Did they look at self-control as a moderator there, like in the smartphone study?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              2,
+              3,
+              11
+            ],
+            "key_facts": [
+              {
+                "fact": "The study looked at coping styles as a moderator, rather than self-control.",
+                "paper_key": "psy-037",
+                "quote": "The current study aimed at assessing the effects of group-based ACT on self-management of patients with T2DM, considering the moderating role of coping styles."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers report on attempts to replicate specific prior experimental psychology studies?",
+        "length": 12,
+        "seed_cluster": "replication_and_open_science",
+        "focus_paper_keys": [
+          "psy-007",
+          "psy-003",
+          "psy-001",
+          "psy-031",
+          "psy-005"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers report on attempts to replicate specific prior experimental psychology studies?",
+            "kind": "set",
+            "intent": "psy-001, psy-003, psy-005, psy-041",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the one testing dual-process theories of social evaluation, what was the original finding they were trying to reproduce?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The original study found that pairing briefly flashed negative words with a positively described person led to positive explicit ratings but negative implicit evaluations.",
+                "paper_key": "psy-003",
+                "quote": "Briefly flashed negative words paired with a person described as behaving positively produced positive ratings of that person but negative Implicit Association Test scores."
+              }
+            ]
+          },
+          {
+            "question": "Did they manage to find that same dissociation?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "No, the replication found strong evidence against the dissociation between direct and indirect measures.",
+                "paper_key": "psy-003",
+                "quote": "we too found overwhelming evidence against the dissociation between directly and indirectly measured evaluations."
+              }
+            ]
+          },
+          {
+            "question": "Which of those replications looked at conditioning our preferences for everyday items using body images?",
+            "kind": "set",
+            "intent": "psy-001",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How did their overall effect size compare to the original benchmark?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "The meta-analysis found an effect size of dz = -0.15.",
+                "paper_key": "psy-001",
+                "quote": "A random-effects meta-analysis of participant-level acquisition contrasts gave dz = –0.15"
+              },
+              {
+                "fact": "This effect was substantially smaller than the original study's benchmark of approximately dz = 0.49.",
+                "paper_key": "psy-001",
+                "quote": "the magnitude is substantially smaller than the approximate original-study benchmark in absolute magnitude (dz ≈ 0.49)."
+              }
+            ]
+          },
+          {
+            "question": "Did the way they assigned stimuli to conditions matter for the results?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4,
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "Yes, the effect was only reliable when the images were treated as fixed rather than modeled as a random factor.",
+                "paper_key": "psy-001",
+                "quote": "Significance depended on how the eight food images were treated: with images fixed the pooled effect was reliable, but with stimuli modelled as a random factor it was not"
+              }
+            ]
+          },
+          {
+            "question": "Do I have any papers looking at how questionable research practices affect statistical error rates?",
+            "kind": "set",
+            "intent": "psy-007",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What specific testing framework did that simulation study focus on?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "The study focused on sequential testing frameworks, particularly the Sequential Probability Ratio Test.",
+                "paper_key": "psy-007",
+                "quote": "researchers have increasingly turned to sequential testing frameworks – most notably the Sequential Probability Ratio Test (SPRT)."
+              }
+            ]
+          },
+          {
+            "question": "How high did the false positive rate get when the fictional researcher used extreme data filtering?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7,
+              8
+            ],
+            "key_facts": [
+              {
+                "fact": "Under extreme data filtering, the Type I error rate rose to 99%.",
+                "paper_key": "psy-007",
+                "quote": "Single hacking strategies and moderate combinations inflated the nominal 5% Type I error rate to 6-19 % (rising to 99 % under extreme data filtering)"
+              }
+            ]
+          },
+          {
+            "question": "Are there any papers in my library about teaching these kinds of open science and replication practices to students?",
+            "kind": "set",
+            "intent": "psy-031",
+            "refers_to": [
+              1,
+              7
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What specific project template do they discuss for classroom use?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              10
+            ],
+            "key_facts": [
+              {
+                "fact": "They discuss the Collaborative Replications and Education Project (CREP).",
+                "paper_key": "psy-031",
+                "quote": "The Collaborative Replications and Education Project (CREP) provides a ready-to-implement replication template for both instructors and students"
+              }
+            ]
+          },
+          {
+            "question": "In the replication from that first group testing the perceived blurriness of letter strings, did they find a reliable lexicality effect when the target was a nonword?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "No, when the target was always a nonword, they failed to produce a statistically reliable lexicality effect.",
+                "paper_key": "psy-005",
+                "quote": "Experiment 4, in which the target was always a nonword, failed to produce a statistically reliable lexicality effect in either block."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers evaluate mindfulness interventions in student populations?",
+        "length": 3,
+        "seed_cluster": "mindfulness_interventions",
+        "focus_paper_keys": [
+          "psy-010",
+          "psy-013",
+          "psy-008",
+          "psy-012",
+          "psy-014"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers evaluate mindfulness interventions in student populations?",
+            "kind": "set",
+            "intent": "psy-008, psy-012, and psy-014, which evaluate mindfulness interventions in college, physics, and medical students respectively.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How long was the training in the physics study?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The intervention consisted of five consecutive days of 20-minute audio sessions.",
+                "paper_key": "psy-012",
+                "quote": "five consecutive days of 20-minute audio guided mindfulness training"
+              }
+            ]
+          },
+          {
+            "question": "Did the meta-analysis find that shorter practice times like that were actually more effective?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Moderator analyses indicated a trend where fewer hours and less required practice led to greater stress improvement.",
+                "paper_key": "psy-014",
+                "quote": "Moderator analyses found trends in less hours and less required practice resulted in better improvement in stress."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers focus on computational reproducibility?",
+        "length": 3,
+        "seed_cluster": "replication_and_open_science",
+        "focus_paper_keys": [
+          "psy-006",
+          "psy-002",
+          "psy-003",
+          "psy-001",
+          "psy-004"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers focus on computational reproducibility?",
+            "kind": "set",
+            "intent": "Papers in the library that discuss, audit, or provide tutorials on computational reproducibility.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the one auditing experience sampling research, what percentage of the most recent articles they looked at actually shared their analysis scripts?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "A review of recent ESM papers published between 2024 and 2025 found that 41% of them shared their open code or syntax.",
+                "paper_key": "psy-006",
+                "quote": "In a set of recent ESM papers (published between January 2024 and January 2025), Peeters et al. (2025) found that 41% shared open code/syntax"
+              }
+            ]
+          },
+          {
+            "question": "How does the cognitive neuroscience one suggest handling exploratory notebooks to help with that?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "The authors recommend that once an exploratory step is finalized for the analysis, it should be converted into reusable code like scripts or functions that can be executed from a clean session.",
+                "paper_key": "psy-002",
+                "quote": "Once an exploratory step becomes part of the intended analysis, it should be moved into reusable code, in scripts, functions, or modules that can be run from a clean session with explicit inputs and outputs."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at how sleep deprivation affects working memory?",
+        "length": 5,
+        "seed_cluster": "sleep_and_memory",
+        "focus_paper_keys": [
+          "psy-040",
+          "psy-016",
+          "psy-020",
+          "psy-039",
+          "psy-041"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at how sleep deprivation affects working memory?",
+            "kind": "set",
+            "intent": "Papers in the library examining the effects of sleep deprivation or sleep restriction on working memory.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the one focusing on visual working memory, what types of sleep loss did they compare?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The study compared four nights of partial sleep deprivation (four hours in bed per night) with one night of total sleep deprivation.",
+                "paper_key": "psy-016",
+                "quote": "Partial Sleep Deprivation (PSD: four nights with four hours time-in-bed each night) or Total Sleep Deprivation (TSD: one night with no sleep)."
+              }
+            ]
+          },
+          {
+            "question": "Did either type reduce capacity or filtering efficiency?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Neither partial nor total sleep deprivation reduced visual working memory capacity.",
+                "paper_key": "psy-016",
+                "quote": "Neither TSD nor PSD decreased VWM capacity."
+              },
+              {
+                "fact": "Total sleep deprivation reduced filtering efficiency across all difficulties, whereas partial sleep deprivation generally did not.",
+                "paper_key": "psy-016",
+                "quote": "TSD reduced filtering efficiency at each level of difficulty while PSD generally did not affect filtering efficiency."
+              }
+            ]
+          },
+          {
+            "question": "What about the other study that compared those two types of sleep loss, but used n-back tasks?",
+            "kind": "set",
+            "intent": "Papers in the library comparing partial and total sleep deprivation that used n-back tasks to measure working memory.",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Did the higher executive load versions of that task show worse impairment?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Tasks with a higher executive load were not more affected by sleep deprivation than those with a lower load.",
+                "paper_key": "psy-040",
+                "quote": "n-back tasks with a higher executive load did not appear to be more affected by sleep deprivation than those with a lower executive load"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at mindfulness in student populations?",
+        "length": 5,
+        "seed_cluster": "mindfulness_interventions",
+        "focus_paper_keys": [
+          "psy-037",
+          "psy-014",
+          "psy-010",
+          "psy-012",
+          "psy-009"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at mindfulness in student populations?",
+            "kind": "set",
+            "intent": "psy-008, psy-009, psy-012, psy-014",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those actually test an intervention?",
+            "kind": "set",
+            "intent": "psy-008, psy-012, psy-014",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Leaving out the meta-analysis, do any of the others focus on a specific academic subject?",
+            "kind": "set",
+            "intent": "psy-012",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What was the control condition there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "The study used a no-training audiobook control in Experiment 1 and an active relaxation training in Experiment 2.",
+                "paper_key": "psy-012",
+                "quote": "Participants were randomly assigned to receive five consecutive days of 20-minute audio guided mindfulness training or to a no-training audiobook control (Experiment 1) or an active relaxation training (Experiment 2)."
+              }
+            ]
+          },
+          {
+            "question": "Did the training change how they interpreted their learning setbacks?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Students who received the mindfulness training felt better able to succeed and belong in physics compared to the audiobook control, with an effect size of d=0.64.",
+                "paper_key": "psy-012",
+                "quote": "When asked to reflect on a difficult experience like getting a bad grade or struggling with homework, students who received mindfulness training felt they were better able to succeed and belong in physics compared to audiobook control (M=3.61 vs. 3.14, t(115)=4.08, p<.001, 95% CI [0.240, 0.694], d=0.64)."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers are direct or conceptual replications of specific earlier studies?",
+        "length": 8,
+        "seed_cluster": "replication_and_open_science",
+        "focus_paper_keys": [
+          "psy-001",
+          "psy-003",
+          "psy-002",
+          "psy-031",
+          "psy-006"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers are direct or conceptual replications of specific earlier studies?",
+            "kind": "set",
+            "intent": "Papers in the library that explicitly state they are replication attempts of specific previous studies (e.g., psy-001, psy-003, psy-005, psy-041).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the one looking at implicit and explicit evaluations, what was the original finding they were trying to reproduce?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Implicit evaluations measured by the IAT reflected the valence of the briefly flashed words.",
+                "paper_key": "psy-003",
+                "quote": "evaluations, measured via the IAT, reflected predominantly the valence of the words that90"
+              }
+            ]
+          },
+          {
+            "question": "Did they manage to find that same dissociation?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "The double dissociation did not replicate in 2018, as both direct and indirect measures reflected the behavioral information.",
+                "paper_key": "psy-003",
+                "quote": "not replicate (Heycke, Gehrmann, Haaf, & Stahl, 2018). Instead, both direct and indirect117"
+              }
+            ]
+          },
+          {
+            "question": "What about the one on evaluative conditioning with food and body images, did they have enough statistical power to detect the original effect?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The individual studies had adequate sensitivity to detect an effect of approximately the original magnitude.",
+                "paper_key": "psy-001",
+                "quote": "effect  of  approximately  the  magnitude  reported  originally,  but  not  for  substantially  smaller  "
+              }
+            ]
+          },
+          {
+            "question": "And what was the methodological issue they raised about fixing the assignment of those images to conditions?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Fixed assignment with a small set of stimuli confounds item identity with the condition by construction.",
+                "paper_key": "psy-001",
+                "quote": "assignment  confounds  item  identity  with  condition  by  construction,  so  pre-existing  "
+              }
+            ]
+          },
+          {
+            "question": "Do I have any papers auditing how often researchers actually share their data and code?",
+            "kind": "set",
+            "intent": "Papers in the library that audit or review the prevalence of open science practices, specifically data and code sharing, in psychological research (e.g., psy-006).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What sharing rates did that audit find in the most recent snapshot of the literature?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "A recent snapshot found that 41% of papers shared code and 30% shared data publicly.",
+                "paper_key": "psy-006",
+                "quote": "that 41% shared open code/syntax and 30% of the papers shared their research data publicly. 26"
+              }
+            ]
+          },
+          {
+            "question": "How common was preregistration in that same sample?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6,
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "Only 7% of the papers were preregistered before data collection.",
+                "paper_key": "psy-006",
+                "quote": "While only 7% were preregistered (i.e., registered before the data was collected), 23% 27"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at how sleep deprivation affects working memory?",
+        "length": 8,
+        "seed_cluster": "sleep_and_memory",
+        "focus_paper_keys": [
+          "psy-040",
+          "psy-041",
+          "psy-018",
+          "psy-020",
+          "psy-016"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at how sleep deprivation affects working memory?",
+            "kind": "set",
+            "intent": "Papers in the library examining the effects of sleep deprivation on working memory",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Did the one on visual working memory find an effect on capacity?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Neither type of sleep deprivation reduced visual working memory capacity.",
+                "paper_key": "psy-016",
+                "quote": "Results showed neither type of sleep deprivation reduced visual working memory capacity."
+              }
+            ]
+          },
+          {
+            "question": "What about the other component they tested?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Total sleep deprivation impaired performance on the filtering task.",
+                "paper_key": "psy-016",
+                "quote": "Total sleep deprivation, on the other hand, did impair performance in the filtering task."
+              }
+            ]
+          },
+          {
+            "question": "Do any of the others compare those effects to sustained attention?",
+            "kind": "set",
+            "intent": "Papers in the library examining the effects of sleep deprivation on working memory that also compare these effects to sustained attention",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Which domain took a bigger hit in that study?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Sleep loss primarily affects sleepiness and sustained attention, with smaller effects on working memory.",
+                "paper_key": "psy-040",
+                "quote": "Sleep loss has a primary effect on Sleepiness and Sustained Attention with much smaller effects on challenging Working Memory tasks."
+              }
+            ]
+          },
+          {
+            "question": "Do I have anything on whether sleep protects memories from retroactive interference?",
+            "kind": "set",
+            "intent": "Papers in the library investigating whether sleep protects memories against retroactive interference",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Did they find that it does?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "The study failed to replicate the finding that sleep protects memories against retroactive interference.",
+                "paper_key": "psy-041",
+                "quote": "We were unable to replicate the finding that sleep protects memories against retroactive interference"
+              }
+            ]
+          },
+          {
+            "question": "How many nights of restricted sleep did the partial deprivation group get in the visual working memory study?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "The partial sleep deprivation condition consisted of 4 nights with 4 hours in bed per night.",
+                "paper_key": "psy-016",
+                "quote": "4 nights of partial sleep deprivation (4 hours in bed/night)"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers are meta-analyses of mindfulness interventions?",
+        "length": 12,
+        "seed_cluster": "mindfulness_interventions",
+        "focus_paper_keys": [
+          "psy-011",
+          "psy-010",
+          "psy-013",
+          "psy-009",
+          "psy-014"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers are meta-analyses of mindfulness interventions?",
+            "kind": "set",
+            "intent": "Papers that are meta-analyses evaluating the effects of mindfulness interventions (psy-014).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What was the overall effect size they found for the controlled trials?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Mindfulness interventions produced a significant, small-to-moderate improvement in stress in two-arm studies.",
+                "paper_key": "psy-014",
+                "quote": "Mindfulness interventions significantly improved stress among medical students in both the two-arm studies (d = 0.370, k = 19, n = 2,199, 95% CI 0.239–0.501, p < .001)"
+              }
+            ]
+          },
+          {
+            "question": "Did they find that longer practice times led to better outcomes?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Shorter intervention hours and less required practice were actually associated with better stress improvement.",
+                "paper_key": "psy-014",
+                "quote": "Moderator analyses found trends in less hours and less required practice resulted in better improvement in stress."
+              }
+            ]
+          },
+          {
+            "question": "Since shorter practice worked better there, which of my primary studies test brief mindfulness interventions?",
+            "kind": "set",
+            "intent": "Primary research studies in the library that specifically evaluate brief mindfulness interventions (psy-008, psy-011).",
+            "refers_to": [
+              3
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How did the one on athletes induce mental fatigue?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Mental fatigue was induced using a 30-minute Stroop task.",
+                "paper_key": "psy-011",
+                "quote": "Players in the MFG and MF-MG underwent a 30-minute Stroop task to induce MF."
+              }
+            ]
+          },
+          {
+            "question": "And what exactly was the intervention they used to recover from it?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4,
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "The recovery intervention was a 30-minute audio mindfulness session.",
+                "paper_key": "psy-011",
+                "quote": "Subsequently, players in the MF-MG engaged in a 30-minute audio mindfulness intervention."
+              }
+            ]
+          },
+          {
+            "question": "What about the other extreme? Which papers look at long-term meditation training?",
+            "kind": "set",
+            "intent": "Papers in the library that study long-term meditation training or long-term meditators (psy-010, psy-013).",
+            "refers_to": [
+              4,
+              6
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "In the 18-month trial, what did they use as the active control group?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "The active control group received an 18-month English language training program.",
+                "paper_key": "psy-013",
+                "quote": "The three parallel arms comprise a two-module (i.e. mindfulness, and loving-kindness and compassion) 18-month meditation training, a structurally matched 18-month foreign language (English) training, and a passive no-intervention control condition."
+              }
+            ]
+          },
+          {
+            "question": "Did the meditation group actually outperform them on overall well-being?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7,
+              8
+            ],
+            "key_facts": [
+              {
+                "fact": "Yes, the meditation group showed superior changes in the global well-being score compared to the English training group.",
+                "paper_key": "psy-013",
+                "quote": "The 18-month meditation training was superior to English training on changes in the global score (0.54 [95% CI: 0.26, 0.82], p = 0.0002)"
+              }
+            ]
+          },
+          {
+            "question": "In the other study on experienced practitioners, how did naive observers rate them compared to controls?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "Observers rated long-term meditators as less neurotic, more conscientious, more mindful, and more comfortable in their own skin.",
+                "paper_key": "psy-010",
+                "quote": "Results indicated that relative to MNPs, LTMs were rated as less neurotic and more conscientious, mindful, and “comfortable in their own skin” at baseline (ds = 0.61 to 0.70, ps < .050)"
+              }
+            ]
+          },
+          {
+            "question": "Did they find similar observer effects for the participants who just did the 8-week course?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              7,
+              10
+            ],
+            "key_facts": [
+              {
+                "fact": "No, there were no experimental effects of the short-term training on how observers rated them.",
+                "paper_key": "psy-010",
+                "quote": "No evidence was found supporting experimental effects of short-term meditation training on observer ratings."
+              }
+            ]
+          },
+          {
+            "question": "Instead of training, do I have anything on how naturally occurring trait mindfulness relates to cognitive performance?",
+            "kind": "set",
+            "intent": "Papers examining the relationship between trait mindfulness (rather than mindfulness interventions) and cognitive performance (psy-009).",
+            "refers_to": [
+              11
+            ],
+            "key_facts": []
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers focus on computational reproducibility?",
+        "length": 12,
+        "seed_cluster": "replication_and_open_science",
+        "focus_paper_keys": [
+          "psy-004",
+          "psy-002",
+          "psy-041",
+          "psy-005",
+          "psy-003"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers focus on computational reproducibility?",
+            "kind": "set",
+            "intent": "Papers focusing on computational reproducibility",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What specific tool does the simulation tutorial propose using to manage environments?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Nix and the {rix} R package",
+                "paper_key": "psy-004",
+                "quote": "In this article, we introduce Nix and the {rix} R package as a practical framework for achieving computational reproducibility in simulation-based research."
+              }
+            ]
+          },
+          {
+            "question": "In the cognitive neuroscience one, what percentage of articles in the recent sample actually provided data?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "24.0%",
+                "paper_key": "psy-002",
+                "quote": "In a recent stratified sample of 600 articles in the social and behavioral sciences, data provided by the authors were available for only 24.0% of the articles."
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers are direct or conceptual replications?",
+            "kind": "set",
+            "intent": "Papers that are direct or conceptual replications of previous studies",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the one testing dual-process theories of evaluation, how long were the subliminal words flashed?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "between 13 and 27 ms",
+                "paper_key": "psy-003",
+                "quote": "In two new replication attempts (N= 539) across four countries and three languages, with words flashed between 13 and 27 ms, we too found overwhelming evidence against the dissociation"
+              }
+            ]
+          },
+          {
+            "question": "Did they find the expected dissociation between the measures?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4,
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "They found overwhelming evidence against the dissociation",
+                "paper_key": "psy-003",
+                "quote": "we too found overwhelming evidence against the dissociation between directly and indirectly measured evaluations."
+              }
+            ]
+          },
+          {
+            "question": "Which of those replications involved sleep?",
+            "kind": "set",
+            "intent": "Papers that are direct or conceptual replications of previous studies and involve sleep",
+            "refers_to": [
+              4
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How many participants were excluded for taking stimulants or antidepressants there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4,
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "9",
+                "paper_key": "psy-041",
+                "quote": "eleven were excluded from analysis for 1) taking stimulant and/or antidepressant medications (n = 9)"
+              }
+            ]
+          },
+          {
+            "question": "Did intrinsic motivation affect the sleep-wake differences in memory processing?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4,
+              7,
+              8
+            ],
+            "key_facts": [
+              {
+                "fact": "It was not a modulator of sleep-wake differences in memory processing",
+                "paper_key": "psy-041",
+                "quote": "We also found that while intrinsic motivation benefitted task acquisition it was not a modulator of sleep-wake differences in memory processing."
+              }
+            ]
+          },
+          {
+            "question": "And which of the replications looked at visual blurriness?",
+            "kind": "set",
+            "intent": "Papers that are direct or conceptual replications of previous studies and looked at visual blurriness",
+            "refers_to": [
+              4
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How many participants failed the attention checks in its first experiment?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4,
+              10
+            ],
+            "key_facts": [
+              {
+                "fact": "17 participants",
+                "paper_key": "psy-005",
+                "quote": "participants were excluded if they demonstrated less than 80% accuracy on attention-check trials (17 participants)"
+              }
+            ]
+          },
+          {
+            "question": "In the tutorial proposing that R package, what proportion of psychology simulation studies provided no code?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "nearly two-thirds",
+                "paper_key": "psy-004",
+                "quote": "among the 100 simulation studies they identified in psychology journals in 2021 and 2022, nearly two-thirds provide no code"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,2190 @@
+{
+  "tier": 30,
+  "pools": {
+    "exhaustive": [
+      {
+        "question": "Pull up my papers on CRISPR genome editing and Cas9 tools.",
+        "intent": "The user expects papers that use or engineer CRISPR/Cas systems for genome editing, interference, or activation as a primary experimental tool or focus of study.",
+        "seed_cluster": "crispr_genome_editing"
+      },
+      {
+        "question": "What do I have on scRNA-seq?",
+        "intent": "The user expects papers that generate or analyze single-cell or single-nucleus RNA sequencing data, or that propose computational methods for processing such data.",
+        "seed_cluster": "single_cell_transcriptomics"
+      },
+      {
+        "question": "What do I have on the gut microbiome?",
+        "intent": "The user expects papers that characterize the composition or function of a gut microbial community, or its interaction with host physiology.",
+        "seed_cluster": "gut_microbiome"
+      },
+      {
+        "question": "Which of my papers involve zebrafish models?",
+        "intent": "I expect to see the papers in my library that conduct experiments using zebrafish, regardless of whether they focus on CRISPR, single-cell sequencing, or other genetic methods.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Which of my papers look at circadian rhythms or the circadian clock?",
+        "intent": "I expect to get back the papers that study circadian clocks, specifically the ones on Drosophila circadian neurons and gut metabolite cycling.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Do I have any papers looking at how diet or dietary fiber impacts the microbiome?",
+        "intent": "I expect to get back the papers studying how dietary composition affects the Drosophila gut and how dietary fiber influences the human gut microbiome.",
+        "seed_cluster": null
+      },
+      {
+        "question": "Which of my papers study cancer or tumor cells?",
+        "intent": "I expect to get back any papers investigating cancer biology, such as those analyzing ovarian cancer, melanoma, or pancreatic cancer.",
+        "seed_cluster": null
+      }
+    ],
+    "absence": [
+      {
+        "question": "Do I have any papers that use spatial transcriptomics?",
+        "intent": "I expect no results because my library contains single-cell transcriptomics studies but no papers utilizing spatial transcriptomics methods."
+      },
+      {
+        "question": "Do I have any papers that use Cas12a instead of Cas9 for genome editing?",
+        "intent": "I expect no results because all my CRISPR genome editing papers focus on the Cas9 nuclease."
+      },
+      {
+        "question": "Do I have any papers applying single-cell RNA sequencing directly to bacterial cells in the microbiome?",
+        "intent": "I expect zero results because my single-cell transcriptomics papers focus on eukaryotic host cells, whereas my microbiome studies rely on bulk sequencing."
+      },
+      {
+        "question": "Do I have any papers where we did single-cell RNA sequencing on C. elegans?",
+        "intent": "I expect to find papers applying single-cell transcriptomics to Caenorhabditis elegans, a combination of a method and model organism present separately in my library."
+      }
+    ],
+    "synthesis": [
+      {
+        "type": "synthesis",
+        "question": "I'm putting together a slide on the breadth of our single-cell transcriptomics work; what biological systems have I profiled with scRNA-seq across these papers, and what computational tools do I have for handling the data?",
+        "seed_cluster": "single_cell_transcriptomics",
+        "rubric": [
+          {
+            "point": "scRNA-seq maps cellular heterogeneity and molecular dynamics during postnatal rotator cuff enthesis development in mice.",
+            "supporting_paper_keys": [
+              "bio-008"
+            ]
+          },
+          {
+            "point": "In zebrafish primordial germ cells, scRNA-seq shows that the number of expressed genes decreases as development progresses.",
+            "supporting_paper_keys": [
+              "bio-009"
+            ]
+          },
+          {
+            "point": "The Dr.seq2 pipeline provides quality control and cell heterogeneity analysis for parallel single-cell transcriptome and epigenome data.",
+            "supporting_paper_keys": [
+              "bio-010"
+            ]
+          },
+          {
+            "point": "scRNA-seq of barcoded yeast mutants enables the reconstruction of gene regulatory networks across different environments.",
+            "supporting_paper_keys": [
+              "bio-011"
+            ]
+          },
+          {
+            "point": "In serous epithelial ovarian cancer, scRNA-seq reveals a shift from mainly epithelial cells in primary tumors to leukocytes in metastases.",
+            "supporting_paper_keys": [
+              "bio-012"
+            ]
+          },
+          {
+            "point": "The G2S3 computational method imputes scRNA-seq dropout events by borrowing information from adjacent genes in a sparse graph.",
+            "supporting_paper_keys": [
+              "bio-013"
+            ]
+          },
+          {
+            "point": "scRNA-seq identifies a CAV1+ subpopulation of human muscle satellite cells that resists activation and demonstrates increased engraftment.",
+            "supporting_paper_keys": [
+              "bio-014"
+            ]
+          },
+          {
+            "point": "In Drosophila, scRNA-seq identifies 17 classes of circadian neurons and reveals the temporal regulation of cell-surface molecules.",
+            "supporting_paper_keys": [
+              "bio-023"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-008",
+          "bio-009",
+          "bio-010",
+          "bio-011",
+          "bio-012",
+          "bio-013",
+          "bio-014",
+          "bio-023"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "What strategies do my papers report for improving CRISPR knock-in efficiency and streamlining the selection of precisely edited genomes across different model systems?",
+        "seed_cluster": "crispr_genome_editing",
+        "rubric": [
+          {
+            "point": "Fusing Cas9 to the DNA polymerase delta subunit 3 (POLD3) enhances homology-directed repair by accelerating Cas9 dissociation and DNA repair initiation.",
+            "supporting_paper_keys": [
+              "bio-002"
+            ]
+          },
+          {
+            "point": "The TKIT method prevents INDEL mutations in coding sequences by targeting two guide RNAs to flanking non-coding regions for knock-ins in post-mitotic neurons.",
+            "supporting_paper_keys": [
+              "bio-005"
+            ]
+          },
+          {
+            "point": "The 3WJ-4 × Bro RNA aptamer system improves the sorting efficiency of Cas9-free plant mutants and avoids the Cas9 interference seen with traditional fluorescent proteins.",
+            "supporting_paper_keys": [
+              "bio-003"
+            ]
+          },
+          {
+            "point": "Visual co-CRISPR selection markers like unc-58 in C. elegans can conceal unintended genomic rearrangements that reduce organism motility.",
+            "supporting_paper_keys": [
+              "bio-004"
+            ]
+          },
+          {
+            "point": "Cas9 ribonucleoproteins enable the customization of pooled CRISPR libraries by selectively depleting guide RNAs that target specific genes.",
+            "supporting_paper_keys": [
+              "bio-001"
+            ]
+          },
+          {
+            "point": "Delivering Cas9 as a recombinant protein complexed with crRNA and tracrRNA induces genome modifications in zebrafish more rapidly than delivering Cas9 mRNA.",
+            "supporting_paper_keys": [
+              "bio-006"
+            ]
+          },
+          {
+            "point": "CRISPR/Cas9 edits lytic replicating HSV-1 genomes more efficiently than latent genomes because lytic replication promotes an open chromatin structure.",
+            "supporting_paper_keys": [
+              "bio-024"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-001",
+          "bio-002",
+          "bio-003",
+          "bio-004",
+          "bio-005",
+          "bio-006",
+          "bio-024"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "I am preparing a broad introduction for a talk on the gut microbiome. What are the main host, social, and environmental factors that shape its composition, and how does it interact with host physiology and immunity?",
+        "seed_cluster": "gut_microbiome",
+        "rubric": [
+          {
+            "point": "Sex, BMI, and dietary fiber intake shape the human gut microbiome, with women showing a lower abundance of Bacteroidetes.",
+            "supporting_paper_keys": [
+              "bio-018"
+            ]
+          },
+          {
+            "point": "Social group membership and rates of physical interaction directly predict gut microbiome composition in wild baboons.",
+            "supporting_paper_keys": [
+              "bio-020"
+            ]
+          },
+          {
+            "point": "Commensal gut bacterial taxa are shared between humans and sympatric animals like chimpanzees and cattle.",
+            "supporting_paper_keys": [
+              "bio-019"
+            ]
+          },
+          {
+            "point": "In humans, total gut microbiome diversity positively correlates with sleep efficiency and the cytokine IL-6.",
+            "supporting_paper_keys": [
+              "bio-015"
+            ]
+          },
+          {
+            "point": "The gut microbiota supports host immune defense against parasites like Trichinella spiralis by maintaining Th2 responses and IL-4 production.",
+            "supporting_paper_keys": [
+              "bio-016"
+            ]
+          },
+          {
+            "point": "The gut microbiome enhances the daily cycling of host metabolites, an effect that is increased by time-restricted feeding and high-protein diets.",
+            "supporting_paper_keys": [
+              "bio-017"
+            ]
+          },
+          {
+            "point": "Human gut microbiomes contain diverse, body-site specific CRISPR loci that evolve in response to viral predation.",
+            "supporting_paper_keys": [
+              "bio-007"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-007",
+          "bio-015",
+          "bio-016",
+          "bio-017",
+          "bio-018",
+          "bio-019",
+          "bio-020"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "Where do my papers disagree on the best methods to handle dropouts and technical noise in scRNA-seq?",
+        "seed_cluster": "single_cell_transcriptomics",
+        "rubric": [
+          {
+            "point": "Imputation methods that borrow information across similar cells, such as MAGIC or scImpute, eliminate natural cell-to-cell stochasticity.",
+            "supporting_paper_keys": [
+              "bio-013"
+            ]
+          },
+          {
+            "point": "Machine learning-based imputation methods, such as DCA or deepImpute, generate false-positive results in differential expression analyses.",
+            "supporting_paper_keys": [
+              "bio-013"
+            ]
+          },
+          {
+            "point": "Imputation methods that borrow information across similar cells can artificially intensify subject variation in multi-subject datasets.",
+            "supporting_paper_keys": [
+              "bio-013"
+            ]
+          },
+          {
+            "point": "Distinguishing true gene expression variability from technical noise caused by mRNA undersampling remains a major technical challenge.",
+            "supporting_paper_keys": [
+              "bio-011"
+            ]
+          },
+          {
+            "point": "The CEL-Seq2 method detects more weakly expressed genes than many other single-cell sequencing methods.",
+            "supporting_paper_keys": [
+              "bio-023"
+            ]
+          },
+          {
+            "point": "Quality control for single-cell epigenome data is more challenging than for transcriptome data due to DNA amplification noise.",
+            "supporting_paper_keys": [
+              "bio-010"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-010",
+          "bio-011",
+          "bio-013",
+          "bio-023"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "I'm seeing conflicting advice in my library about achieving precise knock-ins and safely selecting edited cells. Where exactly do these papers disagree on the best methods?",
+        "seed_cluster": "crispr_genome_editing",
+        "rubric": [
+          {
+            "point": "Reint et al. promote enhancing homology-directed repair (HDR) for precision editing by fusing Cas9 to DNA repair proteins like POLD3.",
+            "supporting_paper_keys": [
+              "bio-002"
+            ]
+          },
+          {
+            "point": "Conversely, Fang et al. argue HDR is inefficient in post-mitotic cells and instead utilize an NHEJ-based method (TKIT) targeting non-coding regions.",
+            "supporting_paper_keys": [
+              "bio-005"
+            ]
+          },
+          {
+            "point": "Liu et al. argue against traditional fluorescent protein reporters, stating they can interfere with Cas9 activity and introduce long-term expression burdens.",
+            "supporting_paper_keys": [
+              "bio-003"
+            ]
+          },
+          {
+            "point": "Instead of fluorescent proteins, Liu et al. advocate for using RNA aptamers (like 3WJ-4xBro) as non-interfering transcriptional reporters.",
+            "supporting_paper_keys": [
+              "bio-003"
+            ]
+          },
+          {
+            "point": "Rawsthorne-Manning et al. warn that phenotypic co-CRISPR selection markers can cause hidden genomic rearrangements and unintended behavioral deficits.",
+            "supporting_paper_keys": [
+              "bio-004"
+            ]
+          },
+          {
+            "point": "Reint et al. caution that most Cas9 fusions do not universally improve editing, as their effects are highly locus- and cell-type specific.",
+            "supporting_paper_keys": [
+              "bio-002"
+            ]
+          },
+          {
+            "point": "Oh et al. demonstrate that editing outcomes conflict depending on chromatin state, with lytic genomes suffering large sequence losses while latent genomes only get short indels.",
+            "supporting_paper_keys": [
+              "bio-024"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-002",
+          "bio-003",
+          "bio-004",
+          "bio-005",
+          "bio-024"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "Where do my papers disagree or show conflicting results about the factors that shape gut microbiome composition?",
+        "seed_cluster": "gut_microbiome",
+        "rubric": [
+          {
+            "point": "Notes that previous studies conflict on whether sleep deprivation alters gut microbiome composition (bio-015).",
+            "supporting_paper_keys": [
+              "bio-015"
+            ]
+          },
+          {
+            "point": "States that partial sleep deprivation alters the microbiome in 48 hours, but longer periods of deprivation apparently do not (bio-015).",
+            "supporting_paper_keys": [
+              "bio-015"
+            ]
+          },
+          {
+            "point": "Contrasts the finding that the microbiome increases oscillating metabolites with previous evidence that it dampens transcript cycling (bio-017).",
+            "supporting_paper_keys": [
+              "bio-017"
+            ]
+          },
+          {
+            "point": "Highlights a sex-specific discrepancy where BMI is associated with gut microbiome composition in women, but not in men (bio-018).",
+            "supporting_paper_keys": [
+              "bio-018"
+            ]
+          },
+          {
+            "point": "Contrasts the assumption that shared diets primarily drive group microbiome similarities with findings that social interactions directly explain variation even when controlling for diet (bio-020).",
+            "supporting_paper_keys": [
+              "bio-020"
+            ]
+          },
+          {
+            "point": "Points out that standard whole-metagenome assemblies fail to identify CRISPR arrays, conflicting with the assumption that standard assembly is sufficient and requiring a targeted assembly strategy instead (bio-007).",
+            "supporting_paper_keys": [
+              "bio-007"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-007",
+          "bio-015",
+          "bio-017",
+          "bio-018",
+          "bio-020"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "How do the single-cell transcriptomics tools and pipelines in my library evaluate their performance, what specific datasets do they test on, and how do they benchmark against existing methods?",
+        "seed_cluster": "single_cell_transcriptomics",
+        "rubric": [
+          {
+            "point": "Dr.seq2 evaluates data quality using four specific measurements: reads level, bulk-cell level, individual-cell level, and cell-clustering level.",
+            "supporting_paper_keys": [
+              "bio-010"
+            ]
+          },
+          {
+            "point": "Dr.seq2 tests its pipeline on published parallel single-cell transcriptome and epigenome datasets, specifically including scATAC-seq and Drop-ChIP data.",
+            "supporting_paper_keys": [
+              "bio-010"
+            ]
+          },
+          {
+            "point": "G2S3 benchmarks its dropout imputation performance by comparing it directly against ten existing imputation methods.",
+            "supporting_paper_keys": [
+              "bio-013"
+            ]
+          },
+          {
+            "point": "G2S3 measures imputation success through downstream tasks like identifying cell subtypes, reconstructing cell trajectories, and identifying differentially expressed genes.",
+            "supporting_paper_keys": [
+              "bio-013"
+            ]
+          },
+          {
+            "point": "G2S3 evaluates its approach across eight different single-cell transcriptomic datasets.",
+            "supporting_paper_keys": [
+              "bio-013"
+            ]
+          },
+          {
+            "point": "A gene regulatory network reconstruction framework is benchmarked on a dataset of 38,285 yeast cells pooled from 11 different environmental conditions.",
+            "supporting_paper_keys": [
+              "bio-011"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-010",
+          "bio-011",
+          "bio-013"
+        ]
+      },
+      {
+        "type": "synthesis",
+        "question": "What specific readouts and model systems are people using in my papers to evaluate the efficiency of these new CRISPR tools?",
+        "seed_cluster": "crispr_genome_editing",
+        "rubric": [
+          {
+            "point": "Editing efficiency of Cas9-POLD3 fusions is measured using a fluorescent reporter cassette (GFP/BFP) in HEK293T and RPE-1 cell lines.",
+            "supporting_paper_keys": [
+              "bio-002"
+            ]
+          },
+          {
+            "point": "Knock-in efficiency for the TKIT method is evaluated in post-mitotic cells, specifically mouse and rat primary cultured neurons, as well as in vivo via AAV or electroporation.",
+            "supporting_paper_keys": [
+              "bio-005"
+            ]
+          },
+          {
+            "point": "In Arabidopsis, editing success and the isolation of Cas9-free mutants are measured using an RNA aptamer transcriptional reporter rather than traditional fluorescent proteins.",
+            "supporting_paper_keys": [
+              "bio-003"
+            ]
+          },
+          {
+            "point": "In C. elegans, co-CRISPR editing is evaluated using visual marker phenotypes like thrashing behavior, though this can mask hidden genomic rearrangements.",
+            "supporting_paper_keys": [
+              "bio-004"
+            ]
+          },
+          {
+            "point": "Zebrafish genome modifications are evaluated by observing visual phenotypes such as retinal pigment and cardiac progenitor migration defects.",
+            "supporting_paper_keys": [
+              "bio-006"
+            ]
+          },
+          {
+            "point": "The customization of pooled CRISPR libraries is evaluated by measuring specific gRNA depletion via qPCR and targeted deep sequencing in HEK293T and HeLa cells.",
+            "supporting_paper_keys": [
+              "bio-001"
+            ]
+          },
+          {
+            "point": "Editing of HSV-1 genomes is evaluated by comparing the cleavage of lytic versus quiescent viral DNA in human fibroblasts.",
+            "supporting_paper_keys": [
+              "bio-024"
+            ]
+          }
+        ],
+        "expected_paper_keys": [
+          "bio-001",
+          "bio-002",
+          "bio-003",
+          "bio-004",
+          "bio-005",
+          "bio-006",
+          "bio-024"
+        ]
+      }
+    ],
+    "needle": [
+      {
+        "question": "For the genomic DNA prep in Kotani et al. 2015 from my library, how long did they incubate the embryos in 50 mM NaOH?",
+        "answer": "10 min",
+        "quote": "incubated in 108 μl of 50 mM NaOH at 98°C for 10 min.",
+        "location": "Materials and Methods, Preparation of genomic DNA, heteroduplex mobility assay (HMA) and sequencing analysis",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-006",
+        "names_paper": true
+      },
+      {
+        "question": "In my single-cell transcriptomics papers, what did they report as the average time to first division for CAV1-negative human satellite cells?",
+        "answer": "4.4 days",
+        "quote": "The average time for CAV1 negative Hu-MuSC to complete their first division was 4.4 days (range 2.8–5.7 days).",
+        "location": "Results, CAV1+ satellite cells are a phenotypically and functionally distinct human satellite cell subpopulation",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-014",
+        "names_paper": false
+      },
+      {
+        "question": "Looking at Ellis et al. 2013 in my library, how many PCR cycles did they ultimately use after their initial 25-cycle amplification failed?",
+        "answer": "30",
+        "quote": "we increased the number of PCR cycles to 30 for all samples.",
+        "location": "Materials and Methods, Amplification and High-throughput Sequencing of 16S rRNA Gene Regions",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-019",
+        "names_paper": true
+      },
+      {
+        "question": "In my single-cell ovarian cancer papers, what was the minimum gene count threshold per cell they used for the initial Seurat filtering?",
+        "answer": "200 genes",
+        "quote": "Genes were initially filtered on expression in at least three cells and each cell needed to have at least 200 genes expressed.",
+        "location": "Materials and methods, Data analysis",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-012",
+        "names_paper": false
+      },
+      {
+        "question": "I'm setting up my 16S pipeline and want to check Dominianni et al. 2015. What mean quality score threshold did they use to filter out poor-quality sequences?",
+        "answer": "<25",
+        "quote": "Poor-quality sequences were filtered based on sequences less than 200 or greater than 1000 base pairs, missing or mean quality score <25, or mismatched barcode and primer sequences.",
+        "location": "Methods and Materials, Sequence data processing and taxonomic assignment",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-018",
+        "names_paper": true
+      },
+      {
+        "question": "In the yeast scRNA-seq paper I have on barcoded TF knockouts, what was the median number of distinct genes they detected per cell in YPD?",
+        "answer": "695",
+        "quote": "695",
+        "location": "Results, Single-Cell RNA sequencing of pooled libraries in diverse growth conditions",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-011",
+        "names_paper": false
+      },
+      {
+        "question": "What concentration of TALEN mRNA did they inject into the single-cell embryos in Eve et al. 2017?",
+        "answer": "60 ng/nl",
+        "quote": "1 nl containing 60 ng/nl of each TALEN mRNA was injected into single-cell Tg(fli1a:egfp)y1 embryos.",
+        "location": "Materials and methods, TALEN synthesis and mutagenesis",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-035",
+        "names_paper": true
+      },
+      {
+        "question": "What internal standard did they use to calculate the PLFA amounts in the grassland soil study?",
+        "answer": "PLFA 19:0",
+        "quote": "Peak areas and the resulting amount of PLFA were calculated relative to the internal standard PLFA 19:0.",
+        "location": "Materials and Methods, Soil sampling and phospholipid fatty acid (PLFA) analysis",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-029",
+        "names_paper": false
+      },
+      {
+        "question": "I need to replicate the villous core isolation from Boss et al. 2022. What exact enzyme concentrations did they use in their digest solution?",
+        "answer": "1 mg/mL Dispase II, 0.5 mg/mL Collagenase A and 1.5 mg/mL DNAse l",
+        "quote": "1 mg/mL Dispase II, 0.5 mg/mL Collagenase A and 1.5 mg/mL DNAse l",
+        "location": "Materials and methods, Isolation of placental villous core cells for ex vivo phenotyping",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-030",
+        "names_paper": true
+      },
+      {
+        "question": "In my paper on the Rv0158 transcriptional regulator in Mtb, what exact conserved binding motif did they identify from the ChIP-Seq analysis?",
+        "answer": "YGGCGGBGMCGGCGG",
+        "quote": "the conserved binding motif for Rv0158 was found to be YGGCGGBGMCGGCGG",
+        "location": "Results, section 'Rv0158 binds methylmalonyl-CoA and associates with the genomic regions involved in propionate metabolism'",
+        "from_table_or_figure": false,
+        "type": "needle",
+        "paper_key": "bio-034",
+        "names_paper": false
+      }
+    ],
+    "multi_hop": [
+      {
+        "type": "multi_hop",
+        "question": "In my CRISPR genome editing papers, what specific visible phenotypes were used as markers of editing efficiency in the zebrafish and C. elegans models?",
+        "answer": "In the zebrafish model, editing efficiency was assessed using eye pigmentation defects and cardia bifida (a two-hearts phenotype). In the C. elegans model, it was assessed using hypercontracted and uncoordinated phenotypes, as well as dumpy or roller phenotypes.",
+        "key_facts": [
+          {
+            "fact": "In zebrafish, CRISPR editing efficiency was visually assessed using eye pigmentation defects and cardia bifida.",
+            "paper_key": "bio-006"
+          },
+          {
+            "fact": "In C. elegans, CRISPR editing efficiency was visually assessed using hypercontracted, uncoordinated, dumpy, and roller phenotypes.",
+            "paper_key": "bio-004"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-004",
+          "bio-006"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-006",
+            "quote": "We chose the two genes, tyrosinase (tyr) and spns2, because the disruption of these genes results in obvious embryonic abnormalities. The disruption of tyr results in pigmentation defects in the eye [ 28]. The disruption of spns2, which is a transporter of the lipid mediator sphingosine-1-phosphate (S1P), causes cardiac progenitor migration defects, resulting in the two-hearts phenotype known as cardia bifida",
+            "location": "Results, Multiple efficient genome modifications by the crRNAs, tracrRNA and Cas9 protein complex"
+          },
+          {
+            "paper_key": "bio-004",
+            "quote": "In addition, the CRISPR injection mix included a sgRNA and repair template designed to generate a GOF mutation in the co-CRISPR gene unc-58 (Fig 1A). This was used as a CRISPR efficiency marker based on the hypercontraction and uncoordinated phenotype that results from the mutation.",
+            "location": "Results, The use of co-CRISPR genes facilitated the generation of a precise nlg-1 edit"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my papers finds an Alistipes CRISPR in over half of human stool samples, but my African cohort study found an Alistipes OTU was absent from humans; which host was it specific to?",
+        "answer": "In the African cohort study, the Alistipes OTU was specific to cattle.",
+        "key_facts": [
+          {
+            "fact": "A CRISPR initially identified from Alistipes shahii was found in more than half of human gut-related samples.",
+            "paper_key": "bio-007"
+          },
+          {
+            "fact": "An Alistipes OTU was found to be specific to cattle and absent from humans in the African cohort study.",
+            "paper_key": "bio-019"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-007",
+          "bio-019"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-007",
+            "quote": "AshahL36, which was initially identified from Alistipes shahii WAL 8301, was found in more than half of gut-related samples (96 out of 147 samples).",
+            "location": "Results, CRISPRs have diverse distributions across human body sites and individuals"
+          },
+          {
+            "paper_key": "bio-019",
+            "quote": "Only 2 OTUs within the abundant Bacteroidetes shown in Table2 were specific to cattle; Unclassified_Porphyromonadaceae_863 and Alistipes_850.",
+            "location": "Results"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my CRISPR genome editing papers, what were the mutation rates reported for the most efficient RNA aptamer-assisted construct in T1 plants and the most efficient sgRNA targeting quiescent viral genomes?",
+        "answer": "The most efficient RNA aptamer-assisted construct (3WJ-4 × Bro/Cas9) achieved a mutation rate of 37.5% in T1 plants, while the most efficient sgRNA targeting quiescent viral genomes (UL30-5) showed a mean indel mutation frequency of 59.3%.",
+        "key_facts": [
+          {
+            "fact": "The 3WJ-4 × Bro/Cas9 construct achieved a mutation rate of 37.5% in T1 plants.",
+            "paper_key": "bio-003"
+          },
+          {
+            "fact": "The UL30-5 sgRNA target site had the highest indel mutation frequency in quiescent viral genomes at a mean of 59.3%.",
+            "paper_key": "bio-024"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-003",
+          "bio-024"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-003",
+            "quote": "For the 3WJ-4 × Bro/Cas9 construct, a significantly higher mutation rate was observed, with 37.5% (21 out of 56) of T1 plants showing detectable mutations",
+            "location": "Efficient generation of gene-edited T1 plants using RAA/Cas9"
+          },
+          {
+            "paper_key": "bio-024",
+            "quote": "The UL30-5 sgRNA target site showed the highest indel mutation frequency (mean = 59.3 ± 26.85% SD) compared to the other sgRNA target sites with detectable editing frequencies",
+            "location": "CRISPR/Cas9 induces indel mutations in quiescent HSV-1 genomes"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "In my gut microbiome papers, what was the reported relative abundance range in human samples for the bacterial phylum that was found to be less abundant in women?",
+        "answer": "14–83%",
+        "key_facts": [
+          {
+            "fact": "The gut microbiome in women is characterized by a lower abundance of the phylum Bacteroidetes.",
+            "paper_key": "bio-018"
+          },
+          {
+            "fact": "In human samples, the relative abundance of Bacteroidetes ranged between 14–83%.",
+            "paper_key": "bio-019"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-018",
+          "bio-019"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-018",
+            "quote": "The gut microbiome in women was characterized by a lower abundance of Bacteroidetes (p=0.03).",
+            "location": "Abstract"
+          },
+          {
+            "paper_key": "bio-019",
+            "quote": "Among the human samples there were substantial differences in the relative proportions of these phyla, ranging between 14–83% Bacteroidetes and 15–77% Firmicutes.",
+            "location": "Results"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Across my CRISPR papers, what two distinct approaches are shown to accelerate the kinetics or early initiation of Cas9-mediated genome editing?",
+        "answer": "Delivering Cas9 as a recombinant protein rather than mRNA (to avoid translational delay), and fusing Cas9 to the DNA polymerase delta subunit 3 (POLD3) to speed up its dissociation from the cut site.",
+        "key_facts": [
+          {
+            "fact": "Delivering Cas9 as a recombinant protein rather than mRNA induces genome modifications faster.",
+            "paper_key": "bio-006"
+          },
+          {
+            "fact": "Fusing Cas9 to POLD3 speeds up the kinetics of Cas9 DNA binding and dissociation, allowing for the rapid initiation of DNA repair.",
+            "paper_key": "bio-002"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-002",
+          "bio-006"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-006",
+            "quote": "the crRNAs-tracrRNA-Cas9 protein complex also induced genome modifications faster than those induced by the crRNAs-tracrRNA-Cas9 mRNA complex.",
+            "location": "Results: Time course analysis of the genome modifications induced by Cas9 protein and Cas9 mRNA"
+          },
+          {
+            "paper_key": "bio-002",
+            "quote": "We identify Cas9- POLD3 fusion that enhances editing at the early time points by speeding up the kinetics of Cas9 DNA binding and dissociation, allowing the rapid initiation of DNA repair.",
+            "location": "Abstract"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Based on my QC pipeline paper, how does the clustering accuracy of the dimension reduction method used to visualize cell clusters in my ovarian cancer study compare to SIMLR on datasets with a small number of reads per cell?",
+        "answer": "SIMLR produces more accurate clustering results than t-SNE (the method used for visualization in the ovarian cancer study) on datasets with a small number of reads per cell.",
+        "key_facts": [
+          {
+            "fact": "T-distributed stochastic neighbor embedding (tSNE) was used for the visualization of cell clusters in the ovarian cancer study.",
+            "paper_key": "bio-012"
+          },
+          {
+            "fact": "SIMLR shows more accurate clustering results than t-SNE on datasets with a small number of reads per cell.",
+            "paper_key": "bio-010"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-010",
+          "bio-012"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-012",
+            "quote": "T-distributed stochastic neighbor embedding (tSNE) was used for visualization of the cell clusters.",
+            "location": "Materials and methods > Data analysis"
+          },
+          {
+            "paper_key": "bio-010",
+            "quote": "SIMLR shows more accurate clustering results than t-SNE on the datasets with small number of reads per cell and comparable clustering results on the datasets with large number of reads per cell.",
+            "location": "Results and discussion > Dr.seq2 overview"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my papers shows that the richness of a specific bacterial phylum is negatively correlated with the number of awakenings during sleep. According to my other work, which specific source of dietary fiber is associated with a greater abundance of this phylum?",
+        "answer": "Fiber from beans",
+        "key_facts": [
+          {
+            "fact": "Richness within the Actinobacteria phylum is negatively correlated with the number of awakenings during sleep.",
+            "paper_key": "bio-015"
+          },
+          {
+            "fact": "Fiber from beans is associated with a greater abundance of Actinobacteria.",
+            "paper_key": "bio-018"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-015",
+          "bio-018"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-015",
+            "quote": "Our study also found that the richness within the Actinobacteria phylum was negatively correlated with the number of awakenings.",
+            "location": "Discussion"
+          },
+          {
+            "paper_key": "bio-018",
+            "quote": "Fiber from beans and from fruits and vegetables were associated, respectively, with greater abundance of Actinobacteria (p=0.006 and false discovery rate adjusted q=0.05) and Clostridia (p=0.009 and false discovery rate adjusted q=0.09).",
+            "location": "Abstract"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "Between my single-cell transcriptomics studies, which studied organism yielded the highest number of individual cells after quality control and doublet removal, and what was that final cell count?",
+        "answer": "The study on budding yeast (Saccharomyces cerevisiae) yielded the highest number, recovering a total of 38,225 individual cells.",
+        "key_facts": [
+          {
+            "fact": "The single-cell transcriptomics study on mouse enthesis development yielded high-quality data from 8,368 single cells after eliminating doublets and dead cells.",
+            "paper_key": "bio-008"
+          },
+          {
+            "fact": "The single-cell transcriptomics study on budding yeast recovered 38,225 individual cells after quality control and doublet removal.",
+            "paper_key": "bio-011"
+          },
+          {
+            "fact": "The yeast study yielded a higher number of post-QC cells (38,225) compared to the mouse study (8,368).",
+            "paper_key": "bio-011"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-008",
+          "bio-011"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-008",
+            "quote": "After the elimination of doublets, dead, and apoptotic cells, blood cells (erythrocytes and progenitors), endothelial cells, immune cells (B cells and T cells), myeloid cells, and growth plate chondrocytes, we got high- quality transcriptomic data from 8368 single cells",
+            "location": "Results; Unbiased clustering identified known cell populations in postnatal enthesis development"
+          },
+          {
+            "paper_key": "bio-011",
+            "quote": "Following sequence processing, quality control, removal of doublets, and assigning metadata, we recovered 83,703,440 transcript counts from a total of 38,225 individual cells.",
+            "location": "Results; Single-Cell RNA sequencing of pooled libraries in diverse growth conditions"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my papers describes a specific bacterial phylum as a marker of intestinal disease; what was the mean relative abundance of this phylum in the wild baboons from my other study?",
+        "answer": "13.0%",
+        "key_facts": [
+          {
+            "fact": "The bacterial phylum Proteobacteria is described as a marker of intestinal disease.",
+            "paper_key": "bio-016"
+          },
+          {
+            "fact": "The mean relative abundance of the phylum Proteobacteria in the wild baboon gut microbiota was 13.0%.",
+            "paper_key": "bio-020"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-016",
+          "bio-020"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-016",
+            "quote": "Proteobacteria, which are markers of intestinal disease, showed significantly increased abundance in these groups",
+            "location": "Discussion"
+          },
+          {
+            "paper_key": "bio-020",
+            "quote": "The taxa we found comprised a typical primate gut microbiota, dominated by the phyla Firmicutes (mean ± SD = 42.2% ± 8.4%), Proteobacteria (13.0% ± 2.8%), Actinobacteria (9.4% ± 4.6%), and Bacteroidetes (7.3% ± 2.4%)",
+            "location": "Results"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "One of my papers uses a specific transcription factor as a marker for H1/H9 cells; how does this gene's expression change during zebrafish PGC development?",
+        "answer": "The expression of this gene (NANOG) decreases as development progresses, becoming very low (just slightly above zero) by 24 hours post-fertilization.",
+        "key_facts": [
+          {
+            "fact": "NANOG is identified as a marker gene for H1/H9 cells.",
+            "paper_key": "bio-013"
+          },
+          {
+            "fact": "In zebrafish PGCs, the expression of Nanog decreases with the progression of development.",
+            "paper_key": "bio-009"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-009",
+          "bio-011",
+          "bio-013"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-013",
+            "quote": "S5 Fig demonstrates the expression of two cell subtype marker genes GATA6, a marker gene of DE cells, and NANOG, a marker gene of H1/H9 cells [26]",
+            "location": "Results > Restoration of cell subtype separation"
+          },
+          {
+            "paper_key": "bio-009",
+            "quote": "In this study, the expression of Sox2 was too low to be detected, and expression of Sox19b/Sox3/Pou5f3/Nanog decreased with the progression of development (S4 Fig). Especially at 24 hpf, the expression of Pou5f3/Nanog was very low, just slightly above zero.",
+            "location": "Results and discussion > Comparison of transcriptomes at different PGC developmental stages"
+          }
+        ]
+      },
+      {
+        "type": "multi_hop",
+        "question": "My study on gut metabolite cycling used exclusively subjects of one specific sex; according to my human gut microbiome data, which bacterial phylum is significantly less abundant in that sex?",
+        "answer": "Bacteroidetes",
+        "key_facts": [
+          {
+            "fact": "The experiments investigating how the microbiome regulates gut metabolite cycling were performed exclusively on female subjects (female flies).",
+            "paper_key": "bio-017"
+          },
+          {
+            "fact": "In the human gut microbiome, women (females) have a significantly lower abundance of the phylum Bacteroidetes compared to men.",
+            "paper_key": "bio-018"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-007",
+          "bio-017",
+          "bio-018"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-017",
+            "quote": "Fly female guts were dissected on the fifth day at ZT0, ZT6, ZT12, and ZT18 within a 12:12 light- dark (LD) cycle.",
+            "location": "Methods and materials > Diets preparation and sample collection"
+          },
+          {
+            "paper_key": "bio-018",
+            "quote": "The gut microbiome in women was characterized by a lower abundance of Bacteroidetes (p=0.03).",
+            "location": "Abstract"
+          }
+        ]
+      }
+    ],
+    "scoped": [
+      {
+        "type": "scoped",
+        "question": "Both of these papers in my library mention GFP or its variants in their CRISPR workflows—how do their applications of it differ?",
+        "answer": "One paper uses a GFP variant (SEP) as a knock-in tag to label endogenous synaptic proteins, while the other uses a conventional GFP reporter as a baseline to demonstrate that their novel RNA aptamer system yields higher editing efficiency.",
+        "key_facts": [
+          {
+            "fact": "One paper uses the GFP variant Super Ecliptic pHluorin (SEP) as a knock-in tag.",
+            "paper_key": "bio-005"
+          },
+          {
+            "fact": "The other paper compares its novel RNA aptamer system against a conventional GFP/Cas9 system.",
+            "paper_key": "bio-003"
+          },
+          {
+            "fact": "The RNA aptamer system achieved a higher mutation rate than the conventional GFP/Cas9 system.",
+            "paper_key": "bio-003"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-003",
+          "bio-005"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-005",
+            "quote": "we have used TKIT to KI Super Ecliptic pHluorin (SEP), a pH dependent GFP variant",
+            "location": "Introduction"
+          },
+          {
+            "paper_key": "bio-003",
+            "quote": "achieved a 78.6% increase in the T1 mutation rate compared to GFP/Cas9",
+            "location": "Abstract"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "bio-003",
+          "bio-005"
+        ]
+      },
+      {
+        "type": "scoped",
+        "question": "Which dimensionality reduction methods do these two papers use to cluster and visualize their single-cell RNA-seq data?",
+        "answer": "The Dr.seq2 pipeline supports PCA, t-SNE, and SIMLR for dimensionality reduction, while the ovarian cancer study uses PCA to identify cell clusters and t-SNE to visualize them.",
+        "key_facts": [
+          {
+            "fact": "The Dr.seq2 pipeline supports PCA, t-SNE, and SIMLR for dimension reduction.",
+            "paper_key": "bio-010"
+          },
+          {
+            "fact": "The ovarian cancer study uses principal component analysis (PCA) to capture variance and t-distributed stochastic neighbor embedding (tSNE) to visualize the resulting cell clusters.",
+            "paper_key": "bio-012"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-010",
+          "bio-012"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-010",
+            "quote": "However, almost all data types are now supported, and more dimension reduction methods, including PCA, t-SNE and SIMLR[35], are supported.",
+            "location": "Results and discussion > QC and analysis workflow"
+          },
+          {
+            "paper_key": "bio-012",
+            "quote": "A principal component analysis of the most variable genes was performed and an elbow plot was used to select the principal components (PCs) capturing the most variance in the dataset. These PCs were used as edge weights in an unsupervised graph-based clustering to identify cell clusters. T-distributed stochastic neighbor embedding (tSNE) was used for visualization of the cell clusters.",
+            "location": "Materials and methods > Data analysis"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "bio-010",
+          "bio-012"
+        ]
+      },
+      {
+        "type": "scoped",
+        "question": "Do both of these papers analyze human stool samples to study the gut microbiome?",
+        "answer": "Yes, both papers analyze human stool or fecal samples to investigate the composition of the gut microbiome.",
+        "key_facts": [
+          {
+            "fact": "One paper analyzes 148 stool samples from the Human Microbiome Project to identify CRISPR loci.",
+            "paper_key": "bio-007"
+          },
+          {
+            "fact": "The other paper analyzes human fecal samples collected from a village in Uganda to compare gut microbiota.",
+            "paper_key": "bio-019"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-007",
+          "bio-019"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-007",
+            "quote": "CRISPR SmutaL36 was only found in a small proportion of samples from other body locations, where streptococcus rarely exists ( e.g., 4 of 148 stool samples, and none of the posterior fornix datasets).",
+            "location": "Results > Targeted assembly improves the characterization of CRISPRs"
+          },
+          {
+            "paper_key": "bio-019",
+            "quote": "Faecal samples were collected from people from the village of Bugoto, on the shoreline of Lake Victoria, Mayuge District, Uganda.",
+            "location": "Materials and Methods > Sampling and Ethics Statement"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "bio-007",
+          "bio-019"
+        ]
+      },
+      {
+        "type": "scoped",
+        "question": "Both of these papers use T7 RNA polymerase for in vitro transcription—what specific RNA molecules are they synthesizing?",
+        "answer": "One paper synthesizes fluorescent RNA aptamers to characterize their in vitro properties before using them as Cas9 transcriptional reporters in plants. The other paper synthesizes reverse-complementary gRNAs (rc-gRNAs) to form Cas9 ribonucleoproteins that selectively deplete specific plasmids from pooled CRISPR libraries.",
+        "key_facts": [
+          {
+            "fact": "One paper uses a T7 transcription kit to synthesize RNA aptamers in vitro.",
+            "paper_key": "bio-003"
+          },
+          {
+            "fact": "The other paper uses T7 RNA polymerase to synthesize gRNAs in vitro.",
+            "paper_key": "bio-001"
+          }
+        ],
+        "required_paper_keys": [
+          "bio-001",
+          "bio-003"
+        ],
+        "evidence": [
+          {
+            "paper_key": "bio-003",
+            "quote": "The in vitro transcription reaction was performed using the In vitro Transcription T7 Kit according to the manufacturer’s protocol.",
+            "location": "Materials and methods > In vitro transcription and physicochemical assay of aptamers"
+          },
+          {
+            "paper_key": "bio-001",
+            "quote": "gRNAs were synthesized in vitro using T7 RNA polymerase.",
+            "location": "Materials and methods > Purification of Cas9 proteins and in vitro transcription of rc-gRNAs"
+          }
+        ],
+        "pattern": "compare",
+        "answer_kind": "facts",
+        "mentioned_paper_keys": [
+          "bio-003",
+          "bio-001"
+        ]
+      },
+      {
+        "question": "I'm setting up a TALEN microinjection based on this paper. What concentration of mRNA did they inject per embryo?",
+        "answer": "1 nl containing 60 ng/nl of each TALEN mRNA",
+        "quote": "1 nl containing 60 ng/nl of each TALEN mRNA",
+        "location": "Materials and methods, TALEN synthesis and mutagenesis",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "bio-035",
+        "mentioned_paper_keys": [
+          "bio-035"
+        ]
+      },
+      {
+        "question": "What resolution and how many principal components did they use for the initial Louvain clustering in this paper?",
+        "answer": "50 PCs and a resolution of 2.4",
+        "quote": "with 50 PCs selected and resolution set to 2.4",
+        "location": "Materials and methods, Dimensionality reduction, clustering, and DEGs analysis",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "bio-008",
+        "mentioned_paper_keys": [
+          "bio-008"
+        ]
+      },
+      {
+        "question": "I'm implementing the G2S3 algorithm from this paper; what is the default number of random walk steps they use to avoid over-smoothing?",
+        "answer": "A one-step random walk (t = 1)",
+        "quote": "By default, G2S3 takes a one-step random walk (t = 1) to avoid over-smoothing.",
+        "location": "Materials and methods, G2S3 algorithm",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "bio-013",
+        "mentioned_paper_keys": [
+          "bio-013"
+        ]
+      },
+      {
+        "question": "How many satellite cells did they transplant per TA muscle for the in vivo engraftment assay in this paper?",
+        "answer": "500",
+        "quote": "500 CAV1- and CAV1+ satellite cells were transplanted into the tibialis anterior (TA) of pre-irradiated NOD scid gamma (NSG) mice",
+        "location": "Results, Engraftment capacity after transplantation resides within the CAV1+ satellite cell subpopulation",
+        "from_table_or_figure": false,
+        "type": "scoped",
+        "pattern": "single",
+        "answer_kind": "facts",
+        "paper_key": "bio-014",
+        "mentioned_paper_keys": [
+          "bio-014"
+        ]
+      }
+    ],
+    "visual": [
+      {
+        "feasible": true,
+        "figure_label": "Figure 8",
+        "visual_kind": "plot",
+        "what_to_read": "The specific peak percentage of OCR for the rv0158 KO strain after propionate and CCCP addition, which the text only describes qualitatively as 'more than WT'.",
+        "question": "In the 2023 paper by Shee et al., what approximate peak oxygen consumption rate does the rv0158 knockout strain reach relative to baseline after adding propionate and CCCP?",
+        "answer": "The knockout strain reaches a peak oxygen consumption rate of about 450% of its baseline.",
+        "key_facts": [
+          "The peak oxygen consumption rate of the rv0158 KO strain after propionate and CCCP addition is between 400% and 500% of baseline."
+        ],
+        "type": "visual",
+        "paper_key": "bio-034",
+        "page": 16,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 2",
+        "visual_kind": "heatmap",
+        "what_to_read": "The heatmap visually contrasts the overall presence of significant correlations for richness versus diversity across all phyla, a global summary that the text does not explicitly state.",
+        "question": "In the Smith et al. 2019 paper, does bacterial richness or diversity show a broader pattern of significant correlations with the tested sleep and cognition metrics?",
+        "answer": "Richness shows a broader pattern, as it has significant correlations across all four phyla, while diversity only shows significant correlations within Bacteroidetes.",
+        "key_facts": [
+          "Richness has at least one significant correlation in all four evaluated phyla.",
+          "Diversity only shows significant correlations for the Bacteroidetes phylum."
+        ],
+        "type": "visual",
+        "paper_key": "bio-015",
+        "page": 7,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 7",
+        "visual_kind": "image table",
+        "what_to_read": "The position of the homoduplex bands relative to the base pair ladder on the left, which is not stated in the text or caption.",
+        "question": "In one of my papers there's a heteroduplex mobility assay gel comparing multiplexed crRNAs versus gRNAs for Cas9 editing. Roughly what size are the expected homoduplex bands for the spns2 and s1pr2 loci?",
+        "answer": "The expected homoduplex is between 150 and 200 bp for the spns2 locus, and between 100 and 150 bp for the s1pr2 locus.",
+        "key_facts": [
+          "The spns2 locus homoduplex is between 150 and 200 bp.",
+          "The s1pr2 locus homoduplex is between 100 and 150 bp."
+        ],
+        "type": "visual",
+        "paper_key": "bio-006",
+        "page": 11,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 3",
+        "visual_kind": "chart",
+        "what_to_read": "The specific numerical values for the thrashing rates of the N2 and unc-58 CRISPR mutant strains, which the text and caption only describe qualitatively as 'significantly lower'.",
+        "question": "In the Rawsthorne-Manning et al. 2022 paper, what are the actual thrashing rates for the N2 control and the unc-58 CRISPR mutant?",
+        "answer": "The N2 control worms exhibit about 45 to 50 thrashes per 30 seconds, while the unc-58 CRISPR mutant has a reduced rate of about 35 to 40 thrashes per 30 seconds.",
+        "key_facts": [
+          "The N2 control strain exhibits about 45 to 50 thrashes per 30 seconds.",
+          "The unc-58 CRISPR mutant exhibits about 35 to 40 thrashes per 30 seconds."
+        ],
+        "type": "visual",
+        "paper_key": "bio-004",
+        "page": 9,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 3",
+        "visual_kind": "plot",
+        "what_to_read": "The specific plateau value of the Shannon index for overweight/obese women on the rarefaction curve, which the text only describes qualitatively as 'lower' without providing the number.",
+        "question": "I have a paper on the gut microbiome with alpha rarefaction curves split by sex and BMI. Roughly what Shannon diversity index does the curve for overweight and obese women plateau at?",
+        "answer": "The curve for overweight and obese women plateaus at a Shannon diversity index of approximately 5.",
+        "key_facts": [
+          "The Shannon diversity index for overweight and obese women plateaus at about 5 (between 4.8 and 5.2)."
+        ],
+        "type": "visual",
+        "paper_key": "bio-018",
+        "page": 8,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 2",
+        "visual_kind": "plot",
+        "what_to_read": "The specific clustering outcomes (continuous vs. separated into two groups) for the 10x genomics data under PCA and SIMLR, which are only shown visually.",
+        "question": "In the Dr.seq2 paper by Zhao et al., how does the clustering of the 10x genomics dataset differ when using PCA versus SIMLR?",
+        "answer": "PCA leaves the 10x genomics cells in a single continuous distribution, whereas SIMLR clearly resolves them into two distinct clusters.",
+        "key_facts": [
+          "PCA leaves the 10x genomics cells in a single continuous distribution.",
+          "SIMLR resolves the 10x genomics cells into two distinct clusters."
+        ],
+        "type": "visual",
+        "paper_key": "bio-010",
+        "page": 7,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 6",
+        "visual_kind": "image table",
+        "what_to_read": "The immunoblot shows that the UL30-5 guide RNA reduces the expression of gD and TK proteins in the -PAA condition compared to the Cas9-only control, which is not mentioned in the text.",
+        "question": "I recall a paper on CRISPR editing of HSV with a western blot of viral proteins at 10 hours post-infection, tested with and without PAA. Without PAA, how does the UL30-5 guide RNA affect gD and TK protein levels?",
+        "answer": "In the absence of PAA, the UL30-5 guide RNA visibly reduces the protein levels of both gD and TK compared to the Cas9-only control.",
+        "key_facts": [
+          "Without PAA, gD protein expression is reduced in the presence of the UL30-5 guide RNA compared to the Cas9-only control.",
+          "Without PAA, TK protein expression is reduced in the presence of the UL30-5 guide RNA compared to the Cas9-only control."
+        ],
+        "type": "visual",
+        "paper_key": "bio-024",
+        "page": 12,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 2",
+        "visual_kind": "plot",
+        "what_to_read": "The specific maximum values on the x-axes for the transcript counts of each gene, which are not detailed in the text or caption.",
+        "question": "In the Jackson et al. 2020 paper, how do the maximum detected transcript counts per cell compare between the glycolytic genes (ENO2, PDC1) and the respiration gene (ADH2)?",
+        "answer": "The histograms show that the glycolytic genes ENO2 and PDC1 reach up to about 40 transcripts per cell, whereas the respiration gene ADH2 reaches a maximum of only 20 transcripts per cell.",
+        "key_facts": [
+          "ENO2 and PDC1 transcript counts reach a maximum of about 40 per cell.",
+          "ADH2 transcript counts reach a maximum of about 20 per cell."
+        ],
+        "type": "visual",
+        "paper_key": "bio-011",
+        "page": 7,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 5",
+        "visual_kind": "plot",
+        "what_to_read": "The axis labels of the final negative selection FACS plot in Panel A show CD34 and CD31 being plotted against each other, which is not detailed in the text.",
+        "question": "In one of my papers on placental stromal cells, there's a figure showing the FACS gating strategy used for isolation. What two markers are plotted against each other in the final negative selection step before gating for the mesenchymal populations?",
+        "answer": "The final negative selection step plots CD34 against CD31.",
+        "key_facts": [
+          "The final negative selection plot has CD34 on one axis.",
+          "The final negative selection plot has CD31 on the other axis."
+        ],
+        "type": "visual",
+        "paper_key": "bio-030",
+        "page": 11,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 1. Identified cell clusters across nine patients with fourteen samples.",
+        "visual_kind": "plot",
+        "what_to_read": "The visual separation of the primary (red) and metastatic (yellow) fibroblast clusters in the t-SNE plot, which is not explicitly detailed in the text.",
+        "question": "In the Shih et al. 2018 single-cell paper, does the t-SNE plot show primary and metastatic fibroblasts clustering together or separating?",
+        "answer": "They separate into distinct, non-overlapping clusters within the Fibroblasts/Stroma region.",
+        "key_facts": [
+          "Primary and metastatic fibroblasts form separate clusters",
+          "Both clusters are located in the Fibroblasts/Stroma region"
+        ],
+        "type": "visual",
+        "paper_key": "bio-012",
+        "page": 5,
+        "pattern": "interpretation"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Figure 1",
+        "visual_kind": "plot",
+        "what_to_read": "The axis along which the two groups separate (PCoA 1) and the specific percentage of variance it explains for the KEGG orthologs (50.1%), which are only found in the axis labels and visual distribution of the data points.",
+        "question": "I'm looking for a figure in a baboon gut microbiome paper that shows a map of two groups' home ranges next to their diet bar charts and PCoA plots. In the PCoA plot for KEGG enzymes, along which axis do the two groups primarily separate, and what percentage of variance does that axis explain?",
+        "answer": "The two groups separate primarily along PCoA 1, which explains 50.1% of the variance for the KEGG enzymes.",
+        "key_facts": [
+          "The groups separate primarily along the PCoA 1 axis.",
+          "PCoA 1 explains 50.1% of the variance in the KEGG enzyme plot."
+        ],
+        "type": "visual",
+        "paper_key": "bio-020",
+        "page": 4,
+        "pattern": "recall"
+      },
+      {
+        "feasible": true,
+        "figure_label": "Fig 7",
+        "visual_kind": "heatmap",
+        "what_to_read": "The heatmap visually ranks all methods in the 'Overall' column, showing MAGIC and SAUCIE as the only two with the lowest possible score (white), a specific bottom-tier pairing not explicitly stated in the text.",
+        "question": "In the summary heatmap from Wu et al. 2021, which two imputation methods show the poorest overall performance?",
+        "answer": "MAGIC and SAUCIE show the poorest overall performance.",
+        "key_facts": [
+          "The 'Overall' column displays MAGIC and SAUCIE with the lightest color (white), indicating the lowest performance rank."
+        ],
+        "type": "visual",
+        "paper_key": "bio-013",
+        "page": 14,
+        "pattern": "interpretation"
+      }
+    ],
+    "conversation": [
+      {
+        "type": "conversation",
+        "question": "Which of my papers describe new methods to improve precise CRISPR knock-in or HDR efficiency?",
+        "length": 3,
+        "seed_cluster": "crispr_genome_editing",
+        "focus_paper_keys": [
+          "bio-005",
+          "bio-002",
+          "bio-006",
+          "bio-003",
+          "bio-001"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers describe new methods to improve precise CRISPR knock-in or HDR efficiency?",
+            "kind": "set",
+            "intent": "Papers describing novel methods or tools to improve precise CRISPR genome editing knock-in or homology-directed repair (HDR) efficiency.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How exactly does the polymerase fusion approach achieve this?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The Cas9-POLD3 fusion accelerates the start of DNA repair by increasing the speed at which Cas9 binds and dissociates from DNA.",
+                "paper_key": "bio-002",
+                "quote": "The fusion enhances editing at the early time points by speeding up the kinetics of Cas9 DNA binding and dissociation, allowing the rapid initiation of DNA repair."
+              }
+            ]
+          },
+          {
+            "question": "And how does the other strategy avoid introducing indels into the target gene?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "It uses two guide RNAs that target the non-coding regions upstream and downstream of the coding sequence.",
+                "paper_key": "bio-005",
+                "quote": "Our approach utilizes two guide RNAs that cut the genomic DNA flanking the coding region of interest"
+              },
+              {
+                "fact": "Because the coding region isn't directly targeted, it is protected from INDEL mutations.",
+                "paper_key": "bio-005",
+                "quote": "This strategy protects from INDEL mutations within the coding region and enables absolute control over the sequence surrounding the KI site."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers link the gut microbiome to circadian rhythms or sleep?",
+        "length": 3,
+        "seed_cluster": "gut_microbiome",
+        "focus_paper_keys": [
+          "bio-018",
+          "bio-017",
+          "bio-019",
+          "bio-015",
+          "bio-020"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers link the gut microbiome to circadian rhythms or sleep?",
+            "kind": "set",
+            "intent": "Papers in the library that investigate the relationship between the gut microbiome and either circadian rhythms or sleep (bio-015, bio-017).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Are there any that look at how social networks affect it?",
+            "kind": "set",
+            "intent": "Papers showing how social networks or social interactions influence the composition of the gut microbiome (bio-020).",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Which bacterial phyla were positively correlated with efficiency in the human one?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Richness and diversity within the Bacteroidetes phylum were positively correlated with sleep efficiency.",
+                "paper_key": "bio-015",
+                "quote": "Our analysis found a positive correlation between sleep efficiency and both the richness (ρ = 0.41, P = 0.05) and diversity (ρ = 0.45, P = 0.03) within the Bacteroidetes."
+              },
+              {
+                "fact": "Richness within the Firmicutes phylum also showed a positive correlation with sleep efficiency.",
+                "paper_key": "bio-015",
+                "quote": "Similar trends were observed when examining the richness, but not diversity, within the Firmicutes phyla. Positive correlations between richness and sleep efficiency (ρ = 0.49, P = 0.02), IL-6 (ρ = 0.52, P = 0.01), and abstract matching correct responses (ρ = 0.51, P = 0.01) were observed."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers use single-cell RNA-seq to study cell differentiation or development?",
+        "length": 5,
+        "seed_cluster": "single_cell_transcriptomics",
+        "focus_paper_keys": [
+          "bio-012",
+          "bio-008",
+          "bio-009",
+          "bio-013",
+          "bio-011"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers use single-cell RNA-seq to study cell differentiation or development?",
+            "kind": "set",
+            "intent": "Papers in the library using single-cell RNA sequencing to study cell differentiation, development, or early progenitor cells.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How many individual cells were sequenced in the yeast study?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The yeast study sequenced 38,285 individual cells across 11 environmental conditions.",
+                "paper_key": "bio-011",
+                "quote": "We pooled diverse transcriptionally barcoded gene deletion mutants in 11 different environmental conditions and determined their expression state by sequencing 38,285 individual cells."
+              }
+            ]
+          },
+          {
+            "question": "And what was the total cell count for the zebrafish one?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "The zebrafish study collected a total of 9 PGCs across 3 developmental stages (6, 11, and 24 hpf).",
+                "paper_key": "bio-009",
+                "quote": "Three PGCs were picked out from one embryo at each developmental stage (6, 11 and 24 hpf), so 9 PGCs were collected in total from 3 stages"
+              }
+            ]
+          },
+          {
+            "question": "Which of the other studies from that initial group looked at mammalian tissues?",
+            "kind": "set",
+            "intent": "Papers in the library using single-cell RNA sequencing to study cell differentiation or development in mammalian tissues, excluding the previously discussed yeast and zebrafish studies.",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What specific postnatal timepoints were sampled in the mouse enthesis paper?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "The mouse enthesis study obtained transcriptomic data from 8368 cells sampled at P1, P7, P11, P14, P18, and P28.",
+                "paper_key": "bio-008",
+                "quote": "we got high- quality transcriptomic data from 8368 single cells, including 1285 P1 cells, 4059 P7 cells, 918 P11 cells, 307 P14 cells, 329 P18 cells, 568 P28 cells, and 897 P28 cells"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers try to improve CRISPR HDR efficiency by fusing Cas9 to DNA repair proteins?",
+        "length": 5,
+        "seed_cluster": "crispr_genome_editing",
+        "focus_paper_keys": [
+          "bio-002",
+          "bio-024",
+          "bio-006",
+          "bio-001",
+          "bio-004"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers try to improve CRISPR HDR efficiency by fusing Cas9 to DNA repair proteins?",
+            "kind": "set",
+            "intent": "Papers describing the fusion of Cas9 to DNA repair proteins to improve homology-directed repair (HDR) efficiency.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which specific construct worked best for them?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The Cas9-POLD3 fusion was the most effective across most tested conditions.",
+                "paper_key": "bio-002",
+                "quote": "The fusion performance was strongly dependent on individual loci, with POLD3 outperforming the other fusions across the majority of the tested conditions"
+              }
+            ]
+          },
+          {
+            "question": "Do I have any papers that deliver Cas9 as a purified protein or RNP instead of using plasmids?",
+            "kind": "set",
+            "intent": "Papers where Cas9 is delivered into the system as a purified recombinant protein or ribonucleoprotein (RNP) complex, rather than being expressed from a plasmid.",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What was the main advantage of the protein over mRNA in the zebrafish one?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "Delivering Cas9 as a protein complex resulted in faster genome modifications compared to mRNA delivery.",
+                "paper_key": "bio-006",
+                "quote": "the crRNAs-tracrRNA-Cas9 protein complex also induced genome modifications faster than those induced by the crRNAs-tracrRNA-Cas9 mRNA complex."
+              }
+            ]
+          },
+          {
+            "question": "Did the fusion study use mRNA or protein delivery for that top construct?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "The top fusions were delivered as mRNA for their final validation experiments.",
+                "paper_key": "bio-002",
+                "quote": "We chose seven Cas9 fusions for the final validation and transfected them as mRNA to human hTERT immortalized fibroblast lines (BJ- 5ta)"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at how diet affects the gut microbiome?",
+        "length": 8,
+        "seed_cluster": "gut_microbiome",
+        "focus_paper_keys": [
+          "bio-017",
+          "bio-018",
+          "bio-020",
+          "bio-007",
+          "bio-019"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at how diet affects the gut microbiome?",
+            "kind": "set",
+            "intent": "bio-017, bio-018",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Which of those used an invertebrate model?",
+            "kind": "set",
+            "intent": "bio-017",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How did time-restricted feeding affect the metabolite cycles there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Timed feeding increased the number of cycling metabolites in both germ-free and microbiome-containing flies.",
+                "paper_key": "bio-017",
+                "quote": "timed feeding significantly increased the number of metabolites cycling in germ- free and microbiome- containing flies"
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers look at wild or semi-wild primates?",
+            "kind": "set",
+            "intent": "bio-019, bio-020",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the baboon one, how much of the microbiome variation was explained by social group?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "Social group membership explained 18.6% of the global variation in gut microbial species composition across 48 individuals.",
+                "paper_key": "bio-020",
+                "quote": "Across all 48 individuals, social group membership explained 18.6% of global variation in gut microbial species composition"
+              }
+            ]
+          },
+          {
+            "question": "Did they control for relatedness when calculating that?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4,
+              5
+            ],
+            "key_facts": [
+              {
+                "fact": "Social group remained a strong predictor of taxonomic composition even after controlling for genetic relatedness.",
+                "paper_key": "bio-020",
+                "quote": "social group remained a strong and significant predictor of taxonomic and enzyme gene ortholog composition even after controlling for genetic relatedness"
+              }
+            ]
+          },
+          {
+            "question": "In the other one from my first question, what specific fiber sources were associated with microbial changes?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "Fiber from beans and from fruits and vegetables were associated with greater abundance of Actinobacteria and Clostridia.",
+                "paper_key": "bio-018",
+                "quote": "Fiber from beans and from fruits and vegetables were associated, respectively, with greater abundance of Actinobacteria (p=0.006 and false discovery rate adjusted q=0.05) and Clostridia"
+              }
+            ]
+          },
+          {
+            "question": "Did they find any sex differences?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "The gut microbiome in women was characterized by a lower abundance of Bacteroidetes.",
+                "paper_key": "bio-018",
+                "quote": "The gut microbiome in women was characterized by a lower abundance of Bacteroidetes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers present computational methods for single-cell RNA-seq data?",
+        "length": 8,
+        "seed_cluster": "single_cell_transcriptomics",
+        "focus_paper_keys": [
+          "bio-012",
+          "bio-014",
+          "bio-023",
+          "bio-008",
+          "bio-013"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers present computational methods for single-cell RNA-seq data?",
+            "kind": "set",
+            "intent": "Papers presenting computational methods, pipelines, or benchmarking for single-cell RNA-seq data",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How does the imputation tool evaluate cell subtype separation?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The imputation method evaluated cell subtype separation by calculating the ratio of average inter-subtype to intra-subtype distance using the top 50 principal components.",
+                "paper_key": "bio-013",
+                "quote": "To quantify the performance in separating these cell subtypes, we calculated the ratio of average inter-subtype distance to average intra-subtype distance using the top K principal components (PCs) of the data before and after imputation, for K = 1,. . .,50."
+              }
+            ]
+          },
+          {
+            "question": "Do I have any studies applying these sequencing techniques to human muscle?",
+            "kind": "set",
+            "intent": "Papers applying single-cell RNA sequencing to human muscle tissue",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What surface markers did they use to isolate the stem cells there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "The study isolated human satellite cells using the surface markers CXCR4, CD29, and CD56.",
+                "paper_key": "bio-014",
+                "quote": "we performed single cell RNA sequencing on highly purified CXCR4+/CD29+/CD56+ human satellite cells"
+              }
+            ]
+          },
+          {
+            "question": "Did they find any new subpopulations using that approach?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              3,
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "They identified a new subpopulation of human muscle stem cells marked by the addition of CAV1.",
+                "paper_key": "bio-014",
+                "quote": "New surface marker combinations were enriched in transcriptional subclusters, including a subpopulation of Hu-MuSCs marked by CXCR4/CD29/CD56/CAV1 (CAV1+)."
+              }
+            ]
+          },
+          {
+            "question": "Which of the computational papers from earlier tested their tool on human embryonic stem cells?",
+            "kind": "set",
+            "intent": "Papers presenting computational methods for single-cell RNA-seq data that evaluated their tool on human embryonic stem cells",
+            "refers_to": [
+              1
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "Which specific dataset did they use for that?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "They used the Chu dataset, which contains human embryonic stem cell-derived progenitors from seven known subtypes.",
+                "paper_key": "bio-013",
+                "quote": "The second category was used to evaluate the method performance in separating different cell types and includes the Chu dataset of human embryonic stem (ES) cell-derived lineage-specific progenitors from seven known cell subtypes [26]."
+              }
+            ]
+          },
+          {
+            "question": "How well did it separate the undifferentiated cells compared to the other methods?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6,
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "The G2S3 method successfully recovered marker expression to better separate the undifferentiated H1/H9 cells from other subtypes, whereas the raw data and other methods mixed them.",
+                "paper_key": "bio-013",
+                "quote": "Specifically, while the raw data mixed H1/H9 cells with other cell subtypes, G2S3 successfully recovered the expression of GATA6 and NANOG to better separate DE and H1/H9 cell subtypes both from each other and from the other cell subtypes."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers describe CRISPR knock-in strategies that avoid editing the coding sequence directly?",
+        "length": 12,
+        "seed_cluster": "crispr_genome_editing",
+        "focus_paper_keys": [
+          "bio-006",
+          "bio-001",
+          "bio-024",
+          "bio-003",
+          "bio-005"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers describe CRISPR knock-in strategies that avoid editing the coding sequence directly?",
+            "kind": "set",
+            "intent": "Papers describing CRISPR knock-in methods that target non-coding regions to prevent INDELs in the coding sequence (bio-005).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What exactly do they call this approach and how does it work?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The method is called TKIT guides.",
+                "paper_key": "bio-005",
+                "quote": "We named this new CRISPR/Cas9 based knock-in strategy TKIT guides."
+              },
+              {
+                "fact": "It uses two guide RNAs to cut the DNA on both sides of the coding region.",
+                "paper_key": "bio-005",
+                "quote": "Our approach utilizes two guide RNAs that cut the genomic DNA flanking the coding region of interest"
+              }
+            ]
+          },
+          {
+            "question": "How efficient was it for tagging GluA2 in the mouse cultures?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": [
+              {
+                "fact": "The knock-in efficiency for tagging GluA2 was 38.9%.",
+                "paper_key": "bio-005",
+                "quote": "The efficiency for SEP KI to AMPA receptor subunits GluA1, GluA2, and GluA3 was 21.9%, 38.9%, and 20.5%, respectively"
+              }
+            ]
+          },
+          {
+            "question": "Do I have any papers using Cas9 to customize pooled screening libraries?",
+            "kind": "set",
+            "intent": "Papers describing the use of CRISPR/Cas9 to modify or customize conventional pooled CRISPR libraries (bio-001).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How many guides were they able to simultaneously remove from the pool there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              4
+            ],
+            "key_facts": [
+              {
+                "fact": "They successfully designed guides to remove 81 gRNAs targeting 27 kinase genes.",
+                "paper_key": "bio-001",
+                "quote": "we designed rc-gRNAs for 81 gRNAs targeting 27 human kinase genes"
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers look at editing herpesvirus genomes?",
+            "kind": "set",
+            "intent": "Papers applying CRISPR/Cas9 to edit Herpes simplex virus (HSV) genomes (bio-024).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Did they find a difference in how easily the lytic versus latent DNA could be targeted?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "Lytic replicating genomes were targeted more efficiently than quiescent ones due to their open chromatin structure.",
+                "paper_key": "bio-024",
+                "quote": "The sgRNAs targeted lytic replicating viral DNA genomes more efficiently than quiescent genomes, consistent with the open structure of lytic chromatin."
+              }
+            ]
+          },
+          {
+            "question": "Which Cas9 variant did they use for that?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6,
+              7
+            ],
+            "key_facts": [
+              {
+                "fact": "They used Staphylococcus aureus Cas9 (SaCas9).",
+                "paper_key": "bio-024",
+                "quote": "we designed sgRNAs compatible with Staphylococcus aureus Cas9 (SaCas9)."
+              }
+            ]
+          },
+          {
+            "question": "Did they test that two-guide knock-in method in vivo?",
+            "kind": "set",
+            "intent": "The paper describing the TKIT two-guide knock-in method and its in vivo applications (bio-005).",
+            "refers_to": [
+              1,
+              2
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "How did they deliver the components into the adult mice?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              9
+            ],
+            "key_facts": [
+              {
+                "fact": "They injected a mix of AAV vectors into the dorsal hippocampus.",
+                "paper_key": "bio-005",
+                "quote": "We injected a mix of high titer AAV-spCas9 and AAV-TKIT-SEP-GluA2 into the dorsal hippocampus of adult C57BL/6 mice"
+              }
+            ]
+          },
+          {
+            "question": "What about generating transgene-free mutants in plants? Do I have anything on that?",
+            "kind": "set",
+            "intent": "Papers on generating Cas9-free or transgene-free mutants in plants using CRISPR (bio-003).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "What kind of reporter did they use to screen for them?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              11
+            ],
+            "key_facts": [
+              {
+                "fact": "They used an RNA aptamer called 3WJ-4 × Bro.",
+                "paper_key": "bio-003",
+                "quote": "we developed an RNA aptamer-assisted CRISPR/Cas9 system, termed 3WJ-4 × Bro/Cas9."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "conversation",
+        "question": "Which of my papers look at how the gut microbiome interacts with sleep or circadian rhythms?",
+        "length": 12,
+        "seed_cluster": "gut_microbiome",
+        "focus_paper_keys": [
+          "bio-007",
+          "bio-019",
+          "bio-016",
+          "bio-015",
+          "bio-017"
+        ],
+        "turns": [
+          {
+            "question": "Which of my papers look at how the gut microbiome interacts with sleep or circadian rhythms?",
+            "kind": "set",
+            "intent": "Papers discussing the relationship between the gut microbiome and sleep physiology or circadian clocks (bio-015, bio-017).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the human study, what specific sleep metrics correlated with overall microbiome diversity?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "Microbiome diversity metrics (richness, Shannon, and inverse Simpson) were all positively associated with sleep efficiency.",
+                "paper_key": "bio-015",
+                "quote": "We found that all three measurements of microbiome diversity, richness (ρ = 0.479, P = 0.001), Shannon diversity (ρ = 0.643, P = 0.001), and inverse Simpson diversity (ρ = 0.540, P = 0.009), were associated with sleep efficiency (Fig 1)."
+              }
+            ]
+          },
+          {
+            "question": "And in the Drosophila one, how did the presence of microbes affect the cycling of primary metabolites?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1
+            ],
+            "key_facts": [
+              {
+                "fact": "The presence of the microbiome increased the proportion of rhythmic primary metabolites from 20.3% to 26.9%.",
+                "paper_key": "bio-017",
+                "quote": "26.9% (227 of 843) primary metabolites were rhythmic in AM flies compared to 20.3% (171 of 843) in AS flies."
+              }
+            ]
+          },
+          {
+            "question": "Did they test if different macronutrient diets changed that effect?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              3
+            ],
+            "key_facts": [
+              {
+                "fact": "A high protein diet increased microbiome-dependent metabolite cycling, whereas a high sugar diet suppressed it.",
+                "paper_key": "bio-017",
+                "quote": "Interestingly, a high protein diet increases microbiome- dependent metabolite cycling, while a high sugar diet suppresses it."
+              }
+            ]
+          },
+          {
+            "question": "Which of my other papers look at how diet influences the gut microbiome?",
+            "kind": "set",
+            "intent": "Papers other than the Drosophila study that investigate the effect of diet or dietary composition on the gut microbiome (bio-018).",
+            "refers_to": [
+              1,
+              3,
+              4
+            ],
+            "key_facts": []
+          },
+          {
+            "question": "What about papers linking the gut microbiota to immune responses against parasites?",
+            "kind": "set",
+            "intent": "Papers discussing the gut microbiome's role in host immune responses to parasitic infections (bio-016).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "How did disrupting the bacteria affect the mice's ability to clear the worms there?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              6
+            ],
+            "key_facts": [
+              {
+                "fact": "Antibiotic-treated mice had a higher parasite burden, which was reduced following fecal microbiota transplantation.",
+                "paper_key": "bio-016",
+                "quote": "We found that ABX mice had a higher burden of parasites, and the burden of parasites decreased after fecal bacterial transplantation."
+              },
+              {
+                "fact": "Microbiota disturbance altered CD4+ T cell proportions and IL-4 production, weakening the Th2 response needed for expulsion.",
+                "paper_key": "bio-016",
+                "quote": "The results of flow cytometry and qPCR revealed that the disturbance of the gut microbiota affects the proportion of CD4+ T cells and the production of IL-4, which weakens Th2 responses and makes expulsion difficult."
+              }
+            ]
+          },
+          {
+            "question": "Do any of my papers look at CRISPR systems naturally occurring in the human microbiome?",
+            "kind": "set",
+            "intent": "Papers analyzing natural CRISPR arrays found within human microbiomes (bio-007).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "Where in the body did they find the SmutaL36 array most often?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              8
+            ],
+            "key_facts": [
+              {
+                "fact": "The SmutaL36 array was predominantly found in oral samples, including 94% of supragingival plaques, 95% of tongue dorsum samples, and 80% of buccal mucosa samples.",
+                "paper_key": "bio-007",
+                "quote": "Consistent with the distribution of streptococcus across body sites, most of the 386 datasets are from oral samples: 120 of 128 supragingival plaques (94%), 128 of 135 tongue dorsum samples (95%), and 97 of 121 buccal mucosa samples (80%) (see Table 3)."
+              }
+            ]
+          },
+          {
+            "question": "Which of my papers compare the human gut microbiota to that of other primates?",
+            "kind": "set",
+            "intent": "Papers comparing the composition of the human gut microbiome to that of non-human primates (bio-019, bio-020).",
+            "refers_to": [],
+            "key_facts": []
+          },
+          {
+            "question": "In the study looking at people and animals in Uganda, how did the proportion of Firmicutes differ between the humans and the chimps?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              10
+            ],
+            "key_facts": [
+              {
+                "fact": "Chimpanzees had a significantly lower proportion of Firmicutes compared to humans and cattle.",
+                "paper_key": "bio-019",
+                "quote": "Samples from chimpanzees had a significantly lower proportion of Firmicutes taxa ( P,0.0025) compared with humans and cattle (Table 1)."
+              }
+            ]
+          },
+          {
+            "question": "Did the human sleep study find a link between that specific bacterial phylum and any immune markers?",
+            "kind": "facts",
+            "intent": "",
+            "refers_to": [
+              1,
+              2,
+              11
+            ],
+            "key_facts": [
+              {
+                "fact": "Richness within the Firmicutes phylum was positively correlated with IL-6 levels.",
+                "paper_key": "bio-015",
+                "quote": "Similar trends were observed when examining the richness, but not diversity, within the Firmicutes phyla. Positive correlations between richness and sleep efficiency (ρ = 0.49, P = 0.02), IL-6 (ρ = 0.52, P = 0.01), and abstract matching correct responses (ρ = 0.51, P = 0.01) were observed."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
