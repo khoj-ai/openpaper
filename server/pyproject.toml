@@ -56,6 +56,11 @@ dependencies = [
 # openpaper = "app.main"
 start = "app:start"
 
+[dependency-groups]
+evals = [
+    "pymupdf>=1.25.5,<2",
+]
+
 [tool.uv]
 constraint-dependencies = [
     "pyasn1>=0.6.3",
