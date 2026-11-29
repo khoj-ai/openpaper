@@ -136,6 +136,10 @@ def strip_reference_markers(s: str) -> str:
     return _WHITESPACE_RE.sub(" ", _BRACKET_CITATION_RE.sub(" ", s)).strip()
 
 
+# The shortest piece a split quote may match as, so pieces stay specific.
+MIN_QUOTE_PIECE = 8
+
+
 class SearchableText:
     """A paper's text pre-normalized for repeated quote lookups.
 
@@ -166,3 +170,51 @@ class SearchableText:
         return citation_appears_in(
             strip_reference_markers(ref), self.unmarked, self.unmarked_no_ws
         )
+
+    def contains_across_breaks(
+        self, quote: str, max_pieces: int = 3, max_gap: int = 80
+    ) -> bool:
+        """`contains`, also allowing the quote to be split in the text.
+
+        Extraction interleaves a sentence with whatever the layout put inside
+        it (a footnote line, a superscript footnote number, a page header).
+        So the quote may match as up to ``max_pieces`` consecutive pieces, in
+        order, each starting at most ``max_gap`` characters after the last,
+        compared compacted (see `compact_text`). Every character of the quote
+        is still matched.
+        """
+        if self.contains(quote):
+            return True
+        text = self.unmarked_no_ws
+        ref = compact_text(strip_reference_markers(normalize_citation_ref(quote)))
+        if len(ref) < MIN_MATCH_CHARS:
+            return False
+
+        def piece(start: int, lo: int, hi: int) -> int:
+            """Length of the longest piece of ref[start:] starting in [lo, hi)."""
+            short, long = 0, len(ref) - start
+            while short < long:
+                mid = (short + long + 1) // 2
+                if text.find(ref[start : start + mid], lo, hi + mid) >= 0:
+                    short = mid
+                else:
+                    long = mid - 1
+            return short
+
+        def matches(start: int, lo: int, hi: int, pieces: int) -> bool:
+            if start == len(ref):
+                return True
+            if pieces == 0:
+                return False
+            length = piece(start, lo, hi)
+            if length < min(MIN_QUOTE_PIECE, len(ref) - start):
+                return False
+            at = text.find(ref[start : start + length], lo, hi + length)
+            while at >= 0:
+                end = at + length
+                if matches(start + length, end, end + max_gap, pieces - 1):
+                    return True
+                at = text.find(ref[start : start + length], at + 1, hi + length)
+            return False
+
+        return matches(0, 0, len(text), max_pieces)

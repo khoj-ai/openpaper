@@ -14,6 +14,7 @@ from evals.corpus_qa import grading
 from evals.corpus_qa.harness import ChatResult
 from evals.corpus_qa.paths import MANIFEST_PATH
 from evals.corpus_qa.schema import DEFAULT_TIER, Manifest, Paper, Question, resolve_gold
+from evals.text_match import SearchableText
 
 MANIFEST = Manifest.load(MANIFEST_PATH)
 PERSONAS = sorted({p.persona for p in MANIFEST.papers})
@@ -146,6 +147,25 @@ class TestGrading(unittest.TestCase):
         self.assertFalse(
             grading.title_mentioned(title, " ".join(grading._tokens(loose)))
         )
+
+    def test_a_quote_split_by_the_layout_still_matches_every_word(self) -> None:
+        page = SearchableText(
+            "knowledge to a comparable extent. Among the\n"
+            "3Ratio of passages directly contain true answers.\n"
+            "conflicting cases, the internal knowledge is correct\n"
+            "on 47.4% of them. We outperform the domain-tuned Med-\n"
+            "PaLM by +5.3% despite using fewer parameters."
+        )
+        quote = (
+            "Among the conflicting cases, the internal knowledge is correct on "
+            "47.4% of them."
+        )
+        self.assertFalse(page.contains(quote))
+        self.assertTrue(page.contains_across_breaks(quote))
+        self.assertTrue(
+            page.contains_across_breaks("the domain-tuned Med-PaLM by +5.3%")
+        )
+        self.assertFalse(page.contains_across_breaks(quote.replace("47.4", "52.6")))
 
     def test_acceptable_papers_are_neither_hits_nor_false_positives(self) -> None:
         required, acceptable = {"a", "b"}, {"c"}
