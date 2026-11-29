@@ -345,8 +345,7 @@ class AsyncLLMClient:
         cache_key: Optional[str] = None,
     ) -> T:
         """Generate content on Gemini, constrained to a Pydantic schema, and
-        return a validated instance. Prefers the SDK's parsed object
-        (response.parsed) and falls back to parsing the raw text."""
+        return a validated instance."""
         if not client:
             raise ValueError("Client is required for generate_structured")
 
@@ -357,11 +356,11 @@ class AsyncLLMClient:
             parts.append(types.Part.from_bytes(data=file_data, mime_type='application/pdf'))
         parts.append(types.Part.from_text(text=prompt))
 
-        # Passing the Pydantic class (not model_json_schema()) lets the SDK populate response.parsed.
+        # The same strict JSON Schema the Responses API providers get.
         config = types.GenerateContentConfig(
             cached_content=cache_key,
             response_mime_type='application/json',
-            response_schema=schema,
+            response_json_schema=_strict_json_schema(schema.model_json_schema()),
         )
         if model.reasoning_effort:
             config.thinking_config = types.ThinkingConfig(
@@ -373,9 +372,6 @@ class AsyncLLMClient:
             contents=types.Content(role='user', parts=parts),
             config=config,
         )
-        parsed = getattr(response, "parsed", None)
-        if isinstance(parsed, schema):
-            return parsed
         _raise_for_gemini_block(response, model)
         return _parse_answer(response.text if response else None, schema, model)
 

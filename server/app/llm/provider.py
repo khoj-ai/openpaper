@@ -178,38 +178,13 @@ class BaseLLMProvider(ABC):
         pass
 
 
-def _sanitize_schema_for_gemini(schema: Any) -> Any:
-    """Gemini's schema converter rejects `additionalProperties`, which pydantic
-    emits for models configured with extra="forbid" (required by OpenAI
-    strict mode), and list-valued types like ["string", "null"], the JSON
-    Schema nullable encoding that OpenAI strict mode requires. Strip the
-    former and rewrite the latter to Gemini's `nullable` flag so one schema
-    serves every provider."""
-    if isinstance(schema, dict):
-        result: Dict[str, Any] = {}
-        for k, v in schema.items():
-            if k == "additionalProperties":
-                continue
-            if k == "type" and isinstance(v, list):
-                non_null = [t for t in v if t != "null"]
-                result["type"] = non_null[0] if non_null else "null"
-                if "null" in v:
-                    result["nullable"] = True
-                continue
-            result[k] = _sanitize_schema_for_gemini(v)
-        return result
-    if isinstance(schema, list):
-        return [_sanitize_schema_for_gemini(item) for item in schema]
-    return schema
-
-
 def strict_json_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """Put a JSON schema in the form OpenAI's and Anthropic's structured outputs
-    require: every object sets additionalProperties to false and lists all its
-    properties as required, and a $ref carries no sibling keywords. Gemini
-    rejects additionalProperties, so schemas are written without it and made
-    strict on the way to the other providers. A property that had a default is
-    now always generated."""
+    """Put a JSON schema in the strict form structured outputs take: every
+    object sets additionalProperties to false and lists all its properties as
+    required, and a $ref carries no sibling keywords. Every provider gets
+    schemas in this form. A property that had a default is now always
+    generated.
+    """
     defs = schema.get("$defs", {})
 
     def strict(node: Any) -> Any:
@@ -281,7 +256,6 @@ class GeminiProvider(BaseLLMProvider):
         timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
-        tool_options: List[FunctionDeclaration] = []
 
         def get_thought(response: GenerateContentResponse) -> str:
             thoughts = ""
@@ -291,13 +265,21 @@ class GeminiProvider(BaseLLMProvider):
                         thoughts += str(part.text) + "\n"
             return thoughts.strip()
 
-        # Cast function declarations to Gemini's FunctionDeclaration type
-        if function_declarations:
-            tool_options = [
-                FunctionDeclaration(**func) for func in function_declarations
-            ]
-
-        tools = Tool(function_declarations=tool_options) if tool_options else None
+        # Gemini takes the parameters as JSON Schema, as the other providers do.
+        tools = (
+            Tool(
+                function_declarations=[
+                    FunctionDeclaration(
+                        name=func["name"],
+                        description=func.get("description"),
+                        parameters_json_schema=func.get("parameters"),
+                    )
+                    for func in function_declarations
+                ]
+            )
+            if function_declarations
+            else None
+        )
 
         config = GenerateContentConfig(
             http_options=HttpOptions(timeout=int(timeout * 1000)) if timeout else None
@@ -306,7 +288,7 @@ class GeminiProvider(BaseLLMProvider):
         # Apply structured output schema if provided
         if schema:
             config.response_mime_type = "application/json"
-            config.response_schema = _sanitize_schema_for_gemini(schema)
+            config.response_json_schema = schema
 
         if tools:
             config.tools = [tools]

@@ -270,10 +270,10 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
             ("a fallback answer", LLMProvider.OPENAI),
         )
         self.assertEqual((self.primary.calls, self.secondary.calls), (2, 1))
-        # Gemini gets the class as written. OpenAI's strict structured output
-        # needs every object closed, every property required, and no keyword
-        # beside a $ref, so the nested, described, optional field is rewritten.
-        self.assertIs(self.primary.schemas[0], Answer)
+        # Every provider gets the schema in strict form: every object closed,
+        # every property required, and no keyword beside a $ref, so the nested,
+        # described, optional field is rewritten.
+        self.assertEqual(self.primary.schemas[0], self.secondary.schemas[0])
         strict = self.secondary.schemas[0]
         source = strict["properties"]["source"]
         self.assertEqual(

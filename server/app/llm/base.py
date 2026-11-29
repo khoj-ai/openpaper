@@ -158,11 +158,8 @@ class BaseLLMClient:
         start_time = time.time()
         provider, model = entry.provider, entry.model
 
-        # Gemini's SDK accepts a pydantic class directly (and handles nested
-        # models, which its Schema type can't express as a dict via $refs).
-        # The other providers need a JSON schema dict in the strict form their
-        # structured outputs require.
-        if schema is not None and provider != LLMProvider.GEMINI:
+        # Every provider takes the schema as a JSON schema dict in strict form.
+        if schema is not None:
             if not isinstance(schema, dict):
                 schema = schema.model_json_schema()
             schema = strict_json_schema(schema)
