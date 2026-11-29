@@ -1,14 +1,17 @@
-"""What happens when the provider behind an answer stream fails outright.
+"""What happens when the model behind an answer stream fails outright.
 
 Gemini's own retries cover a blip: the SDK re-issues a 503, a dropped connection
 is re-sent, a recitation or stray function call is re-sampled. When those run
-out the failure used to reach the user as a dead turn, even though two other
-providers were configured and idle. These tests hold the seam where the request
-is handed to one of them instead: the fallback answers when the primary is
+out the failure used to reach the user as a dead turn, even though other models
+were configured and idle. These tests hold the seam where the request is handed
+down the role's list of models instead: the next model answers when one is
 overloaded, rate-limited, or keeps landing on a verdict a fresh draw could
-clear; whatever the primary already streamed is discarded first; and a failure
-a different provider cannot fix is raised as-is. Non-streaming generation, which
-the multi-paper evidence loop runs on, is handed off the same way.
+clear; whatever was already streamed is discarded first; and a failure a
+different model cannot fix is raised as-is. Non-streaming generation, which the
+multi-paper evidence loop runs on, is handed off the same way.
+
+The config tests hold how each role's models are read from env, and that a
+server set up wrong refuses to start instead of failing its first request.
 
 The usage tests hold the token counts every provider reports to one meaning,
 and check that a turn is charged for each call made on its behalf.
@@ -17,6 +20,7 @@ and check that a turn is charged for each call made on its behalf.
 import asyncio
 import os
 import unittest
+import uuid
 from types import SimpleNamespace
 from typing import Optional
 from unittest.mock import AsyncMock, patch
@@ -25,7 +29,8 @@ import aiohttp
 import anthropic
 import httpx
 import openai
-from app.llm.base import BaseLLMClient, _fallback_provider_from_env
+from app.llm.base import BaseLLMClient
+from app.llm.model_config import ModelEntry, ModelType, model_chains_from_env
 from app.llm.provider import GeminiProvider, LLMProvider, LLMResponse, StreamChunk
 from app.llm.usage import LLMUsage, start_usage_meter
 from app.llm.utils import EmptyResponseError, LLMBlockedError, is_provider_outage
@@ -54,34 +59,41 @@ def sdk_status(cls, code: int):
 class FakeProvider:
     """A provider whose stream plays back a script: text to yield, or an
     exception to raise at that point. A non-streaming call answers with the
-    script's first item."""
+    script's first item. A dict scripts each model separately."""
 
     def __init__(self, provider: LLMProvider, script):
         self.provider = provider
-        self.script = list(script)
+        self.script = script if isinstance(script, dict) else list(script)
         self.calls = 0
+        self.requests: list[tuple[str, Optional[str]]] = []
         self.schemas = []
         self.usage: Optional[LLMUsage] = None
 
-    def get_default_model(self) -> str:
-        return f"{self.provider.value}-default"
-
-    def get_fast_model(self) -> str:
-        return f"{self.provider.value}-fast"
+    def _play(self, model, reasoning_effort):
+        self.calls += 1
+        self.requests.append((model, reasoning_effort))
+        return self.script[model] if isinstance(self.script, dict) else self.script
 
     async def send_message_stream(
-        self, model, message, history, system_prompt, file=None, **kwargs
+        self,
+        model,
+        message,
+        history,
+        system_prompt,
+        file=None,
+        reasoning_effort=None,
+        **kwargs,
     ):
-        self.calls += 1
-        for item in self.script:
+        for item in self._play(model, reasoning_effort):
             if isinstance(item, BaseException):
                 raise item
             yield StreamChunk(text=item, model=model, provider=self.provider)
 
-    def generate_content(self, model, contents, schema=None, **kwargs):
-        self.calls += 1
+    def generate_content(
+        self, model, contents, schema=None, reasoning_effort=None, **kwargs
+    ):
         self.schemas.append(schema)
-        item = self.script[0]
+        item = self._play(model, reasoning_effort)[0]
         if isinstance(item, BaseException):
             raise item
         return LLMResponse(
@@ -89,18 +101,25 @@ class FakeProvider:
         )
 
 
+GEMINI_DEFAULT = ModelEntry(LLMProvider.GEMINI, "gemini-default")
+OPENAI_DEFAULT = ModelEntry(LLMProvider.OPENAI, "openai-default")
+OPENAI_FAST = ModelEntry(LLMProvider.OPENAI, "openai-fast")
+
+
 class ScriptedProviders:
     def make_client(
         self,
         primary_script,
         fallback_script=("a fallback answer",),
-        fallback=LLMProvider.OPENAI,
+        default_models=(GEMINI_DEFAULT, OPENAI_DEFAULT),
     ) -> BaseLLMClient:
         # __init__ builds live provider clients from API keys; the seam under
         # test sits above that.
         client = BaseLLMClient.__new__(BaseLLMClient)
-        client.default_provider = LLMProvider.GEMINI
-        client.fallback_provider = fallback
+        client.models = {
+            ModelType.DEFAULT: list(default_models),
+            ModelType.FAST: [OPENAI_FAST],
+        }
         self.primary = FakeProvider(LLMProvider.GEMINI, primary_script)
         self.secondary = FakeProvider(LLMProvider.OPENAI, fallback_script)
         client._providers = {
@@ -172,23 +191,37 @@ class AnswerStreamFallbackTest(ScriptedProviders, unittest.IsolatedAsyncioTestCa
         self.assertEqual(self.secondary.calls, 0)
 
     async def test_without_a_fallback_the_failure_surfaces(self):
-        client = self.make_client([gemini_status(503, "UNAVAILABLE")], fallback=None)
+        client = self.make_client(
+            [gemini_status(503, "UNAVAILABLE")], default_models=[GEMINI_DEFAULT]
+        )
 
         with self.assertRaises(genai_errors.ServerError):
             await self.stream(client)
 
-    async def test_the_fallback_provider_is_not_retried_on_itself(self):
-        """The user picked the fallback provider explicitly and it is down.
-        There is nowhere else to go, and re-sending to the same provider would
-        only fail the same way."""
+    async def test_the_role_s_models_are_tried_in_order_each_at_its_effort(self):
+        """Two models on one provider, then another provider. An outage often
+        hits one model and spares its sibling, so a second model on the same
+        provider is worth a try before leaving it."""
         client = self.make_client(
-            [], fallback_script=[sdk_status(openai.APIStatusError, 503)]
+            {
+                "lite": [gemini_status(503, "UNAVAILABLE")],
+                "flash": [gemini_status(429, "RESOURCE_EXHAUSTED")],
+            },
+            default_models=[
+                ModelEntry(LLMProvider.GEMINI, "lite"),
+                ModelEntry(LLMProvider.GEMINI, "flash", "low"),
+                ModelEntry(LLMProvider.OPENAI, "terra", "high"),
+            ],
+            fallback_script={"terra": ["a fallback answer"]},
         )
 
-        with self.assertRaises(openai.APIStatusError):
-            await self.stream(client, provider=LLMProvider.OPENAI)
+        chunks = await self.stream(client)
 
-        self.assertEqual((self.primary.calls, self.secondary.calls), (0, 1))
+        self.assertEqual([c.text for c in chunks], ["a fallback answer"])
+        self.assertEqual(
+            self.primary.requests + self.secondary.requests,
+            [("lite", None), ("flash", "low"), ("terra", "high")],
+        )
 
     async def test_a_failing_fallback_surfaces_its_own_error(self):
         client = self.make_client(
@@ -270,6 +303,24 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
             ("a fallback answer", LLMProvider.OPENAI),
         )
 
+    def test_a_call_s_effort_overrides_every_model_s_own(self):
+        """A light call, like naming a conversation, asks for low effort
+        whichever model ends up serving it."""
+        client = self.make_client(
+            [gemini_status(503, "UNAVAILABLE")],
+            default_models=[
+                GEMINI_DEFAULT,
+                ModelEntry(LLMProvider.OPENAI, "openai-default", "high"),
+            ],
+        )
+
+        client.generate_content("q", reasoning_effort="low")
+
+        self.assertEqual(
+            self.primary.requests + self.secondary.requests,
+            [("gemini-default", "low"), ("openai-default", "low")],
+        )
+
     def test_a_failure_another_provider_cannot_fix_is_not_handed_off(self):
         client = self.make_client([gemini_status(400, "INVALID_ARGUMENT")])
 
@@ -301,19 +352,101 @@ class ProviderOutageClassificationTest(unittest.TestCase):
                 self.assertIs(is_provider_outage(exc), expected)
 
 
-class FallbackProviderConfigTest(unittest.TestCase):
-    def test_defaults_to_openai_and_can_be_switched_off(self):
-        with patch.dict(os.environ):
-            os.environ.pop("LLM_FALLBACK_PROVIDER", None)
-            self.assertEqual(_fallback_provider_from_env(), LLMProvider.OPENAI)
-        with patch.dict(os.environ, {"LLM_FALLBACK_PROVIDER": "anthropic"}):
-            self.assertEqual(_fallback_provider_from_env(), LLMProvider.ANTHROPIC)
-        with patch.dict(os.environ, {"LLM_FALLBACK_PROVIDER": ""}):
-            self.assertIsNone(_fallback_provider_from_env())
+class ModelConfigTest(unittest.TestCase):
+    def test_each_role_reads_its_models_in_order_from_env(self):
+        env = {
+            "LLM_DEFAULT_MODELS": "gemini:gemini-3.8-flash, OpenAI:gpt-6.1-terra@High",
+            "LLM_FAST_MODELS": "anthropic:claude-haiku-5-5@low,",
+        }
+        default = [
+            ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash"),
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.1-terra", "high"),
+        ]
+        fast = [ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5", "low")]
+        with patch.dict(os.environ, env):
+            os.environ.pop("LLM_PAPER_MODELS", None)
+            chains = model_chains_from_env()
+            # Single-paper chat runs on the default role's models, unless set.
+            self.assertEqual(
+                chains,
+                {
+                    ModelType.DEFAULT: default,
+                    ModelType.FAST: fast,
+                    ModelType.PAPER: default,
+                },
+            )
+
+            os.environ["LLM_PAPER_MODELS"] = "openai:gpt-6.2-sol@medium"
+            self.assertEqual(
+                model_chains_from_env()[ModelType.PAPER],
+                [ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol", "medium")],
+            )
+
+    def test_a_missing_or_malformed_role_refuses_to_start(self):
+        valid = "gemini:gemini-3.8-flash"
+        cases = {
+            "": "LLM_FAST_MODELS is not set",
+            "gemini": "no model named",
+            "vertex:gemini-3.8-flash": "unknown provider 'vertex'",
+            "gemini:gemini-3.8-flash@fast": "unknown reasoning effort 'fast'",
+        }
+        for fast, error in cases.items():
+            with self.subTest(fast=fast), patch.dict(
+                os.environ, {"LLM_DEFAULT_MODELS": valid, "LLM_FAST_MODELS": fast}
+            ):
+                with self.assertRaisesRegex(ValueError, error):
+                    BaseLLMClient()
+
+    def test_only_the_providers_a_role_runs_on_need_a_key(self):
+        env = {
+            "GEMINI_API_KEY": "test-key",
+            "LLM_DEFAULT_MODELS": "gemini:gemini-3.8-flash",
+            "LLM_FAST_MODELS": "gemini:gemini-3.5-flash-lite",
+        }
+        with patch.dict(os.environ, env):
+            os.environ.pop("OPENAI_API_KEY", None)
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+            self.assertEqual(list(BaseLLMClient()._providers), [LLMProvider.GEMINI])
+
+            os.environ["LLM_FAST_MODELS"] = "openai:gpt-6-luna"
+            with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"):
+                BaseLLMClient()
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfiguredModelsEndpointTest(unittest.TestCase):
+    def test_only_admins_see_which_models_the_server_runs(self):
+        from app.api.message_api import message_router, operations
+        from app.auth.dependencies import get_current_user
+        from app.schemas.user import CurrentUser
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(message_router, prefix="/api/message")
+        client = TestClient(app)
+        responses = {}
+        for is_admin in (False, True):
+            user = CurrentUser(id=uuid.uuid4(), email="u@x.org", is_admin=is_admin)
+            app.dependency_overrides[get_current_user] = lambda user=user: user
+            with patch.object(
+                operations,
+                "models",
+                {ModelType.DEFAULT: [OPENAI_DEFAULT], ModelType.FAST: [OPENAI_FAST]},
+            ):
+                responses[is_admin] = client.get("/api/message/models")
+
+        self.assertEqual(responses[False].status_code, 403)
+        self.assertEqual(
+            responses[True].json(),
+            {
+                "default": [OPENAI_DEFAULT.as_dict()],
+                "fast": [OPENAI_FAST.as_dict()],
+            },
+        )
 
 
 class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
@@ -377,9 +510,10 @@ class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_a_turn_is_charged_for_every_call_made_for_it(self):
-        """A tool-loop step on a worker thread, then the streamed answer, whose
-        every chunk reports the usage of the attempt so far. The first attempt
-        only thinks and is resampled, and its tokens were spent too."""
+        """A tool-loop step on a worker thread, on the fast role's model at
+        another provider, then the streamed answer, whose every chunk reports
+        the usage of the attempt so far. The first attempt only thinks and is
+        resampled, and its tokens were spent too."""
         client = self.make_client([])
         self.secondary.usage = LLMUsage(
             input_tokens=500, cached_input_tokens=0, output_tokens=50
@@ -421,9 +555,7 @@ class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
         client._providers[LLMProvider.GEMINI] = gemini
 
         meter = start_usage_meter()
-        await asyncio.to_thread(
-            client.generate_content, "q", provider=LLMProvider.OPENAI
-        )
+        await asyncio.to_thread(client.generate_content, "q", model_type=ModelType.FAST)
         with patch.object(asyncio, "sleep", AsyncMock()):
             answer = [
                 c.text
@@ -444,5 +576,5 @@ class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             (meter.llm_calls, meter.answer_provider, meter.answer_model),
-            (2, "gemini", gemini.get_default_model()),
+            (2, "gemini", "gemini-default"),
         )

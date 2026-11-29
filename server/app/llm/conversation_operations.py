@@ -6,7 +6,8 @@ from app.database.crud.conversation_crud import ConversationUpdate, conversation
 from app.database.crud.message_crud import message_crud
 from app.database.database import get_db
 from app.database.models import Conversation
-from app.llm.base import BaseLLMClient, ModelType
+from app.llm.base import BaseLLMClient
+from app.llm.model_config import ModelType
 from app.llm.prompts import (
     NAME_DATA_TABLE_SYSTEM_PROMPT,
     NAME_DATA_TABLE_USER_MESSAGE,
@@ -17,7 +18,7 @@ from app.llm.prompts import (
     RENAME_CONVERSATION_SYSTEM_PROMPT,
     RENAME_CONVERSATION_USER_MESSAGE,
 )
-from app.llm.provider import LLMProvider, TextContent
+from app.llm.provider import TextContent
 from app.llm.tools.file_tools import (
     read_abstract,
     read_abstract_function,
@@ -123,6 +124,7 @@ class ConversationOperations(BaseLLMClient):
             contents=message_content,
             system_prompt=RENAME_CONVERSATION_SYSTEM_PROMPT,
             model_type=ModelType.FAST,
+            reasoning_effort="low",
         )
 
         if response and response.text:
@@ -178,6 +180,7 @@ class DataTableOperations(BaseLLMClient):
             contents=message_content,
             system_prompt=NAME_DATA_TABLE_SYSTEM_PROMPT,
             model_type=ModelType.FAST,
+            reasoning_effort="low",
         )
 
         if response and response.text:
@@ -253,7 +256,6 @@ class DataTableOperations(BaseLLMClient):
                 model_type=ModelType.FAST,
                 function_declarations=function_declarations,
                 tool_call_results=tool_call_results or None,
-                provider=LLMProvider.GEMINI,
             )
             if not response or not response.tool_calls:
                 investigation_report = (response.text or "").strip() if response else ""
@@ -473,7 +475,6 @@ class DataTableOperations(BaseLLMClient):
                 model_type=ModelType.FAST,
                 function_declarations=function_declarations,
                 tool_call_results=tool_call_results or None,
-                provider=LLMProvider.GEMINI,
             )
 
             if not response or not response.tool_calls:
@@ -571,7 +572,6 @@ class DataTableOperations(BaseLLMClient):
             system_prompt=PROPOSE_DATA_TABLE_SCHEMA_FINAL_SYSTEM_PROMPT,
             model_type=ModelType.FAST,
             schema=DataTableSchemaProposal.model_json_schema(),
-            provider=LLMProvider.GEMINI,
         )
 
         if response and response.text:

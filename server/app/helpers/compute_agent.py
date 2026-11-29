@@ -169,9 +169,9 @@ def _generate_script(
 ) -> Optional[str]:
     # Imported lazily: operations pulls in the LLM stack, and this helper is
     # imported by modules that load before it.
-    from app.llm.base import ModelType
+    from app.llm.model_config import ModelType
     from app.llm.operations import operations
-    from app.llm.provider import LLMProvider, TextContent
+    from app.llm.provider import TextContent
 
     if previous_script is None:
         text = COMPUTE_SCRIPT_USER_MESSAGE.format(
@@ -193,7 +193,6 @@ def _generate_script(
             table_path=TABLE_PATH, output_path=OUTPUT_PATH
         ),
         model_type=ModelType.DEFAULT,
-        provider=LLMProvider.GEMINI,
     )
     if not response or not response.text:
         return None

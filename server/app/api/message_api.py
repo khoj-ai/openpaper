@@ -6,7 +6,7 @@ from contextlib import suppress
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, List, Optional, Tuple, Union, cast
 
-from app.auth.dependencies import get_required_user
+from app.auth.dependencies import get_admin_user, get_required_user
 from app.database.crud.artifact_crud import artifact_crud
 from app.database.crud.conversation_crud import conversation_crud
 from app.database.crud.highlight_crud import highlight_crud
@@ -21,7 +21,6 @@ from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.models import Annotation, ConversableType
 from app.database.telemetry import track_event
-from app.llm.base import LLMProvider
 from app.llm.citation_handler import CitationHandler
 from app.llm.operations import operations
 from app.llm.paper_operations import PaperNotFoundError
@@ -230,18 +229,17 @@ async def _stream_chat_chunks(
 
 
 @message_router.get("/models")
-async def get_available_models() -> dict:
-    return {
-        "models": operations.get_chat_model_options(),
-        "default": operations.default_provider.value,
-    }
+async def get_configured_models(
+    _: CurrentUser = Depends(get_admin_user),
+) -> dict:
+    """The models each role runs on, in fallback order."""
+    return operations.configured_models()
 
 
 class MultiPaperChatRequest(BaseModel):
     conversation_id: str
     user_query: str
     user_references: Optional[List[str]] = None
-    llm_provider: Optional[LLMProvider] = None
     project_id: Optional[str] = None
     # @-mention scoping: when any of these are set, the chat's search space is
     # hard-limited to the union of the mentioned papers, the papers in the
@@ -446,7 +444,6 @@ async def chat_message_multipaper(
                     conversation_id=request.conversation_id,
                     question=request.user_query,
                     current_user=current_user,
-                    llm_provider=LLMProvider.GEMINI,
                     user_references=request.user_references,
                     db=db,
                     project_id=request.project_id,
@@ -517,7 +514,6 @@ async def chat_message_multipaper(
 
                 chat_generator = operations.chat_with_papers(
                     question=request.user_query,
-                    llm_provider=request.llm_provider,
                     user_references=request.user_references,
                     evidence_gathered=evidence_collection,
                     conversation_id=request.conversation_id,
@@ -730,11 +726,6 @@ async def chat_message_multipaper(
                     properties={
                         "has_user_references": bool(request.user_references),
                         "has_evidence": bool(evidence),
-                        "llm_provider": (
-                            request.llm_provider.value
-                            if request.llm_provider
-                            else "default"
-                        ),
                         "time_taken": (
                             datetime.now(timezone.utc) - start_time
                         ).total_seconds(),
@@ -778,7 +769,6 @@ class ChatMessageRequest(BaseModel):
     user_query: str
     user_references: Optional[List[str]] = None
     style: Optional[ResponseStyle] = ResponseStyle.NORMAL
-    llm_provider: Optional[LLMProvider] = None
 
 
 @message_router.post("/chat/paper")
@@ -810,7 +800,6 @@ async def chat_message_stream(
                     conversation_id=request.conversation_id,
                     question=request.user_query,
                     current_user=current_user,
-                    llm_provider=request.llm_provider,
                     user_references=request.user_references,
                     response_style=request.style,
                     db=db,
@@ -895,11 +884,6 @@ async def chat_message_stream(
                         ),
                         "has_user_references": bool(request.user_references),
                         "has_evidence": bool(evidence),
-                        "llm_provider": (
-                            request.llm_provider.value
-                            if request.llm_provider
-                            else "default"
-                        ),
                         "time_taken": (
                             datetime.now(timezone.utc) - start_time
                         ).total_seconds(),

@@ -1,0 +1,105 @@
+"""The models each role runs on, configured in env.
+
+Each role lists its models in priority order, comma-separated, each written
+`provider:model`, optionally with `@reasoning_effort`:
+
+    LLM_DEFAULT_MODELS=gemini:gemini-3.8-flash,openai:gpt-6.1-terra
+    LLM_FAST_MODELS=gemini:gemini-3.5-flash-lite,openai:gpt-6-luna@low
+
+Chat with a single paper runs on LLM_PAPER_MODELS when it is set, and on the
+default role's models when it is not.
+
+A call runs on its role's first model and moves down the list when a model
+fails outright (see is_provider_outage). An entry without an effort runs at
+the model's own default.
+"""
+
+import os
+from dataclasses import dataclass
+from enum import Enum
+from typing import Dict, List, Literal, Optional, get_args
+
+from app.llm.provider import LLMProvider
+
+
+class ModelType(Enum):
+    DEFAULT = "default"
+    FAST = "fast"
+    PAPER = "paper"
+
+
+# Every level a provider names; which ones a model accepts is the model's call.
+ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+REASONING_EFFORTS: tuple[str, ...] = get_args(ReasoningEffort)
+
+MODEL_ENV_VARS = {
+    ModelType.DEFAULT: "LLM_DEFAULT_MODELS",
+    ModelType.FAST: "LLM_FAST_MODELS",
+    ModelType.PAPER: "LLM_PAPER_MODELS",
+}
+
+# Roles that may be left unset, and the role whose models they run on then.
+OPTIONAL_ROLES = {ModelType.PAPER: ModelType.DEFAULT}
+
+FORMAT_HINT = (
+    "Expected comma-separated provider:model[@reasoning_effort] entries, "
+    "e.g. gemini:gemini-3.8-flash,openai:gpt-6.1-terra@low"
+)
+
+
+@dataclass(frozen=True)
+class ModelEntry:
+    provider: LLMProvider
+    model: str
+    reasoning_effort: Optional[ReasoningEffort] = None
+
+    @classmethod
+    def parse(cls, spec: str) -> "ModelEntry":
+        rest, _, effort = spec.strip().partition("@")
+        provider, _, model = rest.partition(":")
+        provider, model = provider.strip().lower(), model.strip()
+        effort = effort.strip().lower()
+        if provider not in {p.value for p in LLMProvider}:
+            raise ValueError(
+                f"unknown provider {provider!r} in {spec!r}; "
+                f"use one of {', '.join(p.value for p in LLMProvider)}"
+            )
+        if not model:
+            raise ValueError(f"no model named in {spec!r}")
+        if "@" in spec and effort not in REASONING_EFFORTS:
+            raise ValueError(
+                f"unknown reasoning effort {effort!r} in {spec!r}; "
+                f"use one of {', '.join(REASONING_EFFORTS)}"
+            )
+        return cls(LLMProvider(provider), model, effort or None)  # type: ignore[arg-type]
+
+    def as_dict(self) -> Dict[str, Optional[str]]:
+        return {
+            "provider": self.provider.value,
+            "model": self.model,
+            "reasoning_effort": self.reasoning_effort,
+        }
+
+    def __str__(self) -> str:
+        effort = f"@{self.reasoning_effort}" if self.reasoning_effort else ""
+        return f"{self.provider.value}:{self.model}{effort}"
+
+
+def parse_model_chain(value: str) -> List[ModelEntry]:
+    return [ModelEntry.parse(spec) for spec in value.split(",") if spec.strip()]
+
+
+def model_chains_from_env() -> Dict[ModelType, List[ModelEntry]]:
+    """Read every role's models from env, raising on any that are missing or
+    malformed so a misconfigured server fails at startup, not on a request."""
+    chains: Dict[ModelType, List[ModelEntry]] = {}
+    for model_type, var in MODEL_ENV_VARS.items():
+        try:
+            chains[model_type] = parse_model_chain(os.getenv(var, ""))
+        except ValueError as e:
+            raise ValueError(f"{var}: {e}. {FORMAT_HINT}") from None
+        if not chains[model_type] and model_type not in OPTIONAL_ROLES:
+            raise ValueError(f"{var} is not set. {FORMAT_HINT}")
+    for model_type, fallback in OPTIONAL_ROLES.items():
+        chains[model_type] = chains[model_type] or chains[fallback]
+    return chains

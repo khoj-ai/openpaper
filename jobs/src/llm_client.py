@@ -1,14 +1,15 @@
 """
 Simplified LLM client for metadata extraction.
 """
+import base64
 import json
 import logging
 import os
 import re
-import io
 import asyncio
 import random
 import httpx
+import openai
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -29,6 +30,7 @@ from typing import Any, Awaitable, Dict, List, Optional, Type, TypeVar, Callable
 
 from pydantic import BaseModel, ValidationError, create_model, Field, ConfigDict
 
+from src.model_config import ModelEntry, models_from_env
 from src.prompts import EXTRACT_COLS_INSTRUCTION, SYSTEM_INSTRUCTIONS_CACHE, EXTRACT_METADATA_PROMPT_TEMPLATE
 from src.schemas import (
     DataTableRow,
@@ -106,29 +108,18 @@ def _is_retryable(e: Exception) -> bool:
     Transport-level failures (timeouts) and server-side errors are transient.
     Client errors are not, except for request timeout and rate limiting.
     """
-    if isinstance(e, httpx.TimeoutException):
+    if isinstance(e, (httpx.TimeoutException, openai.APIConnectionError)):
         return True
     if isinstance(e, ServerError):
         return True
     if isinstance(e, APIError):
         return getattr(e, "code", None) in RETRYABLE_STATUS_CODES
+    if isinstance(e, openai.APIStatusError):
+        return e.status_code in RETRYABLE_STATUS_CODES or e.status_code >= 500
     return False
 
 
-# Constants
-DEFAULT_CHAT_MODEL = "gemini-3.8-flash"
-FAST_CHAT_MODEL = "gemini-3.5-flash-lite"
-
-# A metadata step that keeps failing on Gemini's side gets one more attempt on
-# this model (see _with_model_fallback): OpenAI's, which a Gemini-wide outage
-# doesn't reach, or Gemini's default model when no OpenAI key is set.
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-METADATA_FALLBACK_MODEL = "gpt-6-luna" if OPENAI_API_KEY else DEFAULT_CHAT_MODEL
-if not OPENAI_API_KEY:
-    logger.warning(
-        f"OPENAI_API_KEY is not set; metadata extraction falls back to "
-        f"{DEFAULT_CHAT_MODEL} instead of OpenAI"
-    )
 
 # Extraction deletes its cache once done; the TTL bounds what a worker killed
 # mid-extraction leaves behind.
@@ -190,13 +181,12 @@ class AsyncLLMClient:
     DEFAULT_TIMEOUT = 90_000  # 90s for text/cached operations
     PDF_TIMEOUT = 120_000    # 120s for PDF file operations
 
-    def __init__(
-        self,
-        api_key: str,
-        default_model: Optional[str] = None,
-    ):
+    def __init__(self, models: List[ModelEntry], api_key: Optional[str]):
+        """`models` are tried in order; `api_key` is Gemini's."""
+        self.models = models
         self.api_key = api_key
-        self.default_model: str = default_model or DEFAULT_CHAT_MODEL
+        # Gemini counts tokens and holds the context cache.
+        self.gemini_model = next((m for m in models if m.provider == "gemini"), None)
 
     def _create_client(self, timeout: int = DEFAULT_TIMEOUT) -> genai.Client:
         """Create a fresh client instance for thread-safe concurrent calls."""
@@ -220,7 +210,7 @@ class AsyncLLMClient:
         except Exception as e:
             logger.debug(f"Error closing genai client: {e}")
 
-    async def count_tokens(self, text: str, model: Optional[str] = None) -> int:
+    async def count_tokens(self, text: str, model: str) -> int:
         """Exact input token count for `text`, as `model` will tokenize it.
 
         countTokens is a separate, free endpoint with its own quota — it costs
@@ -233,7 +223,7 @@ class AsyncLLMClient:
         client = self._create_client()
         try:
             response = await client.aio.models.count_tokens(
-                model=model or self.default_model,
+                model=model,
                 contents=types.Content(
                     role='user',
                     parts=[types.Part.from_text(text=text)],
@@ -247,19 +237,19 @@ class AsyncLLMClient:
             raise ValueError("count_tokens returned no total_tokens")
         return total_tokens
 
-    async def create_cache(self, cache_content: str, client: genai.Client, model: Optional[str] = None) -> str:
+    async def create_cache(self, cache_content: str, client: genai.Client, model: str) -> str:
         """Create a cache entry for the given content.
 
         Args:
             cache_content (str): The content to cache.
             client: The genai client to use.
-            model: Optional model override. Defaults to self.default_model.
+            model: The model the cache will serve.
 
         Returns:
             str: The cache key for the stored content.
         """
         cached_content = await client.aio.caches.create(
-            model=model or self.default_model,
+            model=model,
             config=types.CreateCachedContentConfig(
                 contents=types.Content(
                     role='user',
@@ -289,146 +279,12 @@ class AsyncLLMClient:
         except Exception as e:
             logger.warning(f"Failed to delete cache {cache_key}: {_format_api_error(e)}")
 
-    async def create_file_cache(
-        self,
-        file_path: str,
-        client: genai.Client,
-        system_instructions: Optional[str] = None,
-    ):
-        """Create a cache entry for the given file.
-
-        Args:
-            file_path (str): The path to the file to cache.
-            client: The genai client to use.
-
-        Returns:
-            str: The cache key for the stored file.
-        """
-        # Read the file content
-        with open(file_path, 'rb') as f:
-            file_content = f.read()
-
-        doc_io = io.BytesIO(file_content)
-        document = await client.aio.files.upload(
-            file=doc_io,
-            config=types.UploadFileConfig(
-                mime_type='application/pdf',
-            )
-        )
-
-        cached_content = await client.aio.caches.create(
-            model=self.default_model,
-            config=types.CreateCachedContentConfig(
-                contents=document,
-                display_name="Paper Metadata Cache",
-                ttl=f"{CACHE_TTL_SECONDS}s",
-                system_instruction=system_instructions or SYSTEM_INSTRUCTIONS_CACHE
-            ),
-        )
-
-        if cached_content and cached_content.name:
-            logger.info(f"File cache created successfully: {cached_content.name}")
-        else:
-            logger.error("Failed to create cache entry")
-            raise ValueError("Cache creation failed")
-
-        return cached_content.name
-
-    async def generate_content(
-        self,
-        prompt: str,
-        image_bytes: Optional[bytes] = None,
-        image_mime_type: Optional[str] = None,
-        cache_key: Optional[str] = None,
-        model: Optional[str] = None,
-        schema: Optional[Type[BaseModel]] = None,
-        file_path: Optional[str] = None,
-        max_retries: int = 3,
-        base_delay: float = 1.0,
-        client: Optional[genai.Client] = None,
-    ) -> str:
-        """
-        Generate content using the LLM with automatic retry and exponential backoff.
-
-        Args:
-            prompt: The prompt to send to the LLM
-            model: Optional specific model to use, defaults to self.default_model
-            max_retries: Maximum number of retry attempts (default: 3)
-            base_delay: Base delay in seconds for exponential backoff (default: 1.0)
-            client: Optional client to use (for concurrent calls)
-
-        Returns:
-            str: The generated content from the LLM
-        """
-        if not client:
-            raise ValueError("Client is required for generate_content")
-
-        if not model:
-            model = self.default_model
-
-        parts = []
-        if image_bytes:
-            parts.append(types.Part.from_bytes(data=image_bytes, mime_type=image_mime_type or 'image/png'))
-
-        if file_path:
-            with open(file_path, "rb") as f:
-                file_data = f.read()
-            parts.append(types.Part.from_bytes(data=file_data, mime_type='application/pdf'))
-
-
-        parts.append(types.Part.from_text(text=prompt))
-
-        config = types.GenerateContentConfig(
-            cached_content=cache_key
-        )
-
-        if schema:
-            config.response_mime_type = 'application/json'
-            config.response_schema = schema.model_json_schema()
-
-        last_exception: Optional[Exception] = None
-
-        for attempt in range(max_retries + 1):
-            try:
-                response = await client.aio.models.generate_content(
-                    model=model,
-                    contents=types.Content(
-                        role='user',
-                        parts=parts
-                    ),
-                    config=config
-                )
-
-                if response and response.text:
-                    return response.text
-
-                raise ValueError("No content generated from LLM response")
-
-            except (ServerError, ClientError, APIError, httpx.TimeoutException) as e:
-                last_exception = e
-                if not _is_retryable(e):
-                    logger.error(f"Non-retryable LLM API error for generate_content: {_format_api_error(e)}")
-                    break
-                if attempt < max_retries:
-                    # Exponential backoff with jitter
-                    backoff_time = base_delay * (2 ** attempt) * (0.5 + 0.5 * random.random())
-                    logger.warning(
-                        f"LLM API error (attempt {attempt + 1}/{max_retries + 1}): {_format_api_error(e)}. "
-                        f"Retrying in {backoff_time:.2f}s"
-                    )
-                    await asyncio.sleep(backoff_time)
-                else:
-                    logger.error(f"All {max_retries + 1} attempts failed for generate_content: {_format_api_error(e)}")
-
-        # If we reach here, all retries failed
-        raise last_exception or ValueError("Failed to generate content after all retries")
-
     async def generate_structured(
         self,
         prompt: str,
         schema: Type[T],
-        client: genai.Client,
-        model: Optional[str] = None,
+        client: Optional[genai.Client],
+        model: ModelEntry,
         file_path: Optional[str] = None,
         cache_key: Optional[str] = None,
         max_retries: int = 3,
@@ -444,9 +300,6 @@ class AsyncLLMClient:
         if not client:
             raise ValueError("Client is required for generate_structured")
 
-        if not model:
-            model = self.default_model
-
         base_parts = []
         if file_path:
             with open(file_path, "rb") as f:
@@ -460,6 +313,10 @@ class AsyncLLMClient:
             response_mime_type='application/json',
             response_schema=schema,
         )
+        if model.reasoning_effort:
+            config.thinking_config = types.ThinkingConfig(
+                thinking_level=model.reasoning_effort.upper(),  # type: ignore[arg-type]
+            )
 
         last_exception: Optional[Exception] = None
         last_raw: Optional[str] = None
@@ -477,7 +334,7 @@ class AsyncLLMClient:
 
             try:
                 response = await client.aio.models.generate_content(
-                    model=model,
+                    model=model.model,
                     contents=types.Content(role='user', parts=parts),
                     config=config,
                 )
@@ -529,6 +386,70 @@ class AsyncLLMClient:
 
         raise last_exception or ValueError("Failed to generate structured content after all retries")
 
+    async def generate_structured_openai(
+        self,
+        prompt: str,
+        schema: Type[T],
+        model: ModelEntry,
+        system_prompt: Optional[str] = None,
+        file_path: Optional[str] = None,
+    ) -> T:
+        """generate_structured on OpenAI, whose strict structured outputs take
+        the schema in strict form. Its client retries transient errors."""
+        content: Any = prompt
+        if file_path:
+            with open(file_path, "rb") as f:
+                pdf = base64.b64encode(f.read()).decode()
+            content = [
+                {
+                    "type": "file",
+                    "file": {
+                        "filename": "paper.pdf",
+                        "file_data": f"data:application/pdf;base64,{pdf}",
+                    },
+                },
+                {"type": "text", "text": prompt},
+            ]
+        messages: List[Dict[str, Any]] = [{"role": "user", "content": content}]
+        if system_prompt:
+            messages.insert(0, {"role": "system", "content": system_prompt})
+        effort = (
+            {"reasoning_effort": model.reasoning_effort} if model.reasoning_effort else {}
+        )
+        async with AsyncOpenAI(api_key=OPENAI_API_KEY) as client:
+            response = await client.chat.completions.create(
+                model=model.model,
+                messages=messages,  # type: ignore[arg-type]
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": schema.__name__,
+                        "strict": True,
+                        "schema": _strict_json_schema(schema.model_json_schema()),
+                    },
+                },
+                **effort,
+            )
+        return schema.model_validate_json(response.choices[0].message.content or "")
+
+    async def _on_each_model(
+        self, label: str, attempt: Callable[[int, ModelEntry], Awaitable[T]]
+    ) -> T:
+        """Run `attempt` on the first model, and on each next one in turn
+        while the one before it fails on the provider's side (5xx, 429,
+        timeout). Any other failure is the request's, and is raised."""
+        for i, model in enumerate(self.models):
+            try:
+                return await attempt(i, model)
+            except Exception as e:
+                if i + 1 == len(self.models) or not _is_retryable(e):
+                    raise
+                logger.warning(
+                    f"{label} failed on {model}: {_format_api_error(e)}. "
+                    f"Retrying on {self.models[i + 1]}"
+                )
+        raise ValueError("No models configured")
+
 
 class PaperOperations(AsyncLLMClient):
     """
@@ -537,17 +458,16 @@ class PaperOperations(AsyncLLMClient):
     with actual LLM API calls (OpenAI, Anthropic, Google, etc.)
     """
 
-    def __init__(self, api_key: str, default_model: Optional[str] = None):
-        """Initialize the LLM client for paper operations."""
-        super().__init__(api_key, default_model=default_model)
+    async def count_metadata_prompt_tokens(self, paper_content: str) -> Optional[int]:
+        """Token count for `paper_content` as the Gemini model sees it, or None
+        when no Gemini model is configured to count with.
 
-    async def count_metadata_prompt_tokens(self, paper_content: str) -> int:
-        """Token count for `paper_content` as the metadata extraction model sees it.
-
-        Keeps the choice of extraction model (and therefore of tokenizer) inside
-        this client, so callers can ask "does this fit?" without knowing it.
+        Keeps the choice of tokenizer inside this client, so callers can ask
+        "does this fit?" without knowing it.
         """
-        return await self.count_tokens(paper_content, model=FAST_CHAT_MODEL)
+        if self.gemini_model is None:
+            return None
+        return await self.count_tokens(paper_content, model=self.gemini_model.model)
 
     async def _extract_single_metadata_field(
         self,
@@ -555,9 +475,9 @@ class PaperOperations(AsyncLLMClient):
         paper_content: str,
         schema: Type[BaseModel],
         status_callback: Callable[[str], None],
-        client: genai.Client,
+        client: Optional[genai.Client],
+        llm_model: ModelEntry,
         cache_key: Optional[str] = None,
-        llm_model: Optional[str] = None,
     ) -> T:
         """
         Helper function to extract a single metadata field.
@@ -567,7 +487,7 @@ class PaperOperations(AsyncLLMClient):
             paper_content: The paper content.
             status_callback: Optional function to update task status.
             client: The genai client to use.
-            llm_model: Optional LLM model override.
+            llm_model: The model to extract with.
 
         Returns:
             An instance of the provided Pydantic model.
@@ -622,63 +542,41 @@ class PaperOperations(AsyncLLMClient):
     def _with_model_fallback(
         self, extract: Callable[..., Awaitable[T]], schema: Type[T], job_id: str
     ) -> Callable[..., Awaitable[T]]:
-        """Wrap a metadata extraction step so that, once its retries run out on
-        an error that is Gemini's rather than the request's (5xx, 429, timeout),
-        it runs once more on METADATA_FALLBACK_MODEL.
-        """
+        """Wrap a metadata extraction step so it runs on each model in turn
+        while the one before it fails on the provider's side."""
 
         async def run(**kwargs: Any) -> T:
-            try:
-                return await extract(**kwargs)
-            except Exception as e:
-                if not _is_retryable(e):
-                    raise
-                logger.warning(
-                    f"Metadata step {schema.__name__} failed on {kwargs.get('llm_model')} "
-                    f"for job {job_id}: {_format_api_error(e)}. "
-                    f"Retrying on {METADATA_FALLBACK_MODEL}"
+            async def attempt(i: int, model: ModelEntry) -> T:
+                if model.provider == "openai":
+                    # The paper goes inline, with the instructions the Gemini
+                    # context cache carries.
+                    return await self.generate_structured_openai(
+                        f"Paper Content:\n\n{kwargs['paper_content']}\n\n"
+                        f"{EXTRACT_METADATA_PROMPT_TEMPLATE}",
+                        schema=schema,
+                        model=model,
+                        system_prompt=SYSTEM_INSTRUCTIONS_CACHE,
+                    )
+                # A context cache only serves the model it was made for.
+                cache_key = kwargs["cache_key"] if i == 0 else None
+                return await extract(
+                    **{**kwargs, "cache_key": cache_key, "llm_model": model}
                 )
-            if OPENAI_API_KEY:
-                return await self._extract_with_openai(schema, kwargs["paper_content"])
-            # Inline, since a context cache only serves the model it was made for.
-            return await extract(
-                **{**kwargs, "cache_key": None, "llm_model": METADATA_FALLBACK_MODEL}
+
+            return await self._on_each_model(
+                f"Metadata step {schema.__name__} for job {job_id}", attempt
             )
 
         return run
-
-    async def _extract_with_openai(self, schema: Type[T], paper_content: str) -> T:
-        """Extract one metadata step on METADATA_FALLBACK_MODEL. The paper goes
-        inline, with the same instructions the Gemini context cache carries."""
-        async with AsyncOpenAI(api_key=OPENAI_API_KEY) as client:
-            response = await client.chat.completions.create(
-                model=METADATA_FALLBACK_MODEL,
-                messages=[
-                    {"role": "system", "content": SYSTEM_INSTRUCTIONS_CACHE},
-                    {
-                        "role": "user",
-                        "content": f"Paper Content:\n\n{paper_content}\n\n{EXTRACT_METADATA_PROMPT_TEMPLATE}",
-                    },
-                ],
-                response_format={
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": schema.__name__,
-                        "strict": True,
-                        "schema": _strict_json_schema(schema.model_json_schema()),
-                    },
-                },
-            )
-        return schema.model_validate_json(response.choices[0].message.content or "")
 
     @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_title_authors_abstract(
         self,
         paper_content: str,
         status_callback: Callable[[str], None],
-        client: genai.Client,
+        client: Optional[genai.Client],
+        llm_model: ModelEntry,
         cache_key: Optional[str] = None,
-        llm_model: Optional[str] = None,
     ) -> TitleAuthorsAbstract:
         result = await self._extract_single_metadata_field(
             model=TitleAuthorsAbstract,
@@ -696,9 +594,9 @@ class PaperOperations(AsyncLLMClient):
         self,
         paper_content: str,
         status_callback: Callable[[str], None],
-        client: genai.Client,
+        client: Optional[genai.Client],
+        llm_model: ModelEntry,
         cache_key: Optional[str] = None,
-        llm_model: Optional[str] = None,
     ) -> InstitutionsKeywords:
         return await self._extract_single_metadata_field(
             model=InstitutionsKeywords,
@@ -715,9 +613,9 @@ class PaperOperations(AsyncLLMClient):
         self,
         paper_content: str,
         status_callback: Callable[[str], None],
-        client: genai.Client,
+        client: Optional[genai.Client],
+        llm_model: ModelEntry,
         cache_key: Optional[str] = None,
-        llm_model: Optional[str] = None,
     ) -> SummaryAndCitations:
         result = await self._extract_single_metadata_field(
             model=SummaryAndCitations,
@@ -735,9 +633,9 @@ class PaperOperations(AsyncLLMClient):
         self,
         paper_content: str,
         status_callback: Callable[[str], None],
-        client: genai.Client,
+        client: Optional[genai.Client],
+        llm_model: ModelEntry,
         cache_key: Optional[str] = None,
-        llm_model: Optional[str] = None,
     ) -> Highlights:
         return await self._extract_single_metadata_field(
             model=Highlights,
@@ -766,16 +664,19 @@ class PaperOperations(AsyncLLMClient):
             PaperMetadataExtraction: Extracted metadata
         """
         async with time_it("Extracting paper metadata from LLM", job_id=job_id):
-            extraction_model = FAST_CHAT_MODEL
+            primary = self.models[0]
 
             # Create a fresh client for this operation
-            client = self._create_client()
+            client = self._create_client() if self.gemini_model else None
             cache_key: Optional[str] = None
 
             try:
-                # Caching only pays off (and is only accepted by Gemini) above the
-                # 1024-token floor; for small papers, skip straight to inline.
-                if len(paper_content) < CACHE_MIN_CONTENT_CHARS:
+                # Only Gemini takes a context cache. Caching only pays off (and
+                # is only accepted) above the 1024-token floor; for small
+                # papers, skip straight to inline.
+                if primary.provider != "gemini":
+                    cache_key = None
+                elif len(paper_content) < CACHE_MIN_CONTENT_CHARS:
                     logger.info(
                         f"Paper content ({len(paper_content)} chars) below cache floor; "
                         f"using inline extraction for job {job_id}"
@@ -784,7 +685,7 @@ class PaperOperations(AsyncLLMClient):
                 else:
                     try:
                         async with time_it("Creating cache for paper content", job_id=job_id):
-                            cache_key = await self.create_cache(paper_content, client, model=extraction_model)
+                            cache_key = await self.create_cache(paper_content, client, model=primary.model)
                     except Exception as e:
                         # Inline fallback always covers us, so a cache miss is a warning, not a page.
                         logger.warning(f"Failed to create cache, falling back to inline extraction: {_format_api_error(e)}")
@@ -802,7 +703,6 @@ class PaperOperations(AsyncLLMClient):
                             cache_key=cache_key,
                             status_callback=status_callback,
                             client=client,
-                            llm_model=extraction_model,
                         )),
                         asyncio.create_task(time_it("Extracting institutions and keywords", job_id=job_id)(
                             self._with_model_fallback(
@@ -813,7 +713,6 @@ class PaperOperations(AsyncLLMClient):
                             cache_key=cache_key,
                             status_callback=status_callback,
                             client=client,
-                            llm_model=extraction_model,
                         )),
                         asyncio.create_task(time_it("Extracting summary and citations", job_id=job_id)(
                             self._with_model_fallback(
@@ -824,7 +723,6 @@ class PaperOperations(AsyncLLMClient):
                             cache_key=cache_key,
                             status_callback=status_callback,
                             client=client,
-                            llm_model=extraction_model,
                         )),
                         asyncio.create_task(time_it("Extracting highlights", job_id=job_id)(
                             self._with_model_fallback(
@@ -835,7 +733,6 @@ class PaperOperations(AsyncLLMClient):
                             cache_key=cache_key,
                             status_callback=status_callback,
                             client=client,
-                            llm_model=extraction_model,
                         )),
                     ]
 
@@ -884,7 +781,7 @@ class PaperOperations(AsyncLLMClient):
                         job_id,
                         len(failed_subtasks),
                         len(subtask_labels),
-                        extraction_model or self.default_model,
+                        primary,
                         "inline" if cache_key is None else "cached",
                         len(paper_content),
                         non_printable,
@@ -923,9 +820,10 @@ class PaperOperations(AsyncLLMClient):
                     status_callback(f"Error during metadata extraction: {e}")
                 raise ValueError(f"Failed to extract metadata: {str(e)}")
             finally:
-                if cache_key:
-                    await self.delete_cache(cache_key, client)
-                await self._close_client(client)
+                if client:
+                    if cache_key:
+                        await self.delete_cache(cache_key, client)
+                    await self._close_client(client)
 
     async def extract_data_table(
         self,
@@ -946,7 +844,9 @@ class PaperOperations(AsyncLLMClient):
             str: JSON string representing the data table
         """
         # Create a fresh client with longer timeout since we're sending full PDFs
-        client = self._create_client(timeout=self.PDF_TIMEOUT)
+        client = (
+            self._create_client(timeout=self.PDF_TIMEOUT) if self.gemini_model else None
+        )
         list_column_set = set(list_columns or [])
 
         try:
@@ -1001,12 +901,21 @@ class PaperOperations(AsyncLLMClient):
                 **field_definitions
             )
 
-            values_instance = await self.generate_structured(
-                prompt,
-                schema=ValuesModel,
-                model=self.default_model,
-                file_path=file_path,
-                client=client,
+            async def attempt(i: int, model: ModelEntry) -> BaseModel:
+                if model.provider == "openai":
+                    return await self.generate_structured_openai(
+                        prompt, schema=ValuesModel, model=model, file_path=file_path
+                    )
+                return await self.generate_structured(
+                    prompt,
+                    schema=ValuesModel,
+                    model=model,
+                    file_path=file_path,
+                    client=client,
+                )
+
+            values_instance = await self._on_each_model(
+                f"Data table extraction for paper {paper_id}", attempt
             )
 
             # Map aliased fields back to the original column names.
@@ -1046,14 +955,9 @@ class PaperOperations(AsyncLLMClient):
             logger.error(f"Error extracting data table: {str(e)}", exc_info=True)
             raise ValueError(f"Failed to extract DT for paper {paper_id}: {str(e)}")
         finally:
-            await self._close_client(client)
+            if client:
+                await self._close_client(client)
 
 
 # Create a single instance to use throughout the application
-api_key = os.getenv("GOOGLE_API_KEY")
-
-if not api_key:
-    raise ValueError("GOOGLE_API_KEY environment variable is not set")
-
-llm_client = PaperOperations(api_key=api_key, default_model=DEFAULT_CHAT_MODEL)
-fast_llm_client = PaperOperations(api_key=api_key, default_model=FAST_CHAT_MODEL)
+llm_client = PaperOperations(models_from_env(), api_key=os.getenv("GOOGLE_API_KEY"))

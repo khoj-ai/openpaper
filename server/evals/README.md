@@ -41,12 +41,12 @@ uv run python -m evals.generate_dataset [OPTIONS]
 
 ### 3. `run_benchmark.py` -- Run and grade
 
-Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge. To run it on the published dataset, fetch it first with `bash evals/download_evals_dataset.sh`. The harness syncs the dataset's papers for an eval user and reads their PDFs from the public benchmark bucket, so a local server's own bucket needs none of them; `benchmark_manifest.json`, which only adds paper titles, abstracts and authors, is optional.
+Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge. To run it on the published dataset, fetch it first with `bash evals/download_evals_dataset.sh`. The harness syncs the dataset's papers for an eval user and reads their PDFs from the public benchmark bucket, so a local server's own bucket needs none of them; `benchmark_manifest.json`, which only adds paper titles, abstracts and authors, is optional. The judge stays on `gemini-3.8-flash` whichever models are under test, so runs score alike.
 
 ```bash
 cd server
 
-# Default: 100 evenly-sampled questions, gemini provider
+# Default: 100 evenly-sampled questions, answered by the server's configured models
 uv run python -m evals.run_benchmark
 
 # Full dataset
@@ -55,14 +55,17 @@ uv run python -m evals.run_benchmark --full
 # Baseline mode (raw PDF, no harness)
 uv run python -m evals.run_benchmark --baseline
 
-# Specific provider
-uv run python -m evals.run_benchmark --provider openai
+# Answer on the fast role's model
+uv run python -m evals.run_benchmark --fast
 
-# Compare all providers
+# Another model or reasoning effort: set single-paper chat's models for the run
+LLM_PAPER_MODELS=openai:gpt-6.1-terra@high uv run python -m evals.run_benchmark
+
+# Compare the configured model's harness vs baseline
 uv run python -m evals.run_benchmark --compare
 
-# Compare single provider harness vs baseline
-uv run python -m evals.run_benchmark --compare --provider gemini
+# Compare every model with results on disk
+uv run python -m evals.run_benchmark --compare-all
 ```
 
 Key flags:
@@ -70,13 +73,15 @@ Key flags:
 - `--limit N` -- Sample N evenly-spaced rows
 - `--baseline` -- Skip the harness, send PDF directly to the LLM
 - `--batch-size N` -- Parallel questions per batch (default 5)
-- `--compare` -- Print comparison table and exit
+- `--fast` -- Answer on the fast role's model
+- `--compare` -- Print the configured model's harness vs baseline table and exit
+- `--compare-all` -- Print the table for every model with results on disk and exit
 - `--skip-setup` -- Skip user/paper scaffolding on re-runs
 - `--skip-grading` -- Skip LLM-as-judge, only compute citation metrics
 
 ## Results
 
-Results are saved to `evals/results/` as `eval_{provider}.json` and `eval_{provider}_baseline.json`. Runs are resumable -- re-running the same command picks up where it left off.
+Results are saved to `evals/results/` as `eval_{model}.json` and `eval_{model}_baseline.json`. Runs are resumable -- re-running the same command picks up where it left off.
 
 ## Metrics
 

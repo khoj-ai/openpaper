@@ -15,7 +15,7 @@ from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.telemetry import track_event
-from app.llm.base import BaseLLMClient, ModelType
+from app.llm.base import BaseLLMClient
 from app.llm.chart_agent import (
     ChartRequest,
     create_chart_function,
@@ -23,6 +23,7 @@ from app.llm.chart_agent import (
 )
 from app.llm.citation_agent import find_citation_function, run_find_citation
 from app.llm.json_parser import JSONParser
+from app.llm.model_config import ModelType
 from app.llm.prompts import (
     EVIDENCE_COMPACTION_PROMPT,
     EVIDENCE_GATHERING_MESSAGE,
@@ -31,7 +32,7 @@ from app.llm.prompts import (
     TOOL_RESULT_COMPACTION_PROMPT,
     format_scope,
 )
-from app.llm.provider import LLMProvider, TextContent
+from app.llm.provider import TextContent
 from app.llm.tools.file_tools import (
     read_abstract,
     read_abstract_function,
@@ -120,7 +121,6 @@ class EvidenceOperations(BaseLLMClient):
         question: str,
         current_user: CurrentUser,
         conversation_id: Optional[str] = None,
-        llm_provider: Optional[LLMProvider] = None,
         user_references: Optional[Sequence[str]] = None,
         project_id: Optional[str] = None,
         restrict_to_paper_ids: Optional[List[str]] = None,
@@ -262,7 +262,7 @@ class EvidenceOperations(BaseLLMClient):
                     f"characters ({tool_results_size}), compacting."
                 )
                 await self.compact_tool_call_results(
-                    evidence_collection, question, current_user, llm_provider
+                    evidence_collection, question, current_user
                 )
 
             evidence_gathering_prompt = EVIDENCE_GATHERING_SYSTEM_PROMPT.format(
@@ -300,7 +300,6 @@ class EvidenceOperations(BaseLLMClient):
                 model_type=ModelType.FAST,
                 function_declarations=function_declarations,
                 tool_call_results=tool_call_results,
-                provider=llm_provider,
                 enable_thinking=True,
             )
 
@@ -495,7 +494,7 @@ class EvidenceOperations(BaseLLMClient):
             }
 
             try:
-                keywords = await self._extract_search_keywords(question, llm_provider)
+                keywords = await self._extract_search_keywords(question)
 
                 if keywords:
                     logger.info(f"Fallback search with keywords: {keywords}")
@@ -606,7 +605,6 @@ class EvidenceOperations(BaseLLMClient):
                 evidence_collection,
                 question,
                 current_user,
-                llm_provider,
             ):
                 yield status
 
@@ -620,7 +618,6 @@ class EvidenceOperations(BaseLLMClient):
         evidence_collection: EvidenceCollection,
         original_question: str,
         current_user: CurrentUser,
-        llm_provider: Optional[LLMProvider] = None,
     ) -> None:
         """
         Compact tool call results by summarizing them to reduce context size.
@@ -649,7 +646,6 @@ class EvidenceOperations(BaseLLMClient):
                 system_prompt="You are a research assistant that summarizes tool call results while preserving key information.",
                 contents=message_content,
                 model_type=ModelType.DEFAULT,
-                provider=llm_provider,
                 schema=ToolResultCompactionResponse,
             )
 
@@ -696,7 +692,6 @@ class EvidenceOperations(BaseLLMClient):
         evidence_collection: EvidenceCollection,
         original_question: str,
         current_user: CurrentUser,
-        llm_provider: Optional[LLMProvider] = None,
     ) -> AsyncGenerator[Dict[str, Union[str, Dict[str, List[str]]]], None]:
         """
         Compact evidence to reduce context size for chat response.
@@ -784,7 +779,6 @@ class EvidenceOperations(BaseLLMClient):
                 system_prompt="You are a research assistant that summarizes evidence snippets from research papers.",
                 contents=message_content,
                 model_type=ModelType.FAST,
-                provider=llm_provider,
                 schema=EvidenceSummaryResponse,
             )
 
@@ -842,7 +836,6 @@ class EvidenceOperations(BaseLLMClient):
     async def _extract_search_keywords(
         self,
         question: str,
-        llm_provider: Optional[LLMProvider] = None,
     ) -> List[str]:
         """Extract search keywords from a question using LLM."""
         formatted_prompt = KEYWORD_EXTRACTION_PROMPT.format(question=question)
@@ -857,8 +850,8 @@ class EvidenceOperations(BaseLLMClient):
             ),
             contents=message_content,
             model_type=ModelType.FAST,
-            provider=llm_provider,
             schema=KEYWORD_EXTRACTION_SCHEMA,
+            reasoning_effort="low",
         )
 
         if llm_response and llm_response.text:

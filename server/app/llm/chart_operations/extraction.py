@@ -44,7 +44,6 @@ from app.helpers.unit_conversion import (
     run_unit_conversions,
     shape_error,
 )
-from app.llm.base import ModelType
 from app.llm.chart_operations.quantities import normalize_unit, parse_quantity
 from app.llm.chart_operations.text import (
     field_terms,
@@ -54,8 +53,9 @@ from app.llm.chart_operations.text import (
     values_digest,
 )
 from app.llm.conversation_operations import DataTableOperations
+from app.llm.model_config import ModelType
 from app.llm.prompts import CHART_EXTRACTION_SYSTEM_PROMPT
-from app.llm.provider import FileContent, LLMProvider, TextContent
+from app.llm.provider import FileContent, TextContent
 from app.schemas.chart import (
     ChartArtifactPayload,
     ChartCoverage,
@@ -490,7 +490,6 @@ class ChartExtracting(DataTableOperations):
                 ),
                 model_type=ModelType.FAST,
                 schema=extraction_schema,
-                provider=LLMProvider.GEMINI,
             )
             if not response or not response.text:
                 return []
