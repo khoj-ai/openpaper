@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import asyncio
+import warnings
 import random
 import httpx2
 import openai
@@ -46,6 +47,10 @@ from src.schemas import (
 from src.utils import time_it
 
 logger = logging.getLogger(__name__)
+
+# Gemini 4 takes the thinking level MAX, which the SDK's ThinkingLevel doesn't
+# list. It sends it as given, and warns.
+warnings.filterwarnings("ignore", message="MAX is not a valid ThinkingLevel")
 
 
 def _format_api_error(e: Exception) -> Any:

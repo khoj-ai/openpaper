@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import os
+import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
@@ -55,6 +56,10 @@ from openai.types.chat import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Gemini 4 takes the thinking level MAX, which the SDK's ThinkingLevel doesn't
+# list. It sends it as given, and warns.
+warnings.filterwarnings("ignore", message="MAX is not a valid ThinkingLevel")
 
 
 class LLMProvider(Enum):
