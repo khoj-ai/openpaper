@@ -9,16 +9,24 @@ with `@reasoning_effort`.
 Metadata and data table extraction run on the first model and move down the
 list when one fails on the provider's side. An entry without an effort runs at
 the model's own default.
+
+gemini and openai have clients of their own here. Any other provider name but
+anthropic is served over the OpenAI Responses API from `<NAME>_BASE_URL`, with
+`<NAME>_API_KEY`, as on the server:
+
+    LLM_FAST_MODELS=meta:muse-ember-1.0@xhigh,openai:gpt-6-luna@low
+    META_BASE_URL=https://api.meta.ai/v1
 """
 
 import os
+import re
 from dataclasses import dataclass
 from typing import List, Optional
 
 MODELS_ENV_VAR = "LLM_FAST_MODELS"
 
-# The providers this service can call, and the env var holding each one's key.
-API_KEY_ENV_VARS = {"gemini": "GOOGLE_API_KEY", "openai": "OPENAI_API_KEY"}
+# A provider name doubles as the prefix of its env vars.
+PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 # Every level a provider names; which ones a model accepts is the model's call.
 REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -41,11 +49,14 @@ class ModelEntry:
         provider, _, model = rest.partition(":")
         provider, model = provider.strip().lower(), model.strip()
         effort = effort.strip().lower()
-        if provider not in API_KEY_ENV_VARS:
+        if not PROVIDER_NAME.fullmatch(provider):
             raise ValueError(
-                f"unknown provider {provider!r} in {spec!r}; the jobs service "
-                f"runs on {', '.join(API_KEY_ENV_VARS)}"
+                f"invalid provider {provider!r} in {spec!r}; use gemini, openai, "
+                "or a name of letters, digits and underscores served from "
+                "<NAME>_BASE_URL"
             )
+        if provider == "anthropic":
+            raise ValueError("the jobs service has no anthropic client")
         if not model:
             raise ValueError(f"no model named in {spec!r}")
         if "@" in spec and effort not in REASONING_EFFORTS:
@@ -60,10 +71,43 @@ class ModelEntry:
         return f"{self.provider}:{self.model}{effort}"
 
 
+@dataclass(frozen=True)
+class ResponsesEndpoint:
+    """Where a Responses API provider is served (None is OpenAI's own API),
+    and the key it takes."""
+
+    base_url: Optional[str]
+    api_key: str
+
+
+def responses_endpoint(provider: str) -> ResponsesEndpoint:
+    """The endpoint of a provider served over the Responses API, from env,
+    raising when env leaves it out."""
+    if provider == "openai":
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise ValueError(
+                f"{MODELS_ENV_VAR} names openai, but OPENAI_API_KEY is not set"
+            )
+        return ResponsesEndpoint(None, api_key)
+    prefix = provider.upper()
+    base_url = os.getenv(f"{prefix}_BASE_URL")
+    if not base_url:
+        raise ValueError(
+            f"{MODELS_ENV_VAR} names {provider}, but {prefix}_BASE_URL is not set"
+        )
+    api_key = os.getenv(f"{prefix}_API_KEY")
+    if not api_key:
+        raise ValueError(
+            f"{MODELS_ENV_VAR} names {provider}, but {prefix}_API_KEY is not set"
+        )
+    return ResponsesEndpoint(base_url, api_key)
+
+
 def models_from_env() -> List[ModelEntry]:
     """Read the models from env, raising when they are missing or malformed,
-    or name a provider whose API key is unset, so a misconfigured worker fails
-    at startup instead of on its first paper."""
+    or name a provider env doesn't say how to reach, so a misconfigured worker
+    fails at startup instead of on its first paper."""
     try:
         models = [
             ModelEntry.parse(spec)
@@ -75,9 +119,20 @@ def models_from_env() -> List[ModelEntry]:
     if not models:
         raise ValueError(f"{MODELS_ENV_VAR} is not set. {FORMAT_HINT}")
     for provider in {m.provider for m in models}:
-        if not os.getenv(API_KEY_ENV_VARS[provider]):
+        if provider != "gemini":
+            responses_endpoint(provider)
+        elif not os.getenv("GOOGLE_API_KEY"):
             raise ValueError(
-                f"{MODELS_ENV_VAR} names {provider}, but "
-                f"{API_KEY_ENV_VARS[provider]} is not set"
+                f"{MODELS_ENV_VAR} names gemini, but GOOGLE_API_KEY is not set"
             )
     return models
+
+
+def pdf_detail_from_env() -> str:
+    """How finely a Responses API provider renders a data table's PDF:
+    LLM_PDF_DETAIL, low unless set. The text is read either way, so high detail
+    only pays for itself when figures must be read closely."""
+    detail = (os.getenv("LLM_PDF_DETAIL") or "low").strip().lower()
+    if detail not in ("low", "high"):
+        raise ValueError(f"LLM_PDF_DETAIL must be low or high, not {detail!r}")
+    return detail

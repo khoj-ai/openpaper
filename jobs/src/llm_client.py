@@ -31,7 +31,12 @@ from typing import Any, Awaitable, Dict, List, Optional, Type, TypeVar, Callable
 
 from pydantic import BaseModel, create_model, Field, ConfigDict
 
-from src.model_config import ModelEntry, models_from_env
+from src.model_config import (
+    ModelEntry,
+    models_from_env,
+    pdf_detail_from_env,
+    responses_endpoint,
+)
 from src.prompts import EXTRACT_COLS_INSTRUCTION, SYSTEM_INSTRUCTIONS_CACHE, EXTRACT_METADATA_PROMPT_TEMPLATE
 from src.schemas import (
     DataTableRow,
@@ -76,7 +81,7 @@ RETRYABLE_STATUS_CODES = frozenset({408, 429})
 
 
 def _strict_json_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """Make a JSON schema meet OpenAI's strict structured outputs: every object
+    """Make a JSON schema meet strict structured outputs: every object
     sets additionalProperties to false and lists all its properties as
     required, and a $ref carries no sibling keywords. A property that had a
     default is now always generated."""
@@ -124,7 +129,7 @@ def _is_retryable(e: Exception) -> bool:
     return False
 
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+PDF_DETAIL = pdf_detail_from_env()
 
 # Extraction deletes its cache once done; the TTL bounds what a worker killed
 # mid-extraction leaves behind.
@@ -191,6 +196,14 @@ class RefusedError(Exception):
     another model's safety thresholds may let a legitimate paper through."""
 
 
+# Error codes of a request a Responses API provider refuses as a 4xx rather
+# than fails: the prompt tripped moderation, or the account is barred from the
+# model.
+REFUSED_REQUEST_CODES = frozenset(
+    {"content_policy_violation", "invalid_prompt", "user_blocked"}
+)
+
+
 # Gemini's verdicts on the request rather than on the draw. A recitation is
 # left to InvalidAnswerError, since a fresh draw usually clears it.
 GEMINI_BLOCKS = frozenset(
@@ -209,6 +222,18 @@ def _raise_for_gemini_block(response: Any, model: ModelEntry) -> None:
     finish = getattr(candidates[0], "finish_reason", None) if candidates else None
     if reason or finish in GEMINI_BLOCKS:
         raise RefusedError(f"{model} declined the request: {reason or finish}")
+
+
+def _raise_for_responses_block(response: Any, model: ModelEntry) -> None:
+    reason = getattr(getattr(response, "incomplete_details", None), "reason", None)
+    refused = any(
+        getattr(part, "type", None) == "refusal"
+        for item in getattr(response, "output", None) or []
+        if item.type == "message"
+        for part in item.content or []
+    )
+    if reason == "content_filter" or refused:
+        raise RefusedError(f"{model} declined the request: {reason or 'refusal'}")
 
 
 def _parse_answer(text: Optional[str], schema: Type[T], model: ModelEntry) -> T:
@@ -380,7 +405,7 @@ class AsyncLLMClient:
         _raise_for_gemini_block(response, model)
         return _parse_answer(response.text if response else None, schema, model)
 
-    async def generate_structured_openai(
+    async def generate_structured_responses(
         self,
         prompt: str,
         schema: Type[T],
@@ -388,47 +413,57 @@ class AsyncLLMClient:
         system_prompt: Optional[str] = None,
         file_path: Optional[str] = None,
     ) -> T:
-        """generate_structured on OpenAI, whose strict structured outputs take
-        the schema in strict form."""
-        content: Any = prompt
+        """generate_structured over the Responses API, whose strict structured
+        outputs take the schema in strict form."""
+        content: List[Dict[str, Any]] = []
         if file_path:
             with open(file_path, "rb") as f:
                 pdf = base64.b64encode(f.read()).decode()
-            content = [
+            content.append(
                 {
-                    "type": "file",
-                    "file": {
-                        "filename": "paper.pdf",
-                        "file_data": f"data:application/pdf;base64,{pdf}",
-                    },
-                },
-                {"type": "text", "text": prompt},
-            ]
-        messages: List[Dict[str, Any]] = [{"role": "user", "content": content}]
+                    "type": "input_file",
+                    "filename": "paper.pdf",
+                    "file_data": f"data:application/pdf;base64,{pdf}",
+                    "detail": PDF_DETAIL,
+                }
+            )
+        content.append({"type": "input_text", "text": prompt})
+        params: Dict[str, Any] = {
+            "model": model.model,
+            "input": [{"role": "user", "content": content}],
+            "store": False,
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": schema.__name__,
+                    "strict": True,
+                    "schema": _strict_json_schema(schema.model_json_schema()),
+                }
+            },
+        }
         if system_prompt:
-            messages.insert(0, {"role": "system", "content": system_prompt})
-        effort = (
-            {"reasoning_effort": model.reasoning_effort} if model.reasoning_effort else {}
-        )
+            params["instructions"] = system_prompt
+        if model.reasoning_effort:
+            params["reasoning"] = {"effort": model.reasoning_effort}
+        endpoint = responses_endpoint(model.provider)
         # A hung call ends in time for the next model to answer.
         timeout = (self.PDF_TIMEOUT if file_path else self.DEFAULT_TIMEOUT) / 1000
         async with AsyncOpenAI(
-            api_key=OPENAI_API_KEY, timeout=timeout, max_retries=0
+            api_key=endpoint.api_key,
+            base_url=endpoint.base_url,
+            timeout=timeout,
+            max_retries=0,
         ) as client:
-            response = await client.chat.completions.create(
-                model=model.model,
-                messages=messages,  # type: ignore[arg-type]
-                response_format={
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": schema.__name__,
-                        "strict": True,
-                        "schema": _strict_json_schema(schema.model_json_schema()),
-                    },
-                },
-                **effort,
-            )
-        return _parse_answer(response.choices[0].message.content, schema, model)
+            try:
+                response = await client.responses.create(**params)
+            except openai.APIStatusError as e:
+                if e.code in REFUSED_REQUEST_CODES:
+                    raise RefusedError(
+                        f"{model} refused the request: {e.status_code} {e.code}"
+                    ) from e
+                raise
+        _raise_for_responses_block(response, model)
+        return _parse_answer(response.output_text, schema, model)
 
     async def _on_each_model(
         self, label: str, attempt: Callable[[int, ModelEntry], Awaitable[T]]
@@ -556,10 +591,10 @@ class PaperOperations(AsyncLLMClient):
 
         async def run(**kwargs: Any) -> T:
             async def attempt(i: int, model: ModelEntry) -> T:
-                if model.provider == "openai":
+                if model.provider != "gemini":
                     # The paper goes inline, with the instructions the Gemini
                     # context cache carries.
-                    return await self.generate_structured_openai(
+                    return await self.generate_structured_responses(
                         f"Paper Content:\n\n{kwargs['paper_content']}\n\n"
                         f"{EXTRACT_METADATA_PROMPT_TEMPLATE}",
                         schema=schema,
@@ -907,8 +942,8 @@ class PaperOperations(AsyncLLMClient):
             )
 
             async def attempt(i: int, model: ModelEntry) -> BaseModel:
-                if model.provider == "openai":
-                    return await self.generate_structured_openai(
+                if model.provider != "gemini":
+                    return await self.generate_structured_responses(
                         prompt, schema=ValuesModel, model=model, file_path=file_path
                     )
                 return await self.generate_structured(
