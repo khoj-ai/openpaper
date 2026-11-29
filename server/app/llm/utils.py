@@ -48,21 +48,22 @@ class EmptyResponseError(Exception):
     """
 
 
-# Transport-level failures that kill a response mid-body. These are not model
-# errors: the connection died with bytes still owed, so the same request sent
-# again will usually succeed. The Gemini SDK sends async requests over aiohttp
-# when it is installed and everything else over httpx2, and lets their
-# exceptions through raw; the OpenAI and Anthropic SDKs wrap theirs in
-# APIConnectionError.
+# Transport-level failures that kill a response mid-body or time it out. These
+# are not model errors: the connection died with bytes still owed or went
+# quiet, so the same request sent again will usually succeed. The Gemini SDK
+# sends async requests over aiohttp when it is installed and everything else
+# over httpx2, and lets their exceptions through raw; the OpenAI and Anthropic
+# SDKs wrap theirs in APIConnectionError, timeouts included. TimeoutError is an
+# answer stream that went idle (see stream_with_retry), or aiohttp's timeout.
 RETRYABLE_STREAM_EXCEPTIONS = (
+    TimeoutError,
     aiohttp.ClientPayloadError,
     aiohttp.ClientConnectionError,
     httpx2.RemoteProtocolError,
     httpx2.ReadError,
-    httpx2.ReadTimeout,
     httpx2.WriteError,
     httpx2.ConnectError,
-    httpx2.ConnectTimeout,
+    httpx2.TimeoutException,
     openai.APIConnectionError,
     anthropic.APIConnectionError,
 )
@@ -115,6 +116,12 @@ def retry_delay(attempt: int, delay: float = 1.0) -> float:
     return delay * 2.0**attempt * (0.5 + 0.5 * random.random())
 
 
+# How long an answer stream may go without a chunk, its first included, before
+# it counts as hung. It bounds the wait between chunks, not the stream, so an
+# answer that keeps arriving can run as long as it needs to.
+STREAM_IDLE_TIMEOUT_SECONDS = 60
+
+
 class _StreamRestart:
     """Marker yielded when a dropped stream is being retried from scratch."""
 
@@ -132,6 +139,7 @@ async def stream_with_retry(
     delay: float = 1.0,
     description: str = "stream",
     on_complete: Callable[[], None] | None = None,
+    idle_timeout: float = STREAM_IDLE_TIMEOUT_SECONDS,
 ) -> AsyncIterator[Any]:
     """Iterate an upstream LLM stream, re-issuing the whole request if the
     connection drops mid-body.
@@ -152,14 +160,27 @@ async def stream_with_retry(
     first visible token — and without this hook that is indistinguishable from
     a model that chose to say nothing. Raising from it re-enters the retry
     logic below.
+
+    A stream that goes `idle_timeout` seconds without a chunk, waiting for its
+    first included, raises TimeoutError, and is re-issued like a dropped one.
     """
+    loop = asyncio.get_running_loop()
     for attempt in range(max_retries + 1):
         emitted = False
         try:
-            stream = await open_stream()
-            async for chunk in stream:
+            # Opening the stream counts towards the wait for its first chunk.
+            deadline = loop.time() + idle_timeout
+            stream = aiter(await asyncio.wait_for(open_stream(), idle_timeout))
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(
+                        anext(stream), deadline - loop.time()
+                    )
+                except StopAsyncIteration:
+                    break
                 emitted = True
                 yield chunk
+                deadline = loop.time() + idle_timeout
             if on_complete is not None:
                 on_complete()
             return

@@ -231,7 +231,8 @@ class AsyncLLMClient:
     with actual LLM API calls (OpenAI, Anthropic, Google, etc.)
     """
 
-    DEFAULT_TIMEOUT = 90_000  # 90s for text/cached operations
+    # Well past what a step takes, so a timeout fails over a call that hung.
+    DEFAULT_TIMEOUT = 60_000  # 60s for text/cached operations
     PDF_TIMEOUT = 120_000    # 120s for PDF file operations
 
     def __init__(self, models: List[ModelEntry], api_key: Optional[str]):

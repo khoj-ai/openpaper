@@ -73,6 +73,32 @@ class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out, ["a", "b"])
         self.assertEqual(self.attempts, 1)
 
+    async def test_an_idle_stream_times_out_but_a_steady_one_runs_on(self):
+        """The timeout bounds the wait for each chunk, the first included, not
+        the stream: a stream that goes quiet is sent again and then given up,
+        while one whose chunks keep coming runs well past the timeout."""
+
+        async def stalls(attempt):
+            yield "a"
+            await asyncio.sleep(1)
+            yield "never"
+
+        with self.assertRaises(TimeoutError):
+            await collect(
+                stream_with_retry(self.opener(stalls), delay=0, idle_timeout=0.05)
+            )
+        self.assertEqual(self.attempts, 2)
+
+        async def steady(attempt):
+            for c in "abcde":
+                await asyncio.sleep(0.02)
+                yield c
+
+        out = await collect(
+            stream_with_retry(self.opener(steady), delay=0, idle_timeout=0.05)
+        )
+        self.assertEqual(out, list("abcde"))
+
     async def test_drop_mid_answer_resends_and_marks_the_seam(self):
         async def script(attempt):
             yield "partial"

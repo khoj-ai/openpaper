@@ -33,6 +33,16 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
+# How long one non-streamed call may take before it counts as hung, by role.
+# Far longer than its answers take, so a timeout fails over a call that hung
+# rather than one that is slow. Answer streams time out when idle instead (see
+# stream_with_retry).
+CALL_TIMEOUT_SECONDS = {
+    ModelType.DEFAULT: 120,
+    ModelType.FAST: 60,
+    ModelType.PAPER: 120,
+}
+
 
 class BaseLLMClient:
     """Unified LLM client that runs each call on its role's models, falling
@@ -183,6 +193,7 @@ class BaseLLMClient:
                 enable_thinking=enable_thinking,
                 schema=schema,
                 reasoning_effort=reasoning_effort,
+                timeout=CALL_TIMEOUT_SECONDS[model_type],
                 **kwargs,
             )
 

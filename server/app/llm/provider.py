@@ -134,6 +134,7 @@ class BaseLLMProvider(ABC):
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
         """Generate content using the provider's API
@@ -151,6 +152,8 @@ class BaseLLMProvider(ABC):
             reasoning_effort: How hard a reasoning model should think, passed
                 as the provider's own effort setting. None leaves the model at
                 its default.
+            timeout: Seconds the call may take before it counts as hung. None
+                leaves the SDK's default.
             **kwargs: Additional provider-specific arguments
         """
         pass
@@ -247,12 +250,6 @@ BLOCKED_FINISH_REASONS = {
     FinishReason.MALFORMED_FUNCTION_CALL,
 }
 
-# Far longer than an answer should take, so it only ends a call that has hung.
-# The OpenAI and Anthropic clients apply it to each wait for data, so a stream
-# gets it per chunk. Gemini's async client applies it to the whole request, so
-# Gemini streams go without, and only calls that answer in one piece get it.
-MODEL_TIMEOUT_SECONDS = 5 * 60
-
 
 class GeminiProvider(BaseLLMProvider):
     """Gemini LLM provider implementation"""
@@ -281,6 +278,7 @@ class GeminiProvider(BaseLLMProvider):
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
         tool_options: List[FunctionDeclaration] = []
@@ -302,7 +300,7 @@ class GeminiProvider(BaseLLMProvider):
         tools = Tool(function_declarations=tool_options) if tool_options else None
 
         config = GenerateContentConfig(
-            http_options=HttpOptions(timeout=MODEL_TIMEOUT_SECONDS * 1000)
+            http_options=HttpOptions(timeout=int(timeout * 1000)) if timeout else None
         )
 
         # Apply structured output schema if provided
@@ -758,7 +756,6 @@ class OpenAIProvider(BaseLLMProvider):
             api_key=self.api_key,
             base_url=base_url,
             max_retries=0,
-            timeout=MODEL_TIMEOUT_SECONDS,
         )
         # Streaming runs on the async client so chunk reads don't block the
         # event loop; everything else still uses the sync client.
@@ -766,7 +763,6 @@ class OpenAIProvider(BaseLLMProvider):
             api_key=self.api_key,
             base_url=base_url,
             max_retries=0,
-            timeout=MODEL_TIMEOUT_SECONDS,
         )
         # Some OpenAI-compatible endpoints reject `file` content blocks.
         # When False, FileContent for PDFs uses text_fallback inline.
@@ -787,6 +783,7 @@ class OpenAIProvider(BaseLLMProvider):
         enable_thinking: bool = True,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
         # Convert to OpenAI format
@@ -828,6 +825,8 @@ class OpenAIProvider(BaseLLMProvider):
                 },
             }
 
+        if timeout:
+            kwargs["timeout"] = timeout
         response = self.client.chat.completions.create(
             model=model, messages=all_messages, **kwargs
         )
@@ -1132,13 +1131,11 @@ class AnthropicProvider(BaseLLMProvider):
 
         # The SDK makes one attempt; BaseLLMClient and stream_with_retry make
         # the second (see ATTEMPTS_PER_MODEL).
-        self._client = anthropic.Anthropic(
-            api_key=self.api_key, max_retries=0, timeout=MODEL_TIMEOUT_SECONDS
-        )
+        self._client = anthropic.Anthropic(api_key=self.api_key, max_retries=0)
         # Streaming runs on the async client so chunk reads don't block the
         # event loop; everything else still uses the sync client.
         self._async_client = anthropic.AsyncAnthropic(
-            api_key=self.api_key, max_retries=0, timeout=MODEL_TIMEOUT_SECONDS
+            api_key=self.api_key, max_retries=0
         )
 
     @property
@@ -1156,6 +1153,7 @@ class AnthropicProvider(BaseLLMProvider):
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
         params: Dict[str, Any] = {
@@ -1205,6 +1203,8 @@ class AnthropicProvider(BaseLLMProvider):
             params["output_config"] = output_config
 
         params.update(kwargs)
+        if timeout:
+            params["timeout"] = timeout
 
         response = self._client.messages.create(**params)
 
