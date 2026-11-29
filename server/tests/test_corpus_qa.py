@@ -9,9 +9,11 @@ whether two runs differ.
 """
 
 import json
+import os
+import tempfile
 import unittest
 
-from evals.corpus_qa import grading
+from evals.corpus_qa import compare, grading, report
 from evals.corpus_qa.harness import ChatResult
 from evals.corpus_qa.paths import DATASET_PATH, MANIFEST_PATH, REVIEW_PATH, draft_path
 from evals.corpus_qa.schema import (
@@ -463,6 +465,101 @@ class TestGrading(unittest.TestCase):
         graded = grading.grade(question, {}, result, [], {})
         self.assertEqual(graded.score, 0.0)
         self.assertEqual(graded.detail["error"], "boom")
+
+
+def _rows(scores: dict[str, list[float]], qtype: str = "needle") -> list[dict]:
+    return [
+        {
+            "question_id": qid,
+            "repeat": i + 1,
+            "persona": "biology",
+            "type": qtype,
+            "question": qid,
+            "latency_seconds": 1.0,
+            "grade": {"score": s, "metrics": {}},
+        }
+        for qid, repeats in scores.items()
+        for i, s in enumerate(repeats)
+    ]
+
+
+def _failed(error: str = "boom") -> ChatResult:
+    return ChatResult(
+        answer="",
+        citations=[],
+        status_messages=[],
+        trace=None,
+        latency_seconds=1.0,
+        conversation_id="c",
+        error=error,
+    )
+
+
+class TestConversations(unittest.TestCase):
+    def test_turns_a_broken_thread_never_reached_score_zero(self) -> None:
+        """Unreached turns count against the thread, not out of its mean."""
+        turns = [
+            {"question": f"turn {i}", "answer_kind": "facts", "key_facts": []}
+            for i in (1, 2, 3, 4)
+        ]
+        question = Question(
+            question_id="t",
+            persona="biology",
+            type="conversation",
+            question="turn 1",
+            gold={"answer_kind": "conversation", "turns": turns},
+        )
+        graded = grading.grade_conversation(
+            question, question.gold, [_failed()], [], {}
+        )
+        self.assertEqual(graded.score, 0.0)
+        self.assertEqual(graded.metrics["turns_reached"], 0.25)
+        self.assertEqual(len(graded.detail["turns"]), 4)
+        self.assertEqual(question.asked_turns(), [t["question"] for t in turns])
+
+    def test_thread_depth_averages_each_turn_across_threads(self) -> None:
+        def row(scores: list[float]) -> dict:
+            return {
+                "type": "conversation",
+                "grade": {"detail": {"turns": [{"score": s} for s in scores]}},
+            }
+
+        depth = report.thread_depth([row([1.0, 0.5, 0.0]), row([1.0, 1.0])])
+        self.assertEqual([d["count"] for d in depth], [2, 2, 1])
+        self.assertEqual([d["score"] for d in depth], [1.0, 0.75, 0.0])
+
+
+class TestRunStatistics(unittest.TestCase):
+    def test_cells_average_repeats_per_question_before_questions(self) -> None:
+        summary = report.aggregate(_rows({"q1": [1.0, 0.0], "q2": [1.0, 1.0]}))
+        self.assertEqual(summary["overall"]["score"], 0.75)
+        self.assertEqual(summary["overall"]["count"], 2)
+        self.assertEqual(summary["overall"]["repeats"], 2)
+        low, high = summary["overall"]["ci95"]
+        self.assertTrue(0.5 <= low <= 0.75 <= high <= 1.0)
+        self.assertAlmostEqual(summary["overall"]["repeat_sd"], 0.3536, places=3)
+
+    def test_compare_flags_a_consistent_gain_and_not_noise(self) -> None:
+        base = {f"q{i}": [0.5] for i in range(12)}
+        better = {f"q{i}": [0.7] for i in range(12)}
+        noisy = {f"q{i}": [0.5 + (0.2 if i % 2 else -0.2)] for i in range(12)}
+
+        def run_dir(root: str, name: str, scores: dict[str, list[float]]) -> str:
+            path = os.path.join(root, name)
+            os.makedirs(path)
+            meta = {"dataset_version": "2.0", "corpus_size": 30}
+            with open(os.path.join(path, "report.json"), "w") as f:
+                json.dump({"run": meta, "rows": _rows(scores)}, f)
+            return path
+
+        with tempfile.TemporaryDirectory() as root:
+            a = run_dir(root, "a", base)
+            gain = compare.compare(a, run_dir(root, "b", better))["overall"]
+            self.assertAlmostEqual(gain["delta"], 0.2)
+            self.assertTrue(gain["significant"])
+            wash = compare.compare(a, run_dir(root, "c", noisy))["overall"]
+            self.assertAlmostEqual(wash["delta"], 0.0)
+            self.assertFalse(wash["significant"])
 
 
 if __name__ == "__main__":
