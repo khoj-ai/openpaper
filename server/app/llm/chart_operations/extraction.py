@@ -99,6 +99,27 @@ def _required_value_fields(keys: list[str]) -> type[BaseModel]:
     return create_model("ChartPointValues", **fields)  # type: ignore[call-overload]
 
 
+def point_extraction_schema(required_keys: list[str]) -> dict[str, Any]:
+    """The structured-output schema for reading a plan's points off a paper.
+
+    A generic Dict[str, ChartValue] lets Gemini emit `{}`, so it is built from
+    the confirmed plan and each required source-backed field is an explicit
+    required JSON property. Responses are read back as ChartExtraction, whose
+    values stay a plain mapping.
+    """
+    point_record_model = create_model(
+        "ChartPointExtractionRecord",
+        paper_id=(str, ...),
+        paper_title=(str, ...),
+        values=(_required_value_fields(required_keys), ...),
+    )
+    extraction_model = create_model(
+        "ChartPointExtraction",
+        records=(list[point_record_model], Field(default_factory=list)),
+    )
+    return extraction_model.model_json_schema()
+
+
 def _plan_screen(plan: ChartPlan):
     """How strongly one paper's gathered text answers this plan, or zero.
 
@@ -394,11 +415,6 @@ class ChartExtracting(DataTableOperations):
             | ({plan.series.key} if plan.series else set())
             | set(plan.calculation.inputs if plan.calculation else [plan.y.key])
         )
-        # A generic Dict[str, ChartValue] lets Gemini emit `{}`. Build the
-        # structured-output schema from the confirmed plan so each required
-        # source-backed field is an explicit required JSON property. Responses
-        # are read back as ChartExtraction, whose values stay a plain mapping.
-        point_values_model = _required_value_fields(required_keys)
         # Named in the system prompt as well as the dumped plan: the target
         # unit is what every conversion has to land on, so it is stated where
         # the required keys are rather than left to be looked up.
@@ -412,17 +428,7 @@ class ChartExtracting(DataTableOperations):
             )
             for key in required_keys
         ]
-        point_record_model = create_model(
-            "ChartPointExtractionRecord",
-            paper_id=(str, ...),
-            paper_title=(str, ...),
-            values=(point_values_model, ...),
-        )
-        extraction_model = create_model(
-            "ChartPointExtraction",
-            records=(list[point_record_model], Field(default_factory=list)),
-        )
-        extraction_schema = extraction_model.model_json_schema()
+        extraction_schema = point_extraction_schema(required_keys)
 
         # The screen: retrieval says which papers are worth opening, ranked by
         # how much they say about this plan's measure. Everything it rejects

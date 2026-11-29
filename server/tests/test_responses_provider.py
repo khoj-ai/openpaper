@@ -7,8 +7,9 @@ model, that PDFs go at the detail env sets unless asked otherwise, that a
 streamed answer the provider fails partway is re-sent, that OpenAI requests
 mark the prefix the next turn shares for its prompt cache, that a model's
 reasoning keeps its stream alive, that a malformed tool call is drawn again and
-then handed on, and that a request the provider refuses goes to the role's next
-model.
+then handed on, that a request the provider refuses goes to the role's next
+model, and that every schema the app
+sends is accepted in strict mode.
 """
 
 import asyncio
@@ -536,6 +537,121 @@ class RefusedRequestTest(unittest.IsolatedAsyncioTestCase):
                 client.generate_content("q")
 
         self.assertEqual(fallback.requests, [])
+
+
+def strict_violations(schema: Dict[str, Any]) -> List[str]:
+    """Where a schema breaks the rules strict structured outputs and strict
+    tools enforce: an object root, every object closed with all its properties
+    required, no defaults, no allOf/oneOf, nothing beside a $ref, and no
+    minItems above 1."""
+    found = [] if schema.get("type") == "object" else ["$: root is not an object"]
+    defs = schema.get("$defs", {})
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, list):
+            for i, item in enumerate(node):
+                walk(item, f"{path}[{i}]")
+            return
+        if not isinstance(node, dict):
+            return
+        if "$ref" in node:
+            if len(node) > 1:
+                found.append(f"{path}: keywords beside $ref")
+            if node["$ref"].split("/")[-1] not in defs:
+                found.append(f"{path}: unresolved $ref")
+        found.extend(f"{path}: {k}" for k in ("default", "allOf", "oneOf") if k in node)
+        if node.get("minItems", 0) > 1:
+            found.append(f"{path}: minItems above 1")
+        if node.get("type") == "object" or "properties" in node:
+            if "properties" not in node:
+                found.append(f"{path}: open object")
+            elif node.get("additionalProperties") is not False:
+                found.append(f"{path}: additionalProperties not false")
+            elif sorted(node.get("required", [])) != sorted(node["properties"]):
+                found.append(f"{path}: not every property required")
+        for key, value in node.items():
+            if key in ("properties", "$defs"):
+                for name, sub in value.items():
+                    walk(sub, f"{path}.{name}")
+            else:
+                walk(value, f"{path}.{key}")
+
+    walk(schema, "$")
+    return found
+
+
+class StrictSchemaTest(unittest.TestCase):
+    """Every schema the app sends goes out strict, and a schema strict mode
+    rejects fails the call outright. For evidence compaction that would
+    quietly degrade the answer to truncated evidence."""
+
+    def test_every_structured_output_schema_is_sent_strict(self):
+        from app.helpers.discover import DecomposeResponse
+        from app.llm.chart_operations.extraction import point_extraction_schema
+        from app.llm.citation_recovery import CITATION_EXTRACTION_SCHEMA
+        from app.llm.conversation_operations import DataTableSchemaProposal
+        from app.llm.evidence_operations import KEYWORD_EXTRACTION_SCHEMA
+        from app.schemas.chart import ChartPlanCandidates, ChartScope
+        from app.schemas.message import (
+            EvidenceSummaryResponse,
+            ToolResultCompactionResponse,
+        )
+        from app.schemas.responses import AudioOverviewForLLM
+
+        schemas = {
+            "audio overview": AudioOverviewForLLM,
+            "data table proposal": DataTableSchemaProposal.model_json_schema(),
+            "citation extraction": CITATION_EXTRACTION_SCHEMA,
+            "keyword extraction": KEYWORD_EXTRACTION_SCHEMA,
+            "tool result compaction": ToolResultCompactionResponse,
+            "evidence compaction": EvidenceSummaryResponse,
+            "chart scope": ChartScope.model_json_schema(),
+            "chart plans": ChartPlanCandidates.model_json_schema(),
+            "chart points": point_extraction_schema(["x", "y"]),
+            "discover decomposition": DecomposeResponse.model_json_schema(),
+        }
+        api = FakeResponsesAPI(*[response(message("{}"))] * len(schemas))
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "m"), openai=openai_provider(api)
+        )
+
+        with patch("app.llm.base.track_event"):
+            for schema in schemas.values():
+                client.generate_content("q", schema=schema)
+
+        for name, sent in zip(schemas, api.requests):
+            with self.subTest(schema=name):
+                fmt = sent["text"]["format"]
+                self.assertEqual((fmt["type"], fmt["strict"]), ("json_schema", True))
+                self.assertEqual(strict_violations(fmt["schema"]), [])
+
+    def test_every_tool_is_sent_strict(self):
+        from app.llm.chart_agent import create_chart_function
+        from app.llm.citation_agent import find_citation_function
+        from app.llm.citation_recovery import submit_findings_function
+        from app.llm.tools import file_tools, meta_tools, web_tools
+
+        tools = [
+            file_tools.read_file_function,
+            file_tools.search_file_function,
+            file_tools.view_file_function,
+            file_tools.read_abstract_function,
+            file_tools.search_all_files_function,
+            meta_tools.stop_function,
+            web_tools.web_search_function,
+            web_tools.web_fetch_function,
+            submit_findings_function,
+            find_citation_function,
+            create_chart_function,
+        ]
+        api = FakeResponsesAPI(response(message("ok")))
+
+        openai_provider(api).generate_content("m", "q", function_declarations=tools)
+
+        for tool in api.requests[0]["tools"]:
+            with self.subTest(tool=tool["name"]):
+                self.assertTrue(tool["strict"])
+                self.assertEqual(strict_violations(tool["parameters"]), [])
 
 
 if __name__ == "__main__":
