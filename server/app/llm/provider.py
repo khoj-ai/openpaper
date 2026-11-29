@@ -11,6 +11,7 @@ import anthropic
 import openai
 from app.database.models import Message
 from app.llm.citation_handler import CitationHandler
+from app.llm.usage import LLMUsage
 from app.llm.utils import (
     STREAM_RESTART,
     EmptyResponseError,
@@ -73,12 +74,14 @@ class LLMResponse:
         provider: LLMProvider,
         thinking: Optional[str] = None,
         tool_calls: Optional[List[ToolCall]] = None,
+        usage: Optional[LLMUsage] = None,
     ):
         self.text = text
         self.model = model
         self.provider = provider
         self.thinking = thinking
         self.tool_calls = tool_calls or []
+        self.usage = usage
 
 
 class StreamChunk:
@@ -91,6 +94,7 @@ class StreamChunk:
         provider: LLMProvider,
         is_done: bool = False,
         is_restart: bool = False,
+        usage: Optional[LLMUsage] = None,
     ):
         self.text = text
         self.model = model
@@ -100,6 +104,9 @@ class StreamChunk:
         # Everything streamed before this chunk belongs to the abandoned
         # attempt and must be discarded; a full replacement answer follows.
         self.is_restart = is_restart
+        # Set on the empty chunk that closes a completed stream, when the
+        # provider reported its usage: that of every attempt the stream made.
+        self.usage = usage
 
 
 # Union type for all content types
@@ -392,6 +399,7 @@ class GeminiProvider(BaseLLMProvider):
             provider=LLMProvider.GEMINI,
             thinking=thinking,
             tool_calls=tool_calls,
+            usage=LLMUsage.from_gemini(response.usage_metadata),
         )
 
     @staticmethod
@@ -470,11 +478,15 @@ class GeminiProvider(BaseLLMProvider):
         # answered with silence, and the user gets a blank message with no
         # error raised anywhere.
         state: Dict[str, Any] = {"saw_text": False, "finish_reason": None}
+        # The usage each attempt last reported. A retry re-sends the request,
+        # and the attempt it replaces was billed all the same.
+        attempt_usage: List[Any] = []
 
         async def open_stream():
-            # A retry re-opens the stream, so what the previous attempt
-            # produced stops counting.
+            # A retry re-opens the stream, so the previous attempt's text and
+            # finish reason stop counting.
             state.update(saw_text=False, finish_reason=None)
+            attempt_usage.append(None)
             return await self.client.aio.models.generate_content_stream(
                 model=model,
                 contents=contents,
@@ -516,8 +528,19 @@ class GeminiProvider(BaseLLMProvider):
                 provider=LLMProvider.GEMINI,
                 is_done=False,
             )
+            # Each chunk's usage covers the attempt so far.
             if chunk.usage_metadata:
-                logger.debug(f"Gemini usage stats: {chunk.usage_metadata}")
+                attempt_usage[-1] = chunk.usage_metadata
+
+        usage = LLMUsage.total(LLMUsage.from_gemini(u) for u in attempt_usage)
+        if usage is not None:
+            yield StreamChunk(
+                text="",
+                model=model,
+                provider=LLMProvider.GEMINI,
+                is_done=True,
+                usage=usage,
+            )
 
     @staticmethod
     def _raise_for_empty_stream(finish_reason: Any, model: str) -> None:
@@ -828,6 +851,7 @@ class OpenAIProvider(BaseLLMProvider):
             model=model,
             provider=LLMProvider.OPENAI,
             tool_calls=tool_calls,
+            usage=LLMUsage.from_openai(response.usage),
         )
 
     async def send_message_stream(
@@ -846,9 +870,13 @@ class OpenAIProvider(BaseLLMProvider):
         # no text is a failure, and returning it quietly hands the user a blank
         # message with nothing raised anywhere.
         state = {"saw_text": False}
+        # The usage each attempt last reported. A retry re-sends the request,
+        # and the attempt it replaces was billed all the same.
+        attempt_usage: List[Any] = []
 
         async def open_stream():
             state["saw_text"] = False
+            attempt_usage.append(None)
             return await self._async_client.chat.completions.create(
                 model=model,
                 messages=messages,
@@ -885,8 +913,18 @@ class OpenAIProvider(BaseLLMProvider):
                     provider=LLMProvider.OPENAI,
                     is_done=chunk.choices[0].finish_reason is not None,
                 )
-            elif chunk.usage:
-                logger.debug(f"OpenAI usage stats: {chunk.usage}")
+            if chunk.usage:
+                attempt_usage[-1] = chunk.usage
+
+        usage = LLMUsage.total(LLMUsage.from_openai(u) for u in attempt_usage)
+        if usage is not None:
+            yield StreamChunk(
+                text="",
+                model=model,
+                provider=LLMProvider.OPENAI,
+                is_done=True,
+                usage=usage,
+            )
 
     def _convert_message_content(
         self, content: MessageParam, system_instructions: Optional[str] = None
@@ -1200,6 +1238,7 @@ class AnthropicProvider(BaseLLMProvider):
             provider=LLMProvider.ANTHROPIC,
             thinking="\n".join(thinking_parts) if thinking_parts else None,
             tool_calls=tool_calls,
+            usage=LLMUsage.from_anthropic(response.usage),
         )
 
     async def send_message_stream(
@@ -1234,19 +1273,20 @@ class AnthropicProvider(BaseLLMProvider):
         params.update(kwargs)
 
         state = {"saw_text": False}
+        # The usage each attempt last reported. A retry re-sends the request,
+        # and the attempt it replaces was billed all the same.
+        attempt_usage: List[Any] = []
 
         async def open_stream():
             state["saw_text"] = False
+            attempt_usage.append(None)
 
             async def text_chunks():
                 async with self._async_client.messages.stream(**params) as stream:
                     async for text in stream.text_stream:
                         yield text
-                    # Surface usage after the stream completes; helpful for
-                    # verifying cache hits via cache_read_input_tokens.
                     final = await stream.get_final_message()
-                    if final.usage:
-                        logger.debug(f"Anthropic usage stats: {final.usage}")
+                    attempt_usage[-1] = final.usage
 
             return text_chunks()
 
@@ -1278,6 +1318,16 @@ class AnthropicProvider(BaseLLMProvider):
                 model=model,
                 provider=LLMProvider.ANTHROPIC,
                 is_done=False,
+            )
+
+        usage = LLMUsage.total(LLMUsage.from_anthropic(u) for u in attempt_usage)
+        if usage is not None:
+            yield StreamChunk(
+                text="",
+                model=model,
+                provider=LLMProvider.ANTHROPIC,
+                is_done=True,
+                usage=usage,
             )
 
     def get_default_model(self) -> str:

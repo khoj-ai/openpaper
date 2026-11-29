@@ -44,8 +44,10 @@ from app.helpers.s3 import s3_service
 from app.llm.base import ModelType
 from app.llm.operations import operations
 from app.llm.provider import LLMProvider, TextContent
+from app.llm.usage import mark_answer_started, start_usage_meter
 from app.schemas.responses import FileContent
 from app.schemas.user import CurrentUser
+from evals.efficiency import answer_models, efficiency_summary
 from evals.text_match import (
     citation_appears_in,
     citation_matches,
@@ -418,6 +420,8 @@ async def run_single_question(
         if isinstance(chunk, dict):
             if chunk.get("type") == "content":
                 answer_parts.append(chunk["content"])
+                if chunk["content"].strip():
+                    mark_answer_started()
             elif chunk.get("type") == "references":
                 citations = chunk.get("content", {}).get("citations", [])
             elif chunk.get("type") == "reset":
@@ -480,6 +484,8 @@ def run_single_question_baseline(
     return {
         "answer_text": answer_text,
         "citations": [],
+        "answer_model": response.model,
+        "answer_provider": response.provider.value,
     }
 
 
@@ -506,6 +512,7 @@ async def _run_single_row(
 
     for attempt in range(1, max_retries + 1):
         db = SessionLocal()
+        usage_meter = start_usage_meter()
         start = time.time()
         try:
             if baseline:
@@ -527,6 +534,15 @@ async def _run_single_row(
                     model_type,
                 )
             elapsed = time.time() - start
+            usage = usage_meter.as_properties()
+            ttfa_ms = usage.pop("ttfa_ms")
+            usage["ttfa_seconds"] = (
+                round(ttfa_ms / 1000, 2) if ttfa_ms is not None else None
+            )
+            usage["answer_model"] = usage["answer_model"] or result.get("answer_model")
+            usage["answer_provider"] = usage["answer_provider"] or result.get(
+                "answer_provider"
+            )
 
             logger.info(
                 f"  [{row_id}] Answer: {result['answer_text'][:100]}... "
@@ -548,6 +564,7 @@ async def _run_single_row(
                 "actual_answer": result["answer_text"],
                 "actual_citations": result["citations"],
                 "latency_seconds": round(elapsed, 2),
+                **usage,
             }
         except Exception as e:
             elapsed = time.time() - start
@@ -1073,7 +1090,22 @@ def _fmt_cell(d: dict, key: str, width: int = 10) -> str:
     v = d.get(key)
     if v is None:
         return f"{'—':>{width}}"
+    if isinstance(v, int):
+        return f"{v:>{width}d}"
     return f"{v:>{width}.3f}"
+
+
+def _fmt_delta(h: dict, b: dict, key: str, width: int = 10) -> str:
+    h_val, b_val = h.get(key), b.get(key)
+    if h_val is None or b_val is None:
+        return f"{'—':>{width}}"
+    delta = h_val - b_val
+    return f"{'+' if delta > 0 else ''}{_fmt_cell({key: delta}, key, width - 1)}"
+
+
+def _csv_delta(h: dict, b: dict, key: str):
+    h_val, b_val = h.get(key), b.get(key)
+    return round(h_val - b_val, 3) if h_val is not None and b_val is not None else ""
 
 
 def _csv_cell(d: dict, key: str):
@@ -1126,12 +1158,16 @@ def compute_summary(graded_results: list[dict]) -> dict:
                 out[key] = v
         for key in judge_metric_keys:
             out[key] = avg(items, key)
+        out.update(efficiency_summary(items))
         return out
 
     overall = aggregate(graded_results)
     overall["total_rows"] = len(graded_results)
     overall["errors"] = sum(1 for r in graded_results if r.get("error"))
     overall["avg_latency_seconds"] = avg(graded_results, "latency_seconds")
+    models = answer_models(graded_results)
+    if models:
+        overall["answer_models"] = models
 
     per_type = {}
     for qt, items in by_type.items():
@@ -1164,6 +1200,9 @@ def print_summary(summary: dict):
     logger.info(f"Total rows: {overall.get('total_rows', 0)}")
     logger.info(f"Errors: {overall.get('errors', 0)}")
     logger.info(f"Avg latency: {overall.get('avg_latency_seconds', 0):.1f}s")
+    models = overall.get("answer_models", {})
+    if len(models) > 1:
+        logger.warning(f"Answers came from more than one model: {models}")
 
     header = f"{'Metric':<25} {'Overall':>10}"
     for qt in sorted(by_type.keys()):
@@ -1178,6 +1217,7 @@ def print_summary(summary: dict):
         ("Factual accuracy", "factual_accuracy"),
         ("Completeness", "completeness"),
         ("Premise rejection", "premise_rejection"),
+        *EFFICIENCY_METRICS,
     ]
 
     for label, key in metrics:
@@ -1258,11 +1298,23 @@ def discover_models(output_dir: str) -> list[str]:
     return sorted(seen)
 
 
+EFFICIENCY_METRICS = [
+    ("P95 latency (s)", "p95_latency_seconds"),
+    ("Avg TTFA (s)", "avg_ttfa_seconds"),
+    ("P95 TTFA (s)", "p95_ttfa_seconds"),
+    ("Avg input tokens", "avg_input_tokens"),
+    ("Cache hit rate", "cache_hit_rate"),
+    ("Avg cache write tokens", "avg_cache_write_tokens"),
+    ("Avg output tokens", "avg_output_tokens"),
+    ("Avg reasoning tokens", "avg_reasoning_tokens"),
+]
+
 COMPARE_METRICS = [
     ("Factual accuracy", "factual_accuracy"),
     ("Completeness", "completeness"),
     ("Premise rejection", "premise_rejection"),
     ("Avg latency (s)", "avg_latency_seconds"),
+    *EFFICIENCY_METRICS,
 ]
 
 CITATION_METRICS = [
@@ -1296,10 +1348,15 @@ def write_comparison_csv(
         writer.writerow(["scope", "domain", "metric", "harness", "baseline", "delta"])
 
         for label, key in COMPARE_METRICS:
-            h_val = h_overall.get(key, 0)
-            b_val = b_overall.get(key, 0)
             writer.writerow(
-                ["overall", "", label, h_val, b_val, round(h_val - b_val, 3)]
+                [
+                    "overall",
+                    "",
+                    label,
+                    _csv_cell(h_overall, key),
+                    _csv_cell(b_overall, key),
+                    _csv_delta(h_overall, b_overall, key),
+                ]
             )
 
         for label, key in CITATION_METRICS:
@@ -1310,10 +1367,15 @@ def write_comparison_csv(
             h_d = h_by_domain.get(domain, {})
             b_d = b_by_domain.get(domain, {})
             for label, key in COMPARE_METRICS:
-                h_val = h_d.get(key, 0)
-                b_val = b_d.get(key, 0)
                 writer.writerow(
-                    ["domain", domain, label, h_val, b_val, round(h_val - b_val, 3)]
+                    [
+                        "domain",
+                        domain,
+                        label,
+                        _csv_cell(h_d, key),
+                        _csv_cell(b_d, key),
+                        _csv_delta(h_d, b_d, key),
+                    ]
                 )
             for label, key in CITATION_METRICS:
                 writer.writerow(["domain", domain, label, _csv_cell(h_d, key), "", ""])
@@ -1342,7 +1404,7 @@ def write_all_providers_csv(csv_path: str, all_results: dict):
         for label, key in COMPARE_METRICS:
             row = ["overall", "", label]
             for _, provider_name, mode in columns:
-                row.append(all_results[provider_name].get(mode, {}).get(key, 0))
+                row.append(_csv_cell(all_results[provider_name].get(mode, {}), key))
             writer.writerow(row)
 
         for label, key in CITATION_METRICS:
@@ -1370,7 +1432,7 @@ def write_all_providers_csv(csv_path: str, all_results: dict):
                         .get(f"{mode}_by_domain", {})
                         .get(domain, {})
                     )
-                    row.append(domain_data.get(key, 0))
+                    row.append(_csv_cell(domain_data, key))
                 writer.writerow(row)
             for label, key in CITATION_METRICS:
                 row = ["domain", domain, label]
@@ -1463,20 +1525,13 @@ def print_comparison(
     logger.info(header)
     logger.info("-" * 55)
 
-    metrics = [
-        ("Factual accuracy", "factual_accuracy"),
-        ("Completeness", "completeness"),
-        ("Avg latency (s)", "avg_latency_seconds"),
-    ]
+    metrics = COMPARE_METRICS
 
     def _print_metric_rows(h_data: dict, b_data: dict, metrics_list: list):
         for label, key in metrics_list:
-            h_val = h_data.get(key, 0)
-            b_val = b_data.get(key, 0)
-            delta = h_val - b_val
-            sign = "+" if delta > 0 else ""
             logger.info(
-                f"{label:<25} {h_val:>10.3f} {b_val:>10.3f} {sign}{delta:>9.3f}"
+                f"{label:<25} {_fmt_cell(h_data, key)} {_fmt_cell(b_data, key)} "
+                f"{_fmt_delta(h_data, b_data, key)}"
             )
 
     _print_metric_rows(h_summary, b_summary, metrics)
@@ -1577,11 +1632,7 @@ def print_all_providers_comparison(
     col_width = max(len(c[0]) for c in columns) + 2
     col_width = max(col_width, 12)
 
-    metrics = [
-        ("Factual accuracy", "factual_accuracy"),
-        ("Completeness", "completeness"),
-        ("Avg latency (s)", "avg_latency_seconds"),
-    ]
+    metrics = COMPARE_METRICS
 
     # Header
     logger.info("\n" + "=" * (25 + col_width * len(columns)))
@@ -1603,8 +1654,7 @@ def print_all_providers_comparison(
     for label, key in metrics:
         line = f"{label:<25}"
         for _, provider_name, mode in columns:
-            val = all_results[provider_name].get(mode, {}).get(key, 0)
-            line += f"{val:>{col_width}.3f}"
+            line += _fmt_cell(all_results[provider_name].get(mode, {}), key, col_width)
         logger.info(line)
 
     logger.info("")
@@ -1652,8 +1702,7 @@ def print_all_providers_comparison(
                         .get(f"{mode}_by_domain", {})
                         .get(domain, {})
                     )
-                    val = domain_data.get(key, 0)
-                    line += f"{val:>{col_width}.3f}"
+                    line += _fmt_cell(domain_data, key, col_width)
                 logger.info(line)
 
     # Per-question-type breakdown. Mirrors the per-domain block but also prints

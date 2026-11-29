@@ -43,10 +43,10 @@ Where the headroom is:
   against 0.844–0.859 for the broad libraries, 0.865 on exhaustive search
   where they score 0.94–0.99, and 0.490 on synthesis.
 - **Conversations hold up to twelve turns.** Threads score 0.957 and every
-  turn is reached, with a flat score from turn 1 to turn 12. Callbacks — turns
-  that lean on one three or more turns back, a sixth of all turns — score
-  0.876, so what the thread established is still carried that far, though a
-  callback that points back with nothing but anaphora is where threads fail.
+  turn is reached. The score is flat from turn 1 to turn 12 while the context
+  a turn sends grows from 42k to 68k input tokens, and callbacks — turns that
+  lean on one three or more turns back, a sixth of all turns — score 0.876, so
+  what the thread established is still carried that far.
 - Needles and broad-library exhaustive search are at ceiling at 30 papers.
   The 60 and 120 tiers are where they should start to discriminate.
 
@@ -135,9 +135,10 @@ is idempotent and resumable, and papers or libraries dropped from the manifest
 are deleted from the eval account on the next run.
 
 A full run asks 486 chat turns, since a conversation takes 3 to 12 of them,
-and took 41 minutes at `--concurrency 6`, plus 0.6M judge tokens. To iterate
-on one area, run its slice (`--type visual`, `--persona rag`) and keep the
-full run for decisions.
+and took 41 minutes at `--concurrency 6`, sending 25.8M input tokens (5.8M of
+them read from cache) and generating 1.2M output tokens over 2,517 LLM calls,
+plus 0.6M judge tokens. To iterate on one area, run its slice (`--type
+visual`, `--persona rag`) and keep the full run for decisions.
 
 Useful flags:
 
@@ -177,11 +178,35 @@ Each answer's record carries the question (and any earlier turns with the
 answers they got), the tier-resolved gold, the full answer, every citation with
 its `paper_id`, the tool calls the evidence agent made, latency, judge token
 usage, and the grade breakdown. A conversation's row also keeps every turn,
-each with its own answer, citations and timing, under `turns`, and its grade
-has each turn's grade.
+each with its own answer, citations, timing and usage, under `turns`, and its
+grade has each turn's grade. Every row carries what the answer cost and how
+fast it came:
 
-`report.txt` and `report.md` show a run with conversations turn by turn: the
-mean score at each turn, which is how answers hold up as a thread grows.
+| field | what it is |
+|---|---|
+| `latency_seconds` | from sending the question to the end of the stream |
+| `ttfa_seconds` | from sending the question to the first visible answer text |
+| `input_tokens`, `cached_input_tokens`, `cache_write_tokens` | prompt tokens over the turn's LLM calls, and the part read from or written to the provider's cache |
+| `output_tokens`, `reasoning_tokens` | tokens generated, and the part spent reasoning |
+| `llm_calls` | LLM calls the turn made: the evidence agent's steps and its tools, the answer, the thread rename |
+| `answer_model`, `answer_provider` | the model that wrote the answer, after any fallback |
+
+The usage is the server's own count for the turn, reported to the benchmark in
+a final `usage` event of the chat stream. The server sends it only when the
+request asks with `include_usage` and the user is an admin, which the eval
+user is made. A count the provider doesn't report is null, not zero, and every
+figure is averaged over the answers that reported it. For a conversation the
+figures are the whole thread's: latency, tokens and calls summed over its
+turns, and TTFA the mean over them, since each turn makes the user wait. Chart
+jobs the turn queued run after it and are not counted.
+
+`report.txt` and `report.md` show these per question type next to the score
+matrix, with p95 latency and TTFA and the cache hit rate, the share of input
+tokens read from cache. They warn when the answers came from more than one
+model, since then a fallback provider answered part of the run. A run with
+conversations also shows them turn by turn: the mean score at each turn next
+to the input tokens that turn sent, which is how answers hold up as a thread's
+context grows.
 
 ### Noise
 
@@ -196,7 +221,10 @@ To compare two runs, use `compare.py`, not the two matrices: it pairs each
 question with itself, so the spread between easy and hard questions drops out
 of the interval, and it flags the slices whose interval on the difference
 excludes zero. Runs are comparable only when dataset, manifest, corpus size and
-judge agree; `compare.py` warns when they do not.
+judge agree; `compare.py` warns when they do not. It pairs latency, TTFA, input,
+cached, output and reasoning tokens, and LLM calls the same way, so a change
+shows its cost and speed next to its score. A figure one of the runs did not
+record is not compared.
 
 `run` records the git SHA, corpus size, dataset and manifest versions, the
 server's answer model, and the judge model, so two runs are comparable only when
@@ -462,9 +490,9 @@ Tier 120 is the same loop again.
 
 ## Known limitations
 
-- **Token usage for the answer path is not recorded.** The chat endpoint does
-  not expose it over HTTP, and `app/` is out of scope for this benchmark. Only
-  judge tokens, latency, and the evidence agent's tool calls are captured.
+- **A turn's usage misses the tokens of a call that failed.** A stream the
+  provider re-sends counts every attempt, but a call that raised, such as one
+  handed to the fallback provider, reported nothing to count.
 - **The judge is Gemini-only.** It talks to the Gemini SDK directly (in
   `llm_util.py`) rather than the product's provider abstraction, because that
   abstraction exposes no temperature control and the spec requires temperature

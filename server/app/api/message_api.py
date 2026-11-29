@@ -25,6 +25,7 @@ from app.llm.base import LLMProvider
 from app.llm.citation_handler import CitationHandler
 from app.llm.operations import operations
 from app.llm.paper_operations import PaperNotFoundError
+from app.llm.usage import mark_answer_started, start_usage_meter
 from app.schemas.artifact import artifact_payload_adapter
 from app.schemas.message import EvidenceCollection, ResponseStyle
 from app.schemas.user import CurrentUser
@@ -189,6 +190,8 @@ async def _stream_chat_chunks(
 
         if chunk_type == "content":
             content_chunks.append(chunk_content)
+            if str(chunk_content).strip():
+                mark_answer_started()
             try:
                 json_response = json.dumps(
                     {"type": "content", "content": chunk_content}
@@ -246,6 +249,7 @@ class MultiPaperChatRequest(BaseModel):
     mentioned_paper_ids: Optional[List[str]] = None
     mentioned_project_ids: Optional[List[str]] = None
     mentioned_highlight_ids: Optional[List[str]] = None
+    include_usage: bool = False
 
 
 def _resolve_mention_scope(
@@ -384,6 +388,7 @@ async def chat_message_multipaper(
                 status_messages: List[str] = []
                 stream_errors: List[str] = []
                 start_time = datetime.now(timezone.utc)
+                usage_meter = start_usage_meter()
                 evidence_container = {"evidence": None}
                 evidence_collection: Optional[EvidenceCollection] = None
                 project = None
@@ -691,6 +696,9 @@ async def chat_message_multipaper(
                         exc_info=True,
                     )
 
+                if request.include_usage and current_user.is_admin:
+                    yield f"{json.dumps({'type': 'usage', 'content': usage_meter.as_properties()})}{END_DELIMITER}"
+
                 # @-mention scoping usage: whether the client asked to scope,
                 # what actually resolved (by entity type), and the effective
                 # search-space size after resolution.
@@ -733,6 +741,7 @@ async def chat_message_multipaper(
                         "type": conversation.conversable_type,
                         "project_id": request.project_id,
                         **mention_scope_props,
+                        **usage_meter.as_properties(),
                     },
                     user_id=str(current_user.id),
                 )
@@ -793,6 +802,7 @@ async def chat_message_stream(
                 content_chunks = []
                 stream_errors: List[str] = []
                 start_time = datetime.now(timezone.utc)
+                usage_meter = start_usage_meter()
                 evidence_container = {"evidence": None}
 
                 chat_generator = operations.chat_with_paper(
@@ -895,6 +905,7 @@ async def chat_message_stream(
                         ).total_seconds(),
                         "paper_id": str(request.paper_id),
                         "type": "paper",
+                        **usage_meter.as_properties(),
                     },
                     user_id=str(current_user.id),
                 )

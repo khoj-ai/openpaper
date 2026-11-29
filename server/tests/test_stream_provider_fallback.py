@@ -9,13 +9,17 @@ overloaded, rate-limited, or keeps landing on a verdict a fresh draw could
 clear; whatever the primary already streamed is discarded first; and a failure
 a different provider cannot fix is raised as-is. Non-streaming generation, which
 the multi-paper evidence loop runs on, is handed off the same way.
+
+The usage tests hold the token counts every provider reports to one meaning,
+and check that a turn is charged for each call made on its behalf.
 """
 
+import asyncio
 import os
 import unittest
 from types import SimpleNamespace
 from typing import Optional
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import aiohttp
 import anthropic
@@ -23,9 +27,15 @@ import httpx
 import openai
 from app.llm.base import BaseLLMClient, _fallback_provider_from_env
 from app.llm.provider import GeminiProvider, LLMProvider, LLMResponse, StreamChunk
+from app.llm.usage import LLMUsage, start_usage_meter
 from app.llm.utils import EmptyResponseError, LLMBlockedError, is_provider_outage
 from google.genai import errors as genai_errors
-from google.genai.types import FinishReason
+from google.genai.types import FinishReason, GenerateContentResponseUsageMetadata
+from openai.types.completion_usage import (
+    CompletionTokensDetails,
+    CompletionUsage,
+    PromptTokensDetails,
+)
 from pydantic import BaseModel, Field
 
 
@@ -51,6 +61,7 @@ class FakeProvider:
         self.script = list(script)
         self.calls = 0
         self.schemas = []
+        self.usage: Optional[LLMUsage] = None
 
     def get_default_model(self) -> str:
         return f"{self.provider.value}-default"
@@ -73,7 +84,9 @@ class FakeProvider:
         item = self.script[0]
         if isinstance(item, BaseException):
             raise item
-        return LLMResponse(text=item, model=model, provider=self.provider)
+        return LLMResponse(
+            text=item, model=model, provider=self.provider, usage=self.usage
+        )
 
 
 class ScriptedProviders:
@@ -301,3 +314,135 @@ class FallbackProviderConfigTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
+    def test_every_provider_counts_cache_and_reasoning_within_the_totals(self):
+        """The same call as each provider reports it: 1000 prompt tokens, 600
+        of them read from cache, and 200 generated, 120 of them reasoning.
+        Gemini counts thoughts apart from the answer; Anthropic leaves cached
+        tokens out of input_tokens."""
+        reported = {
+            "gemini": LLMUsage.from_gemini(
+                GenerateContentResponseUsageMetadata(
+                    prompt_token_count=1000,
+                    cached_content_token_count=600,
+                    candidates_token_count=80,
+                    thoughts_token_count=120,
+                )
+            ),
+            "openai": LLMUsage.from_openai(
+                CompletionUsage(
+                    prompt_tokens=1000,
+                    completion_tokens=200,
+                    total_tokens=1200,
+                    prompt_tokens_details=PromptTokensDetails(cached_tokens=600),
+                    completion_tokens_details=CompletionTokensDetails(
+                        reasoning_tokens=120
+                    ),
+                )
+            ),
+            "anthropic": LLMUsage.from_anthropic(
+                anthropic.types.Usage(
+                    input_tokens=100,
+                    cache_read_input_tokens=600,
+                    cache_creation_input_tokens=300,
+                    output_tokens=200,
+                    output_tokens_details={"thinking_tokens": 120},
+                )
+            ),
+        }
+        for provider, usage in reported.items():
+            with self.subTest(provider=provider):
+                self.assertEqual(
+                    (
+                        usage.input_tokens,
+                        usage.cached_input_tokens,
+                        usage.output_tokens,
+                        usage.reasoning_tokens,
+                    ),
+                    (1000, 600, 200, 120),
+                )
+        self.assertEqual(reported["anthropic"].cache_write_tokens, 300)
+
+        # Gemini leaves zero counts out: a cache miss with no thinking.
+        miss = LLMUsage.from_gemini(
+            GenerateContentResponseUsageMetadata(
+                prompt_token_count=1000, candidates_token_count=200
+            )
+        )
+        self.assertEqual(
+            (miss.cached_input_tokens, miss.output_tokens, miss.reasoning_tokens),
+            (0, 200, 0),
+        )
+
+    async def test_a_turn_is_charged_for_every_call_made_for_it(self):
+        """A tool-loop step on a worker thread, then the streamed answer, whose
+        every chunk reports the usage of the attempt so far. The first attempt
+        only thinks and is resampled, and its tokens were spent too."""
+        client = self.make_client([])
+        self.secondary.usage = LLMUsage(
+            input_tokens=500, cached_input_tokens=0, output_tokens=50
+        )
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+            gemini = GeminiProvider()
+
+        def chunk(text, candidates, thoughts):
+            return SimpleNamespace(
+                text=text,
+                candidates=[],
+                usage_metadata=GenerateContentResponseUsageMetadata(
+                    prompt_token_count=1000,
+                    cached_content_token_count=600,
+                    candidates_token_count=candidates,
+                    thoughts_token_count=thoughts,
+                ),
+            )
+
+        attempts = iter(
+            [
+                [chunk(None, None, 300)],
+                [chunk("The answer", 5, 100), chunk(" is 42.", 40, 100)],
+            ]
+        )
+
+        async def generate_content_stream(**kwargs):
+            async def gen():
+                for item in next(attempts):
+                    yield item
+
+            return gen()
+
+        gemini._client = SimpleNamespace(
+            aio=SimpleNamespace(
+                models=SimpleNamespace(generate_content_stream=generate_content_stream)
+            )
+        )
+        client._providers[LLMProvider.GEMINI] = gemini
+
+        meter = start_usage_meter()
+        await asyncio.to_thread(
+            client.generate_content, "q", provider=LLMProvider.OPENAI
+        )
+        with patch.object(asyncio, "sleep", AsyncMock()):
+            answer = [
+                c.text
+                async for c in client.send_message_stream(
+                    message="q", history=[], system_prompt="s"
+                )
+            ]
+
+        self.assertEqual("".join(answer), "The answer is 42.")
+        self.assertEqual(
+            meter.usage,
+            LLMUsage(
+                input_tokens=2500,
+                cached_input_tokens=1200,
+                output_tokens=490,
+                reasoning_tokens=400,
+            ),
+        )
+        self.assertEqual(
+            (meter.llm_calls, meter.answer_provider, meter.answer_model),
+            (2, "gemini", gemini.get_default_model()),
+        )

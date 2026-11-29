@@ -15,6 +15,7 @@ import random
 from typing import Any, Optional
 
 from evals.corpus_qa.schema import PERSONAS, QUESTION_TYPES
+from evals.efficiency import answer_models, efficiency_summary
 
 # Sub-metrics worth breaking out per question type in the written report.
 TYPE_METRICS = {
@@ -27,6 +28,20 @@ TYPE_METRICS = {
     "conversation": ["turns_reached", "callback_score"],
 }
 SHARED_METRICS = ["citation_grounding"]
+
+# The cost and speed table: column label, summary key, format.
+COST_COLUMNS = [
+    ("latency s", "avg_latency_seconds", "{:.1f}"),
+    ("p95 s", "p95_latency_seconds", "{:.1f}"),
+    ("TTFA s", "avg_ttfa_seconds", "{:.1f}"),
+    ("p95 TTFA", "p95_ttfa_seconds", "{:.1f}"),
+    ("input tok", "avg_input_tokens", "{:,}"),
+    ("cache hit", "cache_hit_rate", "{:.3f}"),
+    ("cache write", "avg_cache_write_tokens", "{:,}"),
+    ("output tok", "avg_output_tokens", "{:,}"),
+    ("reasoning", "avg_reasoning_tokens", "{:,}"),
+    ("LLM calls", "avg_llm_calls", "{:.1f}"),
+]
 
 BOOTSTRAP_ITERATIONS = 2000
 BOOTSTRAP_SEED = 20261127
@@ -80,6 +95,23 @@ def question_scores(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return by_question
 
 
+def question_values(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
+    """Each question's mean of a row figure, such as its latency or input
+    tokens, over the answered repeats that reported it."""
+    by_question: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if row.get("error") or row.get(key) is None:
+            continue
+        entry = by_question.setdefault(
+            row["question_id"],
+            {"persona": row["persona"], "type": row["type"], "values": []},
+        )
+        entry["values"].append(float(row[key]))
+    for entry in by_question.values():
+        entry["value"] = sum(entry["values"]) / len(entry["values"])
+    return by_question
+
+
 def _summary(scores: list[float]) -> dict[str, Any]:
     return {
         "score": _mean(scores),
@@ -106,26 +138,40 @@ def repeat_sd(per_question: dict[str, dict[str, Any]]) -> Optional[float]:
 
 
 def thread_depth(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Conversation turns by position, with the mean score at each.
+    """Conversation turns by position: score, and the input tokens a turn sent.
 
-    How score holds up turn by turn is what a long thread tests.
+    How score holds up turn by turn, against how much context each turn
+    carries, is what a long thread tests.
     """
-    by_turn: dict[int, list[float]] = {}
+    by_turn: dict[int, dict[str, list[float]]] = {}
     for row in rows:
         if row["type"] != "conversation":
             continue
-        for index, graded in enumerate(row["grade"].get("detail", {}).get("turns", [])):
-            by_turn.setdefault(index + 1, []).append(float(graded["score"]))
+        grades = row["grade"].get("detail", {}).get("turns", [])
+        answers = row.get("turns", [])
+        for index, graded in enumerate(grades):
+            cell = by_turn.setdefault(index + 1, {"scores": [], "tokens": []})
+            cell["scores"].append(float(graded["score"]))
+            if index < len(answers) and answers[index].get("input_tokens") is not None:
+                cell["tokens"].append(float(answers[index]["input_tokens"]))
     return [
-        {"turn": turn, "count": len(scores), "score": _mean(scores)}
-        for turn, scores in sorted(by_turn.items())
+        {
+            "turn": turn,
+            "count": len(cell["scores"]),
+            "score": _mean(cell["scores"]),
+            "input_tokens": _mean(cell["tokens"]),
+        }
+        for turn, cell in sorted(by_turn.items())
     ]
 
 
 def _depth_lines(depth: list[dict[str, Any]]) -> list[str]:
-    lines = [f"{'turn':>6}{'answers':>10}{'score':>10}"]
+    lines = [f"{'turn':>6}{'answers':>10}{'score':>10}{'input tokens':>15}"]
     for d in depth:
-        lines.append(f"{d['turn']:>6}{d['count']:>10}{_cell(d['score']):>10}")
+        tokens = "—" if d["input_tokens"] is None else f"{d['input_tokens']:,.0f}"
+        lines.append(
+            f"{d['turn']:>6}{d['count']:>10}{_cell(d['score']):>10}{tokens:>15}"
+        )
     return lines
 
 
@@ -162,6 +208,7 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
             **_summary(scores_where(type=qtype)),
             "metrics": metrics,
             "avg_latency_seconds": _mean([r["latency_seconds"] for r in cell]),
+            **efficiency_summary(cell),
         }
 
     errors = [r for r in rows if r.get("error")]
@@ -177,6 +224,8 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "repeat_sd": repeat_sd(per_question),
             "errors": len(errors),
             "avg_latency_seconds": _mean([r["latency_seconds"] for r in rows]),
+            **efficiency_summary(rows),
+            "answer_models": answer_models(rows),
             "total_judge_tokens": sum(r.get("judge_tokens", 0) for r in rows),
         },
         "thread_depth": thread_depth(rows),
@@ -200,6 +249,27 @@ def _with_ci(cell: dict[str, Any]) -> str:
         return "—"
     spread = f"±{(ci[1] - ci[0]) / 2:.3f}" if ci else ""
     return f"{score:.3f}{spread} ({cell.get('count', 0)})"
+
+
+def _cost_cells(data: dict[str, Any]) -> list[str]:
+    cells = []
+    for _, key, fmt in COST_COLUMNS:
+        value = data.get(key)
+        cells.append("—" if value is None else fmt.format(value))
+    return cells
+
+
+def _cost_rows(summary: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """The cost and speed table, per answer: one row per type, then all."""
+    rows = [(t, _cost_cells(d)) for t, d in summary["by_type"].items()]
+    return rows + [("all", _cost_cells(summary["overall"]))]
+
+
+def _models_warning(summary: dict[str, Any]) -> Optional[str]:
+    models = summary["overall"].get("answer_models", {})
+    if len(models) > 1:
+        return f"WARNING: answers came from more than one model: {models}"
+    return None
 
 
 def _header_lines(run: dict[str, Any]) -> list[tuple[str, str]]:
@@ -273,6 +343,20 @@ def render_text(run: dict[str, Any], summary: dict[str, Any]) -> str:
         lines += ["  " + line for line in _depth_lines(summary["thread_depth"])]
     lines.append("")
     lines.append(
+        "COST AND SPEED BY QUESTION TYPE (mean per answer; a conversation is its "
+        "whole thread)"
+    )
+    col = 12
+    header = "type".ljust(width) + "".join(f"{c[0]:>{col}}" for c in COST_COLUMNS)
+    lines.append(header)
+    lines.append("-" * len(header))
+    for label, cells in _cost_rows(summary):
+        lines.append(label.ljust(width) + "".join(f"{c:>{col}}" for c in cells))
+    warning = _models_warning(summary)
+    if warning:
+        lines.append(warning)
+    lines.append("")
+    lines.append(
         f"rows: {overall['rows']}  |  errors: {overall['errors']}  |  avg latency: "
         f"{_num(overall['avg_latency_seconds'])}s  |  judge tokens: "
         f"{overall['total_judge_tokens']:,}"
@@ -326,6 +410,23 @@ def render_markdown(
         out += _depth_lines(summary["thread_depth"])
         out.append("```")
         out.append("")
+
+    out.append("## Cost and speed")
+    out.append("")
+    out.append(
+        "Mean per answer, over the answers that reported each figure. A "
+        "conversation counts its whole thread."
+    )
+    out.append("")
+    out.append("| type | " + " | ".join(c[0] for c in COST_COLUMNS) + " |")
+    out.append("|---|" + "---|" * len(COST_COLUMNS))
+    for label, cells in _cost_rows(summary):
+        out.append(f"| {label} | " + " | ".join(cells) + " |")
+    warning = _models_warning(summary)
+    if warning:
+        out.append("")
+        out.append(f"**{warning}**")
+    out.append("")
 
     out.append("## Sub-metrics")
     out.append("")

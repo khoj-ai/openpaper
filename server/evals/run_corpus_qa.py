@@ -57,6 +57,7 @@ from evals.corpus_qa.schema import (
     Question,
     resolve_gold,
 )
+from evals.efficiency import TOKEN_KEYS
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -81,6 +82,10 @@ def git_sha() -> str:
         ).strip()
     except Exception:  # noqa: BLE001
         return "unknown"
+
+
+# What a row records of the server's `usage` event, as flat keys.
+USAGE_FIELDS = TOKEN_KEYS + ["llm_calls", "answer_model", "answer_provider"]
 
 
 def server_models(client: OpenPaperClient) -> dict[str, str]:
@@ -188,15 +193,25 @@ def _answer_record(result: ChatResult) -> dict[str, Any]:
         "status_messages": result.status_messages,
         "conversation_id": result.conversation_id,
         "latency_seconds": round(result.latency_seconds, 2),
+        "ttfa_seconds": (
+            round(result.ttfa_seconds, 2) if result.ttfa_seconds is not None else None
+        ),
+        **{k: (result.usage or {}).get(k) for k in USAGE_FIELDS},
         "error": result.error,
     }
 
 
 def _thread_totals(turns: list[dict[str, Any]]) -> dict[str, Any]:
-    """A conversation's time is the whole thread's: every turn made the user
+    """A conversation's cost and time is the whole thread's, and its time to
+    first answer text the mean over its turns: each turn makes the user
     wait."""
-    latencies = [t["latency_seconds"] for t in turns if t.get("latency_seconds")]
-    return {"latency_seconds": round(sum(latencies), 2) if latencies else None}
+    totals: dict[str, Any] = {}
+    for key in ["latency_seconds"] + TOKEN_KEYS + ["llm_calls"]:
+        values = [t[key] for t in turns if t.get(key) is not None]
+        totals[key] = round(sum(values), 2) if values else None
+    waits = [t["ttfa_seconds"] for t in turns if t.get("ttfa_seconds") is not None]
+    totals["ttfa_seconds"] = round(sum(waits) / len(waits), 2) if waits else None
+    return totals
 
 
 def _result_from(record: dict[str, Any]) -> ChatResult:
@@ -208,6 +223,8 @@ def _result_from(record: dict[str, Any]) -> ChatResult:
         latency_seconds=record["latency_seconds"],
         conversation_id=record.get("conversation_id", ""),
         error=record.get("error"),
+        ttfa_seconds=record.get("ttfa_seconds"),
+        usage={k: record.get(k) for k in USAGE_FIELDS},
     )
 
 
@@ -592,6 +609,12 @@ def main() -> None:
             records[f"{question.question_id}-r{repeat}"] = judge_records
 
     run["finished_at"] = datetime.now(timezone.utc).isoformat()
+    if rows and all(r.get("llm_calls") is None for r in rows):
+        logger.warning(
+            "The server reported no LLM usage for any answer, so the run has no "
+            "token figures. It reports usage to admins only, from a version that "
+            "supports include_usage."
+        )
     write_run(args.output, run, rows, records)
 
 

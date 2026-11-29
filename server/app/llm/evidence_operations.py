@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import json
 import logging
 import re
@@ -382,8 +383,12 @@ class EvidenceOperations(BaseLLMClient):
                                 db=db,
                             )
 
+                        # Run in this context, so LLM calls a tool makes count
+                        # towards the turn's usage meter.
                         loop = asyncio.get_event_loop()
-                        future = loop.run_in_executor(_tool_executor, _run_tool)
+                        future = loop.run_in_executor(
+                            _tool_executor, contextvars.copy_context().run, _run_tool
+                        )
 
                         while True:
                             try:
