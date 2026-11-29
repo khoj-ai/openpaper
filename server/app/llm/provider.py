@@ -2,9 +2,11 @@ import base64
 import json
 import logging
 import os
+import uuid
+import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Any, AsyncIterator, Dict, List, Optional, Sequence, Union
 
 import anthropic
@@ -13,9 +15,11 @@ from app.database.models import Message
 from app.llm.citation_handler import CitationHandler
 from app.llm.usage import LLMUsage
 from app.llm.utils import (
+    STREAM_HEARTBEAT,
     STREAM_RESTART,
     EmptyResponseError,
     LLMBlockedError,
+    ResponseFailedError,
     stream_with_retry,
 )
 from app.schemas.responses import (
@@ -37,7 +41,6 @@ from google.genai.types import (
     GenerateContentConfig,
     GenerateContentResponse,
     HttpOptions,
-    HttpRetryOptions,
     Part,
     ThinkingConfig,
     Tool,
@@ -45,20 +48,18 @@ from google.genai.types import (
 )
 from langfuse.openai import AsyncOpenAI as LangfuseAsyncOpenAI
 from langfuse.openai import OpenAI as LangfuseOpenAI
-from openai.types.chat import (
-    ChatCompletionAssistantMessageParam,
-    ChatCompletionMessageParam,
-    ChatCompletionMessageToolCallParam,
-    ChatCompletionSystemMessageParam,
-    ChatCompletionToolMessageParam,
-    ChatCompletionToolParam,
-    ChatCompletionUserMessageParam,
-)
 
 logger = logging.getLogger(__name__)
 
+# Gemini 4 takes the thinking level MAX, which the SDK's ThinkingLevel doesn't
+# list. It sends it as given, and warns.
+warnings.filterwarnings("ignore", message="MAX is not a valid ThinkingLevel")
 
-class LLMProvider(Enum):
+
+class LLMProvider(StrEnum):
+    """The providers with a client of their own. Any other provider name is
+    served over the OpenAI Responses API (see ResponsesProvider.from_env)."""
+
     GEMINI = "gemini"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
@@ -71,7 +72,7 @@ class LLMResponse:
         self,
         text: str,
         model: str,
-        provider: LLMProvider,
+        provider: str,
         thinking: Optional[str] = None,
         tool_calls: Optional[List[ToolCall]] = None,
         usage: Optional[LLMUsage] = None,
@@ -91,7 +92,7 @@ class StreamChunk:
         self,
         text: str,
         model: str,
-        provider: LLMProvider,
+        provider: str,
         is_done: bool = False,
         is_restart: bool = False,
         usage: Optional[LLMUsage] = None,
@@ -135,6 +136,7 @@ class BaseLLMProvider(ABC):
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
         """Generate content using the provider's API
@@ -152,6 +154,8 @@ class BaseLLMProvider(ABC):
             reasoning_effort: How hard a reasoning model should think, passed
                 as the provider's own effort setting. None leaves the model at
                 its default.
+            timeout: Seconds the call may take before it counts as hung. None
+                leaves the SDK's default.
             **kwargs: Additional provider-specific arguments
         """
         pass
@@ -176,39 +180,28 @@ class BaseLLMProvider(ABC):
         pass
 
 
-def _sanitize_schema_for_gemini(schema: Any) -> Any:
-    """Gemini's schema converter rejects `additionalProperties`, which pydantic
-    emits for models configured with extra="forbid" (required by OpenAI
-    strict mode), and list-valued types like ["string", "null"], the JSON
-    Schema nullable encoding that OpenAI strict mode requires. Strip the
-    former and rewrite the latter to Gemini's `nullable` flag so one schema
-    serves every provider."""
-    if isinstance(schema, dict):
-        result: Dict[str, Any] = {}
-        for k, v in schema.items():
-            if k == "additionalProperties":
-                continue
-            if k == "type" and isinstance(v, list):
-                non_null = [t for t in v if t != "null"]
-                result["type"] = non_null[0] if non_null else "null"
-                if "null" in v:
-                    result["nullable"] = True
-                continue
-            result[k] = _sanitize_schema_for_gemini(v)
-        return result
-    if isinstance(schema, list):
-        return [_sanitize_schema_for_gemini(item) for item in schema]
-    return schema
+def strict_json_schema(
+    schema: Dict[str, Any], optional_nullable: bool = False
+) -> Dict[str, Any]:
+    """Put a JSON schema in the strict form structured outputs take: every
+    object sets additionalProperties to false and lists all its properties as
+    required, and a $ref carries no sibling keywords. Every provider gets
+    schemas in this form. A property that had a default is now always
+    generated.
 
-
-def strict_json_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """Put a JSON schema in the form OpenAI's and Anthropic's structured outputs
-    require: every object sets additionalProperties to false and lists all its
-    properties as required, and a $ref carries no sibling keywords. Gemini
-    rejects additionalProperties, so schemas are written without it and made
-    strict on the way to the other providers. A property that had a default is
-    now always generated."""
+    With `optional_nullable`, a property that wasn't required may be null, for
+    tool parameters, whose callers read a null as an argument left out.
+    """
     defs = schema.get("$defs", {})
+
+    def nullable(node: Dict[str, Any]) -> Dict[str, Any]:
+        kind = node.get("type")
+        if isinstance(kind, str):
+            node = {**node, "type": [kind, "null"]}
+            if "enum" in node:
+                node["enum"] = [*node["enum"], None]
+            return node
+        return {"anyOf": [node, {"type": "null"}]}
 
     def strict(node: Any) -> Any:
         if isinstance(node, list):
@@ -228,11 +221,52 @@ def strict_json_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 result[key] = strict(value)
         if "properties" in node:
+            if optional_nullable:
+                required = set(node.get("required", []))
+                result["properties"] = {
+                    name: sub if name in required else nullable(sub)
+                    for name, sub in result["properties"].items()
+                }
             result["additionalProperties"] = False
             result["required"] = list(node["properties"])
         return result
 
     return strict(schema)
+
+
+def strict_tool_parameters(declaration: Dict[str, Any]) -> Dict[str, Any]:
+    """A tool's parameters in the strict form strict tools take. An optional
+    parameter becomes nullable, and tool_arguments drops its null."""
+    return strict_json_schema(
+        declaration.get("parameters") or {"type": "object", "properties": {}},
+        optional_nullable=True,
+    )
+
+
+def tool_arguments(args: Dict[str, Any]) -> Dict[str, Any]:
+    """A strict tool call's arguments as the tool takes them: a null is an
+    optional argument the model left out."""
+    return {k: v for k, v in args.items() if v is not None}
+
+
+def group_tool_turns(results: Sequence[ToolCallResult]) -> List[List[ToolCallResult]]:
+    """Split a tool loop's results back into the model turns that made them.
+    Providers validate the replayed structure, so calls made over several
+    turns can't be replayed as one. A result with no turn (e.g. a compacted
+    one) joins the turn before it."""
+    turns: List[List[ToolCallResult]] = []
+    for result in results:
+        if not turns or (result.turn and result.turn != turns[-1][0].turn):
+            turns.append([result])
+        else:
+            turns[-1].append(result)
+    return turns
+
+
+def serialize_tool_result(value: Any) -> str:
+    if isinstance(value, (dict, list)):
+        return json.dumps(value)
+    return value if isinstance(value, str) else str(value)
 
 
 # Finish reasons where the model landed on a verdict rather than failing. Some
@@ -248,11 +282,16 @@ BLOCKED_FINISH_REASONS = {
     FinishReason.MALFORMED_FUNCTION_CALL,
 }
 
-# Far longer than an answer should take, so it only ends a call that has hung.
-# The OpenAI and Anthropic clients apply it to each wait for data, so a stream
-# gets it per chunk. Gemini's async client applies it to the whole request, so
-# Gemini streams go without, and only calls that answer in one piece get it.
-MODEL_TIMEOUT_SECONDS = 5 * 60
+
+def pdf_detail_from_env() -> str:
+    """How finely a provider that offers the choice renders a file's pages
+    when the caller doesn't ask: LLM_PDF_DETAIL, low unless set. The text is
+    read either way, so high detail only pays for itself when figures must be
+    read closely."""
+    detail = (os.getenv("LLM_PDF_DETAIL") or "low").strip().lower()
+    if detail not in ("low", "high"):
+        raise ValueError(f"LLM_PDF_DETAIL must be low or high, not {detail!r}")
+    return detail
 
 
 class GeminiProvider(BaseLLMProvider):
@@ -263,11 +302,9 @@ class GeminiProvider(BaseLLMProvider):
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY environment variable is required")
 
-        self._client = genai.Client(
-            api_key=self.api_key,
-            # Retry once more on a 408/429/5xx or a connect/read timeout.
-            http_options=HttpOptions(retry_options=HttpRetryOptions(attempts=2)),
-        )
+        # The SDK makes one attempt; BaseLLMClient and stream_with_retry make
+        # the second (see ATTEMPTS_PER_MODEL).
+        self._client = genai.Client(api_key=self.api_key)
 
     @property
     def client(self) -> genai.Client:
@@ -284,9 +321,9 @@ class GeminiProvider(BaseLLMProvider):
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
-        tool_options: List[FunctionDeclaration] = []
 
         def get_thought(response: GenerateContentResponse) -> str:
             thoughts = ""
@@ -296,22 +333,30 @@ class GeminiProvider(BaseLLMProvider):
                         thoughts += str(part.text) + "\n"
             return thoughts.strip()
 
-        # Cast function declarations to Gemini's FunctionDeclaration type
-        if function_declarations:
-            tool_options = [
-                FunctionDeclaration(**func) for func in function_declarations
-            ]
-
-        tools = Tool(function_declarations=tool_options) if tool_options else None
+        # Gemini takes the parameters as JSON Schema, as the other providers do.
+        tools = (
+            Tool(
+                function_declarations=[
+                    FunctionDeclaration(
+                        name=func["name"],
+                        description=func.get("description"),
+                        parameters_json_schema=func.get("parameters"),
+                    )
+                    for func in function_declarations
+                ]
+            )
+            if function_declarations
+            else None
+        )
 
         config = GenerateContentConfig(
-            http_options=HttpOptions(timeout=MODEL_TIMEOUT_SECONDS * 1000)
+            http_options=HttpOptions(timeout=int(timeout * 1000)) if timeout else None
         )
 
         # Apply structured output schema if provided
         if schema:
             config.response_mime_type = "application/json"
-            config.response_schema = _sanitize_schema_for_gemini(schema)
+            config.response_json_schema = schema
 
         if tools:
             config.tools = [tools]
@@ -342,7 +387,12 @@ class GeminiProvider(BaseLLMProvider):
             model=model, contents=all_contents, config=config, **kwargs
         )
 
-        if not response or (not response.text and not response.function_calls):
+        # A block that cut the answer off midway leaves it unfinished.
+        if (
+            not response
+            or not (response.text or response.function_calls)
+            or self._finish_reason(response) in BLOCKED_FINISH_REASONS
+        ):
             self._raise_for_empty_response(response, model)
 
         # Extract tool calls from Gemini response, generating IDs for tracking.
@@ -353,9 +403,9 @@ class GeminiProvider(BaseLLMProvider):
         response_parts = []
         if response.candidates and response.candidates[0].content:
             response_parts = response.candidates[0].content.parts or []
+        turn = str(uuid.uuid4())
         if response_parts:
             import base64
-            import uuid
 
             for part in response_parts:
                 fn = getattr(part, "function_call", None)
@@ -371,6 +421,9 @@ class GeminiProvider(BaseLLMProvider):
                             id=str(uuid.uuid4()),
                             name=fn.name,
                             args=dict(fn.args),
+                            provider=LLMProvider.GEMINI.value,
+                            model=model,
+                            turn=turn,
                             thought_signature=signature,
                         )
                     )
@@ -380,6 +433,9 @@ class GeminiProvider(BaseLLMProvider):
                             id=str(uuid.uuid4()),
                             name="stop",
                             args={},
+                            provider=LLMProvider.GEMINI.value,
+                            model=model,
+                            turn=turn,
                             thought_signature=signature,
                         )
                     )
@@ -405,6 +461,11 @@ class GeminiProvider(BaseLLMProvider):
             thinking_level=reasoning_effort.upper() if reasoning_effort else None,  # type: ignore[arg-type]
             include_thoughts=include_thoughts or None,
         )
+
+    @staticmethod
+    def _finish_reason(response: GenerateContentResponse) -> Any:
+        candidates = response.candidates or []
+        return getattr(candidates[0], "finish_reason", None) if candidates else None
 
     @staticmethod
     def _raise_for_empty_response(
@@ -501,9 +562,12 @@ class GeminiProvider(BaseLLMProvider):
             )
 
         def raise_if_no_answer() -> None:
-            if state["saw_text"]:
-                return
-            self._raise_for_empty_stream(state["finish_reason"], model)
+            # A block that cut the answer off midway leaves it unfinished.
+            if (
+                state["finish_reason"] in BLOCKED_FINISH_REASONS
+                or not state["saw_text"]
+            ):
+                self._raise_for_empty_stream(state["finish_reason"], model)
 
         async for chunk in stream_with_retry(
             open_stream,
@@ -550,7 +614,8 @@ class GeminiProvider(BaseLLMProvider):
 
     @staticmethod
     def _raise_for_empty_stream(finish_reason: Any, model: str) -> None:
-        """Classify a stream that ended having produced no answer text.
+        """Classify a stream that ended having produced no answer text, or
+        one a block cut off.
 
         The same split the non-streaming path makes: a verdict the model
         landed on is an LLMBlockedError, whose reason decides whether a fresh
@@ -603,20 +668,11 @@ class GeminiProvider(BaseLLMProvider):
         # Add tool call results if present (multi-turn function calling).
         # Gemini requires the function-response turn to come immediately after a
         # model turn containing the matching function calls, and validates the
-        # replayed turn structure — so results accumulated over several model
-        # turns must be replayed as several turns, not merged into one. Gemini
-        # attaches a thought signature to the FIRST function-call part of each
-        # model turn (parallel calls in the same turn carry none), so a
-        # signature marks a turn boundary.
+        # replayed turn structure (see group_tool_turns). Gemini attaches a
+        # thought signature to the FIRST function-call part of each model turn
+        # (parallel calls in the same turn carry none).
         if tool_call_results:
-            turns: List[List[ToolCallResult]] = []
-            for result in tool_call_results:
-                if result.thought_signature or not turns:
-                    turns.append([result])
-                else:
-                    turns[-1].append(result)
-
-            for turn in turns:
+            for turn in group_tool_turns(tool_call_results):
                 function_call_parts = []
                 function_response_parts = []
                 for result in turn:
@@ -626,8 +682,9 @@ class GeminiProvider(BaseLLMProvider):
                     # Replay the thought signature Gemini attached to the
                     # original call — Gemini 3 rejects replayed calls without
                     # one. Some models (e.g. flash-lite) emit calls with no
-                    # signature yet still validate on replay; the docs
-                    # prescribe this sentinel for that case.
+                    # signature yet still validate on replay, and a call made
+                    # by another model has its signature dropped; the docs
+                    # prescribe this sentinel for both.
                     if result.thought_signature:
                         import base64
 
@@ -644,19 +701,10 @@ class GeminiProvider(BaseLLMProvider):
                         )
                     function_call_parts.append(call_part)
 
-                    # Serialize result to a format Gemini can handle
-                    result_value = result.result
-                    if isinstance(result_value, (dict, list)):
-                        import json
-
-                        result_value = json.dumps(result_value)
-                    elif not isinstance(result_value, str):
-                        result_value = str(result_value)
-
                     function_response_parts.append(
                         Part.from_function_response(
                             name=result.name,
-                            response={"result": result_value},
+                            response={"result": serialize_tool_result(result.result)},
                         )
                     )
 
@@ -723,46 +771,99 @@ class GeminiProvider(BaseLLMProvider):
         return content
 
 
-class OpenAIProvider(BaseLLMProvider):
-    """OpenAI LLM provider implementation"""
+class ResponsesProvider(BaseLLMProvider):
+    """A provider served over the OpenAI Responses API.
+
+    Requests are stateless (`store=False`). In a tool loop, the reasoning a
+    model turn produced comes back encrypted and is replayed ahead of that
+    turn's calls, so a reasoning model keeps its chain of thought across tool
+    calls without the provider holding any state:
+
+        file, history, question
+        reasoning (turn 1)  call a  call b  output a  output b
+        reasoning (turn 2)  call c          output c
+
+    With `cache_breakpoints`, requests mark the prefix the next request shares
+    for the provider's prompt cache: the system prompt, sent as the first
+    input item because newer models do not cache `instructions`, the paper,
+    and the last user message of the history. Left to their implicit
+    breakpoint, those models cache nothing a later request reuses.
+    """
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
+        provider: str,
+        api_key: str,
         base_url: Optional[str] = None,
         supports_pdf_input: bool = True,
+        cache_breakpoints: bool = False,
     ):
-
-        # Allow explicit api_key/base_url overrides while keeping env-based defaults.
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY")
-
-        if not self.api_key:
-            raise ValueError("OPENAI_API_KEY environment variable is required")
-
-        # For standard OpenAI, base_url should be None. For OpenAI-compatible
-        # providers, pass a custom base_url when constructing this provider.
-        # Retry once more on a connection error, timeout, 408/409/429 or 5xx.
+        self.provider = provider
+        self.cache_breakpoints = cache_breakpoints
+        # The SDK makes one attempt; BaseLLMClient and stream_with_retry make
+        # the second (see ATTEMPTS_PER_MODEL).
         self._client = LangfuseOpenAI(
-            api_key=self.api_key,
+            api_key=api_key,
             base_url=base_url,
-            max_retries=1,
-            timeout=MODEL_TIMEOUT_SECONDS,
+            max_retries=0,
         )
         # Streaming runs on the async client so chunk reads don't block the
         # event loop; everything else still uses the sync client.
         self._async_client = LangfuseAsyncOpenAI(
-            api_key=self.api_key,
+            api_key=api_key,
             base_url=base_url,
-            max_retries=1,
-            timeout=MODEL_TIMEOUT_SECONDS,
+            max_retries=0,
         )
-        # Some OpenAI-compatible endpoints reject `file` content blocks.
-        # When False, FileContent for PDFs uses text_fallback inline.
+        # Some endpoints reject `input_file` parts. When False, FileContent for
+        # PDFs uses text_fallback inline.
         self.supports_pdf_input = supports_pdf_input
+        self.pdf_detail = pdf_detail_from_env()
+
+    @classmethod
+    def from_env(cls, provider: str) -> "ResponsesProvider":
+        """A provider served from `<NAME>_BASE_URL`, authenticated with
+        `<NAME>_API_KEY`."""
+        prefix = provider.upper()
+        base_url = os.getenv(f"{prefix}_BASE_URL")
+        if not base_url:
+            raise ValueError(
+                f"{prefix}_BASE_URL is required to serve {provider!r} models "
+                "over the OpenAI Responses API"
+            )
+        api_key = os.getenv(f"{prefix}_API_KEY")
+        if not api_key:
+            raise ValueError(f"{prefix}_API_KEY is required for {base_url}")
+        return cls(provider, api_key, base_url)
 
     @property
     def client(self) -> openai.OpenAI:
         return self._client
+
+    def _params(
+        self,
+        model: str,
+        input: List[Dict[str, Any]],
+        system_prompt: Optional[str],
+        reasoning_effort: Optional[str],
+        enable_thinking: bool = False,
+    ) -> Dict[str, Any]:
+        params: Dict[str, Any] = {"model": model, "input": input, "store": False}
+        if system_prompt and self.cache_breakpoints:
+            system = {"type": "input_text", "text": system_prompt}
+            params["input"] = [
+                {"role": "developer", "content": [self._cached(system)]},
+                *input,
+            ]
+        elif system_prompt:
+            params["instructions"] = system_prompt
+        reasoning: Dict[str, Any] = {}
+        if reasoning_effort:
+            reasoning["effort"] = reasoning_effort
+        if enable_thinking:
+            reasoning["summary"] = "auto"
+        if reasoning:
+            params["reasoning"] = reasoning
+        return params
 
     def generate_content(
         self,
@@ -772,81 +873,154 @@ class OpenAIProvider(BaseLLMProvider):
         history: Optional[List[Message]] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_call_results: Optional[List[ToolCallResult]] = None,
-        enable_thinking: bool = True,
+        enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
-        # Convert to OpenAI format
-        all_messages = self._prepare_openai_messages(
-            history=history or [],
-            new_message=contents,
-            system_prompt=system_prompt or "",
-            tool_call_results=tool_call_results,
+        params = self._params(
+            model,
+            self._prepare_input(
+                history=history or [],
+                new_message=contents,
+                tool_call_results=tool_call_results,
+            ),
+            system_prompt,
+            reasoning_effort,
+            enable_thinking,
         )
-
-        tools = (
-            [
-                self._cast_tool_declaration(func_decl)
-                for func_decl in function_declarations
-            ]
-            if function_declarations
-            else None
-        )
-
-        if reasoning_effort:
-            kwargs["reasoning_effort"] = reasoning_effort
-        if tools:
-            kwargs["tools"] = tools
-            # gpt-5 and gpt-6 reasoning models reject function tools on
-            # /v1/chat/completions unless reasoning is off (the alternative is
-            # migrating to /v1/responses). Other models don't match the
-            # prefix and are unaffected.
-            if model.startswith(("gpt-5", "gpt-6")):
-                kwargs["reasoning_effort"] = "none"
-
-        # Apply structured output schema if provided
+        if function_declarations:
+            params["tools"] = [self._tool(fd) for fd in function_declarations]
+            params["include"] = ["reasoning.encrypted_content"]
         if schema:
-            kwargs["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
+            params["text"] = {
+                "format": {
+                    "type": "json_schema",
                     "name": "structured_response",
                     "strict": True,
                     "schema": schema,
-                },
+                }
             }
+        params.update(kwargs)
 
-        response = self.client.chat.completions.create(
-            model=model, messages=all_messages, **kwargs
-        )
+        if timeout:
+            params["timeout"] = timeout
+        try:
+            response = self.client.responses.create(**params)
+        except openai.APIStatusError as e:
+            self._raise_if_refused(e, model)
+            raise
 
-        if not response.choices or not response.choices[0].message:
-            raise EmptyResponseError("Empty response from OpenAI API")
+        reasoning: List[Dict[str, Any]] = []
+        thinking: List[str] = []
+        calls: List[Any] = []
+        for item in response.output or []:
+            if item.type == "reasoning":
+                reasoning.append(item.model_dump(exclude_none=True))
+                thinking.extend(part.text for part in item.summary or [])
+            elif item.type == "function_call":
+                calls.append(item)
 
-        message = response.choices[0].message
+        turn = str(uuid.uuid4())
+        tool_calls = [
+            ToolCall(
+                id=call.call_id,
+                name=call.name,
+                args=self._call_arguments(call, model),
+                provider=self.provider,
+                model=model,
+                turn=turn,
+                reasoning=reasoning or None,
+            )
+            for call in calls
+        ]
 
-        # Extract tool calls from OpenAI response (preserving the ID)
-        tool_calls = []
-        if message.tool_calls:
-            for tool_call in message.tool_calls:
-                tool_calls.append(
-                    ToolCall(
-                        id=tool_call.id,
-                        name=tool_call.function.name,
-                        args=json.loads(tool_call.function.arguments),
-                    )
-                )
-
-        if not message.content and not tool_calls:
-            raise EmptyResponseError("Empty response from OpenAI API")
+        text = response.output_text or ""
+        self._raise_for_block(response, model)
+        if not text and not tool_calls:
+            self._raise_for_no_answer(response, model)
 
         return LLMResponse(
-            text=message.content or "",
+            text=text,
             model=model,
-            provider=LLMProvider.OPENAI,
+            provider=self.provider,
+            thinking="\n".join(thinking) or None,
             tool_calls=tool_calls,
-            usage=LLMUsage.from_openai(response.usage),
+            usage=LLMUsage.from_responses(response.usage),
         )
+
+    def _call_arguments(self, call: Any, model: str) -> Dict[str, Any]:
+        """A function call's arguments. Arguments that are not a JSON object
+        make a malformed call, which a fresh draw usually clears, as it does
+        Gemini's MALFORMED_FUNCTION_CALL."""
+        try:
+            args = json.loads(call.arguments or "{}")
+        except json.JSONDecodeError:
+            args = None
+        if not isinstance(args, dict):
+            raise LLMBlockedError(
+                f"{self.provider} made a malformed call to {call.name} ({model}): "
+                f"{(call.arguments or '')[:200]!r}",
+                reason="MALFORMED_FUNCTION_CALL",
+            )
+        return tool_arguments(args)
+
+    def _raise_for_block(self, response: Any, model: str) -> None:
+        """Raise for a response the provider failed or the model declined,
+        even one cut off after some text: what came before is unfinished."""
+        if getattr(response, "error", None):
+            self._raise_for_failure(response.error, model)
+        reason = getattr(getattr(response, "incomplete_details", None), "reason", None)
+        refused = any(
+            getattr(part, "type", None) == "refusal"
+            for item in getattr(response, "output", None) or []
+            if item.type == "message"
+            for part in item.content or []
+        )
+        if reason == "content_filter" or refused:
+            raise LLMBlockedError(
+                f"{self.provider} declined to answer ({model}): "
+                f"status={getattr(response, 'status', None)}, reason={reason}",
+                reason="CONTENT_FILTER" if reason == "content_filter" else "REFUSAL",
+            )
+
+    def _raise_for_no_answer(self, response: Any, model: str) -> None:
+        # Out of output budget, or done with nothing to show: another draw may
+        # answer.
+        reason = getattr(getattr(response, "incomplete_details", None), "reason", None)
+        raise EmptyResponseError(
+            f"Empty response from {self.provider} ({model}): "
+            f"status={getattr(response, 'status', None)}, reason={reason}"
+        )
+
+    # Error codes of a request the provider refuses rather than fails, as a 4xx
+    # or in the response body: the prompt tripped moderation, or the account is
+    # barred from the model. Either is a block, so the next model gets it.
+    REFUSED_REQUEST_CODES = {
+        "content_policy_violation": "CONTENT_FILTER",
+        "invalid_prompt": "INVALID_PROMPT",
+        "user_blocked": "ACCOUNT_BLOCKED",
+    }
+
+    def _raise_if_refused(self, error: openai.APIStatusError, model: str) -> None:
+        reason = self.REFUSED_REQUEST_CODES.get(error.code or "")
+        if reason:
+            raise LLMBlockedError(
+                f"{self.provider} refused the request ({model}): "
+                f"{error.status_code} {error.code}: {error.message}",
+                reason=reason,
+            ) from error
+
+    def _raise_for_failure(self, error: Any, model: str) -> None:
+        code = getattr(error, "code", None)
+        message = (
+            f"{self.provider} failed the response ({model}): "
+            f"{code}: {getattr(error, 'message', error)}"
+        )
+        if code in self.REFUSED_REQUEST_CODES:
+            raise LLMBlockedError(message, reason=self.REFUSED_REQUEST_CODES[code])
+        raise ResponseFailedError(message)
 
     async def send_message_stream(
         self,
@@ -858,10 +1032,13 @@ class OpenAIProvider(BaseLLMProvider):
         reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
-        """Send streaming message to OpenAI"""
-        messages = self._prepare_openai_messages(history, message, system_prompt, file)
-        if reasoning_effort:
-            kwargs["reasoning_effort"] = reasoning_effort
+        params = self._params(
+            model,
+            self._prepare_input(history, message, file=file),
+            system_prompt,
+            reasoning_effort,
+        )
+        params.update(kwargs)
 
         # Same tally the Gemini path keeps: a stream that ends having produced
         # no text is a failure, and returning it quietly hands the user a blank
@@ -874,230 +1051,208 @@ class OpenAIProvider(BaseLLMProvider):
         async def open_stream():
             state["saw_text"] = False
             attempt_usage.append(None)
-            return await self._async_client.chat.completions.create(
-                model=model,
-                messages=messages,
-                stream=True,
-                stream_options={"include_usage": True},
-                **kwargs,
-            )
+            try:
+                stream = await self._async_client.responses.create(
+                    **params, stream=True
+                )
+            except openai.APIStatusError as e:
+                self._raise_if_refused(e, model)
+                raise
+
+            # Failures are raised from within the stream, so stream_with_retry
+            # re-sends the request as it would after a dropped connection.
+            # The connection is released however the attempt ends: answered,
+            # failed, or abandoned by its reader.
+            async def text_deltas() -> AsyncIterator[Any]:
+                try:
+                    async for event in stream:
+                        if event.type == "response.output_text.delta":
+                            if event.delta:
+                                state["saw_text"] = True
+                                yield event.delta
+                        elif event.type in (
+                            "response.completed",
+                            "response.incomplete",
+                            "response.failed",
+                        ):
+                            attempt_usage[-1] = event.response.usage
+                            self._raise_for_block(event.response, model)
+                            if not state["saw_text"]:
+                                self._raise_for_no_answer(event.response, model)
+                        elif event.type == "error":
+                            self._raise_for_failure(event, model)
+                        else:
+                            # A reasoning model streams its reasoning items, and
+                            # nothing else, for as long as it thinks.
+                            yield STREAM_HEARTBEAT
+                finally:
+                    await stream.close()
+
+            return text_deltas()
 
         def raise_if_no_answer() -> None:
             if not state["saw_text"]:
                 raise EmptyResponseError(
-                    f"OpenAI stream produced no answer text ({model})"
+                    f"{self.provider} stream produced no answer text ({model})"
                 )
 
-        async for chunk in stream_with_retry(
+        async for text in stream_with_retry(
             open_stream,
-            description=f"openai/{model}",
+            description=f"{self.provider}/{model}",
             on_complete=raise_if_no_answer,
         ):
-            if chunk is STREAM_RESTART:
+            if text is STREAM_RESTART:
                 yield StreamChunk(
-                    text="",
-                    model=model,
-                    provider=LLMProvider.OPENAI,
-                    is_restart=True,
+                    text="", model=model, provider=self.provider, is_restart=True
                 )
                 continue
+            yield StreamChunk(text=text, model=model, provider=self.provider)
 
-            if chunk.choices and chunk.choices[0].delta.content:
-                state["saw_text"] = True
-                yield StreamChunk(
-                    text=chunk.choices[0].delta.content,
-                    model=model,
-                    provider=LLMProvider.OPENAI,
-                    is_done=chunk.choices[0].finish_reason is not None,
-                )
-            if chunk.usage:
-                attempt_usage[-1] = chunk.usage
-
-        usage = LLMUsage.total(LLMUsage.from_openai(u) for u in attempt_usage)
+        usage = LLMUsage.total(LLMUsage.from_responses(u) for u in attempt_usage)
         if usage is not None:
             yield StreamChunk(
                 text="",
                 model=model,
-                provider=LLMProvider.OPENAI,
+                provider=self.provider,
                 is_done=True,
                 usage=usage,
             )
 
-    def _convert_message_content(
-        self, content: MessageParam, system_instructions: Optional[str] = None
-    ) -> Any:
-        """Convert generic message content to OpenAI format"""
+    @staticmethod
+    def _tool(declaration: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "type": "function",
+            "name": declaration["name"],
+            "description": declaration.get("description", ""),
+            "parameters": strict_tool_parameters(declaration),
+            "strict": True,
+        }
+
+    def _convert_message_content(self, content: MessageParam) -> Any:
+        """Convert generic message content to Responses API input parts"""
         if isinstance(content, str):
             return content
 
-        if isinstance(content, list):
-            content_parts = []
+        parts: List[Dict[str, Any]] = []
+        for item in content:
+            if isinstance(item, TextContent):
+                parts.append({"type": "input_text", "text": item.text})
+            elif isinstance(item, FileContent):
+                parts.append(self._file_part(item))
+            elif isinstance(item, SupplementaryContent):
+                # Format supplementary content with XML tags to clearly delineate it
+                formatted = f"<{item.label}>\n{item.content}\n</{item.label}>"
+                parts.append({"type": "input_text", "text": formatted})
+        return parts
 
-            if system_instructions:
-                content_parts.append({"type": "system", "text": system_instructions})
+    def _file_part(self, file: FileContent) -> Dict[str, Any]:
+        data_url = (
+            f"data:{file.mime_type};base64,{base64.b64encode(file.data).decode()}"
+        )
+        detail = file.detail or self.pdf_detail
+        if file.mime_type.startswith("image/"):
+            return {"type": "input_image", "image_url": data_url, "detail": detail}
+        if not self.supports_pdf_input:
+            # Text-only endpoint. The caller must supply a pre-extracted text
+            # alternative on FileContent.text_fallback.
+            if file.text_fallback is None:
+                raise ValueError(
+                    "FileContent.text_fallback is required when sending a PDF "
+                    "to a provider that does not support native file input. "
+                    "Pass the paper's raw_content as text_fallback."
+                )
+            filename = file.filename or "document.pdf"
+            return {
+                "type": "input_text",
+                "text": f'<document filename="{filename}">\n{file.text_fallback}\n</document>',
+            }
+        return {
+            "type": "input_file",
+            "filename": file.filename or "file.pdf",
+            "file_data": data_url,
+            "detail": detail,
+        }
 
-            for item in content:
-                if isinstance(item, TextContent):
-                    content_parts.append({"type": "text", "text": item.text})
-                elif isinstance(item, FileContent):
-                    if item.mime_type == "application/pdf":
-                        if self.supports_pdf_input:
-                            base64_data = base64.b64encode(item.data).decode("utf-8")
-                            # OpenAI file handling - matches reference format
-                            content_parts.append(
-                                {
-                                    "type": "file",
-                                    "file": {
-                                        "filename": item.filename or "file.pdf",
-                                        "file_data": f"data:application/pdf;base64,{base64_data}",
-                                    },
-                                }
-                            )
-                        else:
-                            # Text-only OpenAI-compatible provider.
-                            # The caller must supply a pre-extracted text
-                            # alternative on FileContent.text_fallback.
-                            if item.text_fallback is None:
-                                raise ValueError(
-                                    "FileContent.text_fallback is required when "
-                                    "sending a PDF to a provider that does not "
-                                    "support native file input. Pass the paper's "
-                                    "raw_content as text_fallback."
-                                )
-                            filename = item.filename or "document.pdf"
-                            wrapped = (
-                                f'<document filename="{filename}">\n'
-                                f"{item.text_fallback}\n"
-                                f"</document>"
-                            )
-                            content_parts.append({"type": "text", "text": wrapped})
-                elif isinstance(item, SupplementaryContent):
-                    # Format supplementary content with XML tags to clearly delineate it
-                    formatted = f"<{item.label}>\n{item.content}\n</{item.label}>"
-                    content_parts.append({"type": "text", "text": formatted})
-            return content_parts
+    def _cached(self, part: Dict[str, Any]) -> Dict[str, Any]:
+        """The part, marked as the end of a prefix to cache if the provider
+        takes breakpoints."""
+        if not self.cache_breakpoints:
+            return part
+        return {**part, "prompt_cache_breakpoint": {"mode": "explicit"}}
 
-        return content
-
-    def _prepare_openai_messages(
+    def _prepare_input(
         self,
         history: List[Message],
         new_message: MessageParam,
-        system_prompt: str = "",
         file: FileContent | None = None,
         tool_call_results: Optional[List[ToolCallResult]] = None,
-    ) -> list[ChatCompletionMessageParam]:
-        """Prepare OpenAI messages format including history and new message with front-loading for caching
+    ) -> List[Dict[str, Any]]:
+        """Assemble the input items, front-loading the file for caching.
 
-        For tool calling, the message structure is:
-        1. Previous messages (system, history)
-        2. Assistant message with tool_calls (reconstructed from tool_call_results)
-        3. Tool messages for each result
-        4. New user message
+        The new message precedes the replayed tool exchange, so each turn's
+        reasoning, calls and outputs are the last items the model sees and its
+        reasoning carries through to the next call.
         """
-        messages: list[ChatCompletionMessageParam] = []
+        items: List[Dict[str, Any]] = []
 
-        # Follow with system prompt for caching
-        if system_prompt:
-            system_msg: ChatCompletionSystemMessageParam = {
-                "role": "system",
-                "content": system_prompt,
-            }
-            messages.append(system_msg)
-
-        # Add file content early for caching if present
         if file:
-            file_content = self._convert_message_content([file])
-            file_msg: ChatCompletionUserMessageParam = {
-                "role": "user",
-                "content": file_content,
-            }
-            messages.append(file_msg)
+            items.append(
+                {"role": "user", "content": [self._cached(self._file_part(file))]}
+            )
 
-        # Add history
-        for hist_msg in history:
-            if hist_msg.role == "user":
-                user_msg: ChatCompletionUserMessageParam = {
-                    "role": "user",
-                    "content": str(hist_msg.content),
-                }
-                messages.append(user_msg)
-            elif hist_msg.role == "assistant":
-                assistant_msg: ChatCompletionAssistantMessageParam = {
-                    "role": "assistant",
-                    "content": str(hist_msg.content),
-                }
-                messages.append(assistant_msg)
+        turns = [m for m in history if m.role in ("user", "assistant")]
+        last_user = max(
+            (i for i, m in enumerate(turns) if m.role == "user"), default=None
+        )
+        for i, hist_msg in enumerate(turns):
+            if i == last_user and self.cache_breakpoints:
+                text = {"type": "input_text", "text": str(hist_msg.content)}
+                items.append({"role": "user", "content": [self._cached(text)]})
+            else:
+                items.append(
+                    {"role": str(hist_msg.role), "content": str(hist_msg.content)}
+                )
 
-        # Add tool call results if present (multi-turn function calling)
-        if tool_call_results:
-            # First, add an assistant message with the tool calls
-            # This reconstructs what the model "said" when it made the tool calls
-            # Reassign synthetic, guaranteed-unique ids paired by position with
-            # the tool messages below. Some models/providers can recycle a
-            # tool_call id across turns, and OpenAI rejects duplicate
-            # tool_call.id values in the request, so we don't trust result.id here.
-            tool_calls_for_assistant: List[ChatCompletionMessageToolCallParam] = []
-            for i, result in enumerate(tool_call_results):
-                tool_calls_for_assistant.append(
+        items.append(
+            {"role": "user", "content": self._convert_message_content(new_message)}
+        )
+
+        # Synthetic, unique call ids: some models recycle a call id across
+        # turns, and duplicate ids in one request are rejected.
+        call_index = 0
+        for turn in group_tool_turns(tool_call_results or []):
+            items.extend(turn[0].reasoning or [])
+            call_ids = [f"call_{call_index + i}" for i in range(len(turn))]
+            call_index += len(turn)
+            for call_id, result in zip(call_ids, turn):
+                items.append(
                     {
-                        "id": f"call_{i}",
-                        "type": "function",
-                        "function": {
-                            "name": result.name,
-                            "arguments": json.dumps(result.args),
-                        },
+                        "type": "function_call",
+                        "call_id": call_id,
+                        "name": result.name,
+                        "arguments": json.dumps(result.args),
+                    }
+                )
+            for call_id, result in zip(call_ids, turn):
+                items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": serialize_tool_result(result.result),
                     }
                 )
 
-            assistant_with_tools: ChatCompletionAssistantMessageParam = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": tool_calls_for_assistant,
-            }
-            messages.append(assistant_with_tools)
+        return items
 
-            # Then add tool messages with the results, matching the synthetic
-            # ids assigned to the assistant tool_calls above by position.
-            for i, result in enumerate(tool_call_results):
-                # Serialize result to string for OpenAI
-                result_value = result.result
-                if isinstance(result_value, (dict, list)):
-                    result_str = json.dumps(result_value)
-                elif not isinstance(result_value, str):
-                    result_str = str(result_value)
-                else:
-                    result_str = result_value
 
-                tool_msg: ChatCompletionToolMessageParam = {
-                    "role": "tool",
-                    "tool_call_id": f"call_{i}",
-                    "content": result_str,
-                }
-                messages.append(tool_msg)
+class OpenAIProvider(ResponsesProvider):
+    """OpenAI, over the Responses API"""
 
-        # Handle new message using the generic converter
-        converted_content = self._convert_message_content(new_message)
-
-        user_msg: ChatCompletionUserMessageParam = {
-            "role": "user",
-            "content": converted_content,
-        }
-        messages.append(user_msg)
-
-        return messages
-
-    def _cast_tool_declaration(
-        self, func_decl: Dict[str, Any]
-    ) -> ChatCompletionToolParam:
-        return {
-            "type": "function",
-            "function": {
-                "name": func_decl["name"],
-                "description": func_decl.get("description", ""),
-                "parameters": func_decl.get("parameters", {}),
-            },
-        }
+    def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None):
+        api_key = api_key or os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise ValueError("OPENAI_API_KEY environment variable is required")
+        super().__init__(LLMProvider.OPENAI, api_key, base_url, cache_breakpoints=True)
 
 
 class AnthropicProvider(BaseLLMProvider):
@@ -1118,14 +1273,13 @@ class AnthropicProvider(BaseLLMProvider):
         if not self.api_key:
             raise ValueError("ANTHROPIC_API_KEY environment variable is required")
 
-        # Retry once more on a connection error, timeout, 408/409/429 or 5xx.
-        self._client = anthropic.Anthropic(
-            api_key=self.api_key, max_retries=1, timeout=MODEL_TIMEOUT_SECONDS
-        )
+        # The SDK makes one attempt; BaseLLMClient and stream_with_retry make
+        # the second (see ATTEMPTS_PER_MODEL).
+        self._client = anthropic.Anthropic(api_key=self.api_key, max_retries=0)
         # Streaming runs on the async client so chunk reads don't block the
         # event loop; everything else still uses the sync client.
         self._async_client = anthropic.AsyncAnthropic(
-            api_key=self.api_key, max_retries=1, timeout=MODEL_TIMEOUT_SECONDS
+            api_key=self.api_key, max_retries=0
         )
 
     @property
@@ -1143,6 +1297,7 @@ class AnthropicProvider(BaseLLMProvider):
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
+        timeout: Optional[float] = None,
         **kwargs,
     ) -> LLMResponse:
         params: Dict[str, Any] = {
@@ -1192,12 +1347,15 @@ class AnthropicProvider(BaseLLMProvider):
             params["output_config"] = output_config
 
         params.update(kwargs)
+        if timeout:
+            params["timeout"] = timeout
 
         response = self._client.messages.create(**params)
 
         text_parts: List[str] = []
         thinking_parts: List[str] = []
         tool_calls: List[ToolCall] = []
+        turn = str(uuid.uuid4())
 
         for block in response.content:
             btype = getattr(block, "type", None)
@@ -1212,10 +1370,14 @@ class AnthropicProvider(BaseLLMProvider):
                     ToolCall(
                         id=block.id,
                         name=block.name,
-                        args=dict(block.input) if block.input else {},
+                        args=tool_arguments(dict(block.input or {})),
+                        provider=LLMProvider.ANTHROPIC.value,
+                        model=model,
+                        turn=turn,
                     )
                 )
 
+        self._raise_for_refusal(response, model)
         if not text_parts and not tool_calls:
             raise EmptyResponseError("Empty response from Anthropic API")
 
@@ -1277,6 +1439,7 @@ class AnthropicProvider(BaseLLMProvider):
                         yield text
                     final = await stream.get_final_message()
                     attempt_usage[-1] = final.usage
+                    self._raise_for_refusal(final, model)
 
             return text_chunks()
 
@@ -1320,18 +1483,29 @@ class AnthropicProvider(BaseLLMProvider):
                 usage=usage,
             )
 
+    @staticmethod
+    def _raise_for_refusal(message: Any, model: str) -> None:
+        """A refusal is the model's verdict on the request, which another
+        draw would most likely repeat, and any text before it is cut short."""
+        if getattr(message, "stop_reason", None) == "refusal":
+            raise LLMBlockedError(
+                f"Anthropic declined to answer ({model}): "
+                f"{getattr(message, 'stop_details', None)}",
+                reason="REFUSAL",
+            )
+
     def _convert_tool_declaration(self, func_decl: Dict[str, Any]) -> Dict[str, Any]:
         """Convert the generic tool-declaration shape to Anthropic's.
 
         The generic shape uses OpenAI/Gemini's `parameters` key for the JSON
-        schema; Anthropic calls it `input_schema`.
+        schema; Anthropic calls it `input_schema`. Strict tools guarantee the
+        input fits it.
         """
         return {
             "name": func_decl["name"],
             "description": func_decl.get("description", ""),
-            "input_schema": func_decl.get(
-                "parameters", {"type": "object", "properties": {}}
-            ),
+            "input_schema": strict_tool_parameters(func_decl),
+            "strict": True,
         }
 
     def _convert_message_content(self, content: MessageParam) -> Any:
@@ -1450,16 +1624,11 @@ class AnthropicProvider(BaseLLMProvider):
 
             tool_result_blocks: List[Dict[str, Any]] = []
             for result in tool_call_results:
-                value = result.result
-                if isinstance(value, (dict, list)):
-                    value = json.dumps(value)
-                elif not isinstance(value, str):
-                    value = str(value)
                 tool_result_blocks.append(
                     {
                         "type": "tool_result",
                         "tool_use_id": result.id or "",
-                        "content": value,
+                        "content": serialize_tool_result(result.result),
                     }
                 )
             messages.append({"role": "user", "content": tool_result_blocks})
@@ -1482,8 +1651,13 @@ class AnthropicProvider(BaseLLMProvider):
         return messages
 
 
-PROVIDERS: Dict[LLMProvider, type[BaseLLMProvider]] = {
+NATIVE_PROVIDERS: Dict[str, type[BaseLLMProvider]] = {
     LLMProvider.GEMINI: GeminiProvider,
     LLMProvider.OPENAI: OpenAIProvider,
     LLMProvider.ANTHROPIC: AnthropicProvider,
 }
+
+
+def make_provider(name: str) -> BaseLLMProvider:
+    native = NATIVE_PROVIDERS.get(name)
+    return native() if native else ResponsesProvider.from_env(name)

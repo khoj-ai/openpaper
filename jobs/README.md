@@ -165,9 +165,11 @@ The following environment variables are required to run the Jobs Service:
 | `CLOUDFLARE_BUCKET_NAME`| The name of the Cloudflare R2 bucket (if used).  | Yes      |
 | `CELERY_BROKER_URL`     | The URL for the Celery message broker (RabbitMQ).   | Yes      |
 | `CELERY_RESULT_BACKEND` | The URL for the Celery result backend (Redis).   | Yes      |
-| `LLM_FAST_MODELS`       | The models extraction runs on, in fallback order: comma-separated `provider:model[@reasoning_effort]` entries, e.g. `gemini:gemini-3.5-flash-lite,openai:gpt-6-luna`. Providers: `gemini`, `openai`. The same variable and format the server reads. | Yes |
+| `LLM_FAST_MODELS`       | The models extraction runs on, in fallback order: comma-separated `provider:model[@reasoning_effort]` entries, e.g. `gemini:gemini-3.5-flash-lite,openai:gpt-6-luna`. Providers: `gemini`, `openai`, or any other name but `anthropic`, served over the OpenAI Responses API (see `<NAME>_BASE_URL`). The same variable and format the server reads. | Yes |
 | `GOOGLE_API_KEY`        | Gemini API key, when `LLM_FAST_MODELS` names a Gemini model. Token counting uses the first one; a context cache holds the paper when a Gemini model comes first. | If used |
 | `OPENAI_API_KEY`        | OpenAI API key, when `LLM_FAST_MODELS` names an OpenAI model. | If used |
+| `<NAME>_BASE_URL`, `<NAME>_API_KEY` | The Responses API base URL and key of any other provider `LLM_FAST_MODELS` names, e.g. `META_BASE_URL=https://api.meta.ai/v1`. | If used |
+| `LLM_PDF_DETAIL`        | How finely a Responses API provider renders a data table's PDF pages: `low` (default) or `high`. The text is read either way; high costs more input tokens. | No |
 | `LANGFUSE_PUBLIC_KEY`   | Langfuse public key for optional LLM tracing.    | No       |
 | `LANGFUSE_SECRET_KEY`   | Langfuse secret key for optional LLM tracing.    | No       |
 | `LANGFUSE_BASE_URL`     | Langfuse Cloud region or self-hosted base URL.   | No       |

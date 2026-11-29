@@ -28,6 +28,7 @@ from unittest.mock import patch
 from app.api.message_api import _stream_chat_chunks
 from app.llm.provider import GeminiProvider
 from app.llm.utils import (
+    ATTEMPTS_PER_MODEL,
     STREAM_RESTART,
     EmptyResponseError,
     LLMBlockedError,
@@ -137,7 +138,20 @@ class EmptyGeminiStreamTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(EmptyResponseError):
             await self.stream(provider)
 
-        self.assertEqual(attempts["n"], 3)
+        self.assertEqual(attempts["n"], ATTEMPTS_PER_MODEL)
+
+    async def test_an_answer_a_block_cuts_off_raises_the_block(self):
+        """Half an answer, then a safety verdict: the half is unfinished, so
+        the block is raised for the next model to take the request over."""
+
+        def script(attempt):
+            return [chunk(text="half an ans"), chunk(finish_reason=FinishReason.SAFETY)]
+
+        provider, attempts = self.make_provider(script)
+        with self.assertRaises(LLMBlockedError) as caught:
+            await self.stream(provider)
+
+        self.assertEqual((caught.exception.reason, attempts["n"]), ("SAFETY", 1))
 
     async def test_text_stream_is_left_alone(self):
         def script(attempt):

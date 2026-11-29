@@ -487,7 +487,7 @@ def run_single_question_baseline(
         "answer_text": answer_text,
         "citations": [],
         "answer_model": response.model,
-        "answer_provider": response.provider.value,
+        "answer_provider": response.provider,
     }
 
 

@@ -12,9 +12,17 @@ default role's models when it is not.
 A call runs on its role's first model and moves down the list when a model
 fails outright (see is_provider_outage). An entry without an effort runs at
 the model's own default.
+
+gemini, openai and anthropic have clients of their own. Any other provider
+name is served over the OpenAI Responses API from `<NAME>_BASE_URL`, with
+`<NAME>_API_KEY`:
+
+    LLM_FAST_MODELS=meta:muse-ember-1.0@xhigh,openai:gpt-6-luna@low
+    META_BASE_URL=https://api.meta.ai/v1
 """
 
 import os
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Literal, Optional, get_args
@@ -47,9 +55,13 @@ FORMAT_HINT = (
 )
 
 
+# A provider name doubles as the prefix of its env vars.
+PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
 @dataclass(frozen=True)
 class ModelEntry:
-    provider: LLMProvider
+    provider: str
     model: str
     reasoning_effort: Optional[ReasoningEffort] = None
 
@@ -59,10 +71,11 @@ class ModelEntry:
         provider, _, model = rest.partition(":")
         provider, model = provider.strip().lower(), model.strip()
         effort = effort.strip().lower()
-        if provider not in {p.value for p in LLMProvider}:
+        if not PROVIDER_NAME.fullmatch(provider):
             raise ValueError(
-                f"unknown provider {provider!r} in {spec!r}; "
-                f"use one of {', '.join(p.value for p in LLMProvider)}"
+                f"invalid provider {provider!r} in {spec!r}; use "
+                f"{', '.join(LLMProvider)}, or a name of letters, digits and "
+                "underscores served from <NAME>_BASE_URL"
             )
         if not model:
             raise ValueError(f"no model named in {spec!r}")
@@ -71,18 +84,18 @@ class ModelEntry:
                 f"unknown reasoning effort {effort!r} in {spec!r}; "
                 f"use one of {', '.join(REASONING_EFFORTS)}"
             )
-        return cls(LLMProvider(provider), model, effort or None)  # type: ignore[arg-type]
+        return cls(provider, model, effort or None)  # type: ignore[arg-type]
 
     def as_dict(self) -> Dict[str, Optional[str]]:
         return {
-            "provider": self.provider.value,
+            "provider": self.provider,
             "model": self.model,
             "reasoning_effort": self.reasoning_effort,
         }
 
     def __str__(self) -> str:
         effort = f"@{self.reasoning_effort}" if self.reasoning_effort else ""
-        return f"{self.provider.value}:{self.model}{effort}"
+        return f"{self.provider}:{self.model}{effort}"
 
 
 def parse_model_chain(value: str) -> List[ModelEntry]:

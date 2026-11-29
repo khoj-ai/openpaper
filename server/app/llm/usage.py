@@ -74,21 +74,20 @@ class LLMUsage:
         )
 
     @classmethod
-    def from_openai(cls, usage: Any) -> Optional["LLMUsage"]:
+    def from_responses(cls, usage: Any) -> Optional["LLMUsage"]:
+        """Usage as the Responses API reports it, on OpenAI and Meta alike."""
         if usage is None:
             return None
-        prompt_details = getattr(usage, "prompt_tokens_details", None)
-        completion_details = getattr(usage, "completion_tokens_details", None)
+        input_details = getattr(usage, "input_tokens_details", None)
+        output_details = getattr(usage, "output_tokens_details", None)
         return cls(
-            input_tokens=_count(getattr(usage, "prompt_tokens", None)),
-            cached_input_tokens=_count(getattr(prompt_details, "cached_tokens", None)),
+            input_tokens=_count(getattr(usage, "input_tokens", None)),
+            cached_input_tokens=_count(getattr(input_details, "cached_tokens", None)),
             cache_write_tokens=_count(
-                getattr(prompt_details, "cache_write_tokens", None)
+                getattr(input_details, "cache_write_tokens", None)
             ),
-            output_tokens=_count(getattr(usage, "completion_tokens", None)),
-            reasoning_tokens=_count(
-                getattr(completion_details, "reasoning_tokens", None)
-            ),
+            output_tokens=_count(getattr(usage, "output_tokens", None)),
+            reasoning_tokens=_count(getattr(output_details, "reasoning_tokens", None)),
         )
 
     @classmethod

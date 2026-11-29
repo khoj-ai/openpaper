@@ -1,6 +1,6 @@
 """What happens when the model's connection dies mid-answer.
 
-The upstream closes with bytes still owed — httpx calls it "incomplete chunked
+The upstream closes with bytes still owed — httpx2 calls it "incomplete chunked
 read" — and there is no way to resume: the answer so far is half a sentence, and
 asking again produces different words, not a continuation. So the whole request
 is re-sent and the abandoned attempt is thrown away.
@@ -20,14 +20,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import aiohttp
-import httpx
+import httpx2
 from app.api.message_api import _stream_chat_chunks
 from app.llm.provider import GeminiProvider
-from app.llm.utils import STREAM_RESTART, stream_with_retry
+from app.llm.utils import STREAM_HEARTBEAT, STREAM_RESTART, stream_with_retry
 
 
-def dropped_connection() -> httpx.RemoteProtocolError:
-    return httpx.RemoteProtocolError(
+def dropped_connection() -> httpx2.RemoteProtocolError:
+    return httpx2.RemoteProtocolError(
         "peer closed connection without sending complete message body "
         "(incomplete chunked read)"
     )
@@ -73,6 +73,51 @@ class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out, ["a", "b"])
         self.assertEqual(self.attempts, 1)
 
+    async def test_an_idle_stream_times_out_but_a_steady_one_runs_on(self):
+        """The timeout bounds the wait for each chunk, the first included, not
+        the stream: a stream that goes quiet is sent again and then given up,
+        while one whose chunks keep coming runs well past the timeout."""
+
+        async def stalls(attempt):
+            yield "a"
+            await asyncio.sleep(1)
+            yield "never"
+
+        with self.assertRaises(TimeoutError):
+            await collect(
+                stream_with_retry(self.opener(stalls), delay=0, idle_timeout=0.05)
+            )
+        self.assertEqual(self.attempts, 2)
+
+        async def steady(attempt):
+            for c in "abcde":
+                await asyncio.sleep(0.02)
+                yield c
+
+        out = await collect(
+            stream_with_retry(self.opener(steady), delay=0, idle_timeout=0.05)
+        )
+        self.assertEqual(out, list("abcde"))
+
+    async def test_a_model_thinking_past_the_timeout_is_kept_alive(self):
+        """Heartbeats reset the timeout without being passed on or counting as
+        an answer begun: a drop after only heartbeats needs no restart marker."""
+
+        async def thinks(attempt):
+            for _ in range(5):
+                await asyncio.sleep(0.02)
+                yield STREAM_HEARTBEAT
+            if attempt == 1:
+                raise dropped_connection()
+            yield "answer"
+
+        out = await collect(
+            stream_with_retry(self.opener(thinks), delay=0, idle_timeout=0.05)
+        )
+
+        self.assertEqual(out, ["answer"])
+        self.assertEqual(self.attempts, 2)
+
     async def test_drop_mid_answer_resends_and_marks_the_seam(self):
         async def script(attempt):
             yield "partial"
@@ -108,7 +153,7 @@ class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
             nonlocal attempts
             attempts += 1
             if attempts == 1:
-                raise httpx.ConnectError("connection reset by peer")
+                raise httpx2.ConnectError("connection reset by peer")
 
             async def gen():
                 yield "answer"
@@ -125,7 +170,7 @@ class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
             raise dropped_connection()
             yield  # pragma: no cover - unreachable; makes this a generator
 
-        with self.assertRaises(httpx.RemoteProtocolError):
+        with self.assertRaises(httpx2.RemoteProtocolError):
             await collect(
                 stream_with_retry(self.opener(script), max_retries=2, delay=0)
             )
@@ -265,7 +310,7 @@ class GeminiProviderStreamTest(unittest.IsolatedAsyncioTestCase):
         ]
 
     async def test_dropped_stream_is_resent_and_flagged_as_a_restart(self):
-        # The SDK streams over aiohttp when it is installed, httpx otherwise.
+        # The SDK streams over aiohttp when it is installed, httpx2 otherwise.
         for drop in (aiohttp_dropped_connection, dropped_connection):
             with self.subTest(transport=drop.__name__):
 

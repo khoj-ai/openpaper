@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Self
 
 from app.database.models import HighlightType
 from pydantic import BaseModel, Field
@@ -201,31 +201,38 @@ class ToolCall(BaseModel):
         description="Unique identifier for the tool call. Returned by OpenAI, generated for Gemini.",
     )
     name: str
-    args: Dict[str, Any]
+    args: Dict[str, Any] = Field(default_factory=dict)
+    # The model that made the call, the model turn it was made in, and the
+    # state that model needs replayed with the call in later turns of the
+    # same tool loop. Only that model can read the state, so it is dropped
+    # before the call goes to any other (see without_replay_state).
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    turn: Optional[str] = Field(
+        default=None,
+        description="Identifies the model response that made the call. Calls sharing one are replayed as one turn.",
+    )
     thought_signature: Optional[str] = Field(
         default=None,
         description="Base64 Gemini thought signature for this function call. Gemini 3 requires it to be round-tripped when the call is replayed in a later turn.",
     )
-
-
-class ToolCallResult(BaseModel):
-    """Standardized tool call result format for passing back to LLM providers"""
-
-    id: Optional[str] = Field(
+    reasoning: Optional[List[Dict[str, Any]]] = Field(
         default=None,
-        description="Unique identifier for the tool call. Required for OpenAI, optional for Gemini.",
+        description="Responses API reasoning items, with their encrypted content, that the turn produced before its calls.",
     )
-    name: str = Field(description="The name of the tool/function that was called")
-    args: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="The arguments that were passed to the tool/function call.",
-    )
+
+    def with_result(self, result: Any) -> "ToolCallResult":
+        return ToolCallResult(**self.model_dump(), result=result)
+
+    def without_replay_state(self) -> Self:
+        return self.model_copy(update={"thought_signature": None, "reasoning": None})
+
+
+class ToolCallResult(ToolCall):
+    """A tool call and its result, for passing back to LLM providers"""
+
     result: Any = Field(
         description="The result returned by the tool. Will be serialized to string for the API."
-    )
-    thought_signature: Optional[str] = Field(
-        default=None,
-        description="Base64 Gemini thought signature carried over from the originating ToolCall.",
     )
 
 
@@ -243,6 +250,10 @@ class FileContent(BaseModel):
     # native file blocks (text-only OpenAI-compat endpoints). When set, the
     # provider substitutes this text in place of doing runtime extraction.
     text_fallback: Optional[str] = None
+    # How finely the provider renders the file's pages, where it offers the
+    # choice. None takes the default LLM_PDF_DETAIL sets (see
+    # pdf_detail_from_env).
+    detail: Optional[Literal["low", "high"]] = None
 
 
 class SupplementaryContent(BaseModel):

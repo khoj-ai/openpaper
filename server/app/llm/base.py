@@ -11,22 +11,36 @@ from app.llm.model_config import (
     model_chains_from_env,
 )
 from app.llm.provider import (
-    PROVIDERS,
     BaseLLMProvider,
     FileContent,
-    LLMProvider,
     LLMResponse,
     MessageParam,
     StreamChunk,
     ToolCallResult,
+    make_provider,
     strict_json_schema,
 )
 from app.llm.usage import LLMUsage, current_usage_meter
-from app.llm.utils import is_provider_outage
+from app.llm.utils import (
+    ATTEMPTS_PER_MODEL,
+    another_model_may_answer,
+    is_provider_outage,
+    retry_delay,
+)
 from langfuse import get_client, observe
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
+
+# How long one non-streamed call may take before it counts as hung, by role.
+# Far longer than its answers take, so a timeout fails over a call that hung
+# rather than one that is slow. Answer streams time out when idle instead (see
+# stream_with_retry).
+CALL_TIMEOUT_SECONDS = {
+    ModelType.DEFAULT: 120,
+    ModelType.FAST: 60,
+    ModelType.PAPER: 120,
+}
 
 
 class BaseLLMClient:
@@ -35,13 +49,13 @@ class BaseLLMClient:
 
     def __init__(self, models: Optional[Dict[ModelType, List[ModelEntry]]] = None):
         self.models = models if models is not None else model_chains_from_env()
-        # Only the providers some role runs on are set up, and each needs its
-        # API key.
-        self._providers: Dict[LLMProvider, BaseLLMProvider] = {}
+        # Only the providers some role runs on are set up. Each needs its API
+        # key, and one served over the Responses API its base URL too.
+        self._providers: Dict[str, BaseLLMProvider] = {}
         for chain in self.models.values():
             for entry in chain:
                 if entry.provider not in self._providers:
-                    self._providers[entry.provider] = PROVIDERS[entry.provider]()
+                    self._providers[entry.provider] = make_provider(entry.provider)
 
     def configured_models(self) -> Dict[str, List[Dict[str, Optional[str]]]]:
         """The models each role runs on, in fallback order."""
@@ -71,10 +85,11 @@ class BaseLLMClient:
     ) -> LLMResponse:
         """Generate content on the role's first model.
 
-        If a model still fails after its client's own retries, the same
-        request goes to the role's next model, as send_message_stream does.
-        A failure another model cannot fix is raised as-is (see
-        is_provider_outage).
+        A failure another draw could clear (see is_provider_outage) gets one
+        more attempt on the same model, then the same request goes to the
+        role's next model, as send_message_stream does. A block goes to the
+        next model at once (see another_model_may_answer). A failure no other
+        attempt could fix is raised as-is.
 
         Args:
             schema: Optional structured-output schema — a JSON schema dict, or a
@@ -88,29 +103,40 @@ class BaseLLMClient:
         chain = self.models[model_type]
         for i, entry in enumerate(chain):
             fallback = chain[i + 1] if i + 1 < len(chain) else None
-            try:
-                return self._generate_with(
-                    entry,
-                    contents,
-                    system_prompt=system_prompt,
-                    history=history,
-                    function_declarations=function_declarations,
-                    tool_call_results=tool_call_results,
-                    model_type=model_type,
-                    enable_thinking=enable_thinking,
-                    schema=schema,
-                    reasoning_effort=reasoning_effort or entry.reasoning_effort,
-                    **kwargs,
-                )
-            except Exception as e:
-                if fallback is None or not is_provider_outage(e):
-                    logger.error(
-                        f"Error generating content with {entry}: {e}", exc_info=True
+            for attempt in range(ATTEMPTS_PER_MODEL):
+                try:
+                    return self._generate_with(
+                        entry,
+                        contents,
+                        system_prompt=system_prompt,
+                        history=history,
+                        function_declarations=function_declarations,
+                        tool_call_results=tool_call_results,
+                        model_type=model_type,
+                        enable_thinking=enable_thinking,
+                        schema=schema,
+                        reasoning_effort=reasoning_effort or entry.reasoning_effort,
+                        **kwargs,
                     )
-                    raise
-                self._log_fallback(
-                    "llm_generate_fallback", entry, fallback, e, model_type
-                )
+                except Exception as e:
+                    retry = attempt + 1 < ATTEMPTS_PER_MODEL and is_provider_outage(e)
+                    if not retry and not (fallback and another_model_may_answer(e)):
+                        logger.error(
+                            f"Error generating content with {entry}: {e}",
+                            exc_info=True,
+                        )
+                        raise
+                    if retry:
+                        logger.warning(
+                            f"{entry} failed ({type(e).__name__}: "
+                            f"{str(e)[:120]}); trying it once more"
+                        )
+                        time.sleep(retry_delay(attempt))
+                    elif fallback is not None:
+                        self._log_fallback(
+                            "llm_generate_fallback", entry, fallback, e, model_type
+                        )
+                        break
         raise ValueError(f"No models configured for the {model_type.value} role")
 
     def _generate_with(
@@ -131,14 +157,24 @@ class BaseLLMClient:
         start_time = time.time()
         provider, model = entry.provider, entry.model
 
-        # Gemini's SDK accepts a pydantic class directly (and handles nested
-        # models, which its Schema type can't express as a dict via $refs).
-        # The other providers need a JSON schema dict in the strict form their
-        # structured outputs require.
-        if schema is not None and provider != LLMProvider.GEMINI:
+        # Every provider takes the schema as a JSON schema dict in strict form.
+        if schema is not None:
             if not isinstance(schema, dict):
                 schema = schema.model_json_schema()
             schema = strict_json_schema(schema)
+        # A tool call's replay state (a thought signature, encrypted reasoning)
+        # is only readable by the model that made it. Another model gets the
+        # calls and results alone: another provider rejects the state, and
+        # another model of the same provider ignores it.
+        if tool_call_results:
+            tool_call_results = [
+                (
+                    result
+                    if (result.provider, result.model) == (provider, model)
+                    else result.without_replay_state()
+                )
+                for result in tool_call_results
+            ]
         langfuse = get_client()
         langfuse.update_current_span(
             input={
@@ -148,7 +184,7 @@ class BaseLLMClient:
                 "tool_result_count": len(tool_call_results or []),
             },
             metadata={
-                "provider": provider.value,
+                "provider": provider,
                 "model": model,
                 "model_type": model_type.value,
                 "reasoning_effort": reasoning_effort,
@@ -166,6 +202,7 @@ class BaseLLMClient:
                 enable_thinking=enable_thinking,
                 schema=schema,
                 reasoning_effort=reasoning_effort,
+                timeout=CALL_TIMEOUT_SECONDS[model_type],
                 **kwargs,
             )
 
@@ -180,7 +217,7 @@ class BaseLLMClient:
                 "llm_generate_content",
                 {
                     "model": model,
-                    "provider": provider.value,
+                    "provider": provider,
                     "model_type": model_type.value,
                     "reasoning_effort": reasoning_effort,
                     "duration_ms": duration_ms,
@@ -209,7 +246,7 @@ class BaseLLMClient:
                 "llm_generate_content_error",
                 {
                     "model": model,
-                    "provider": provider.value,
+                    "provider": provider,
                     "model_type": model_type.value,
                     "reasoning_effort": reasoning_effort,
                     "duration_ms": duration_ms,
@@ -233,9 +270,9 @@ class BaseLLMClient:
         Iterate with `async for`. A chunk with `is_restart` set means the
         answer streamed so far has been abandoned and a complete replacement
         follows: either the provider re-sent a dropped request, or the model
-        failed outright and the same request went to the role's next model. A
-        failure another model cannot fix — a stable content block, a
-        malformed request, a bug — is raised as-is (see is_provider_outage).
+        failed outright or declined, and the same request went to the role's
+        next model. A failure another model cannot fix — a malformed request,
+        a bug — is raised as-is (see another_model_may_answer).
         `reasoning_effort` overrides each model's configured effort, as in
         generate_content.
         """
@@ -257,7 +294,7 @@ class BaseLLMClient:
                     yield chunk
                 return
             except Exception as e:
-                if fallback is None or not is_provider_outage(e):
+                if fallback is None or not another_model_may_answer(e):
                     raise
                 self._log_fallback(
                     "llm_stream_fallback",
@@ -291,9 +328,9 @@ class BaseLLMClient:
         track_event(
             event,
             {
-                "from_provider": entry.provider.value,
+                "from_provider": entry.provider,
                 "from_model": entry.model,
-                "to_provider": fallback.provider.value,
+                "to_provider": fallback.provider,
                 "to_model": fallback.model,
                 "model_type": model_type.value,
                 "error": str(failure)[:200],
@@ -329,4 +366,4 @@ class BaseLLMClient:
 
         meter = current_usage_meter()
         if meter is not None:
-            meter.add_answer(usage, model=entry.model, provider=entry.provider.value)
+            meter.add_answer(usage, model=entry.model, provider=entry.provider)

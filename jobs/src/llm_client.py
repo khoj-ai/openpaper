@@ -7,8 +7,9 @@ import logging
 import os
 import re
 import asyncio
+import warnings
 import random
-import httpx
+import httpx2
 import openai
 from dotenv import load_dotenv
 
@@ -28,9 +29,14 @@ from google.genai.errors import APIError, ClientError, ServerError
 from langfuse.openai import AsyncOpenAI
 from typing import Any, Awaitable, Dict, List, Optional, Type, TypeVar, Callable
 
-from pydantic import BaseModel, ValidationError, create_model, Field, ConfigDict
+from pydantic import BaseModel, create_model, Field, ConfigDict
 
-from src.model_config import ModelEntry, models_from_env
+from src.model_config import (
+    ModelEntry,
+    models_from_env,
+    pdf_detail_from_env,
+    responses_endpoint,
+)
 from src.prompts import EXTRACT_COLS_INSTRUCTION, SYSTEM_INSTRUCTIONS_CACHE, EXTRACT_METADATA_PROMPT_TEMPLATE
 from src.schemas import (
     DataTableRow,
@@ -43,9 +49,13 @@ from src.schemas import (
     DataTableCellValue,
     ResponseCitation,
 )
-from src.utils import retry_llm_operation, time_it
+from src.utils import time_it
 
 logger = logging.getLogger(__name__)
+
+# Gemini 4 takes the thinking level MAX, which the SDK's ThinkingLevel doesn't
+# list. It sends it as given, and warns.
+warnings.filterwarnings("ignore", message="MAX is not a valid ThinkingLevel")
 
 
 def _format_api_error(e: Exception) -> Any:
@@ -54,7 +64,7 @@ def _format_api_error(e: Exception) -> Any:
     google-genai's APIError stores the raw response JSON on `.details` (see
     errors.py) and stringifies as "<code> <status>. <details>", so the full
     payload is what bloats the logs. When `.details` is a dict, return its
-    'error' value; otherwise (e.g. httpx.TimeoutException, or no 'error' key)
+    'error' value; otherwise (e.g. httpx2.TimeoutException, or no 'error' key)
     fall back to the whole exception.
     """
     details = getattr(e, "details", None)
@@ -71,7 +81,7 @@ RETRYABLE_STATUS_CODES = frozenset({408, 429})
 
 
 def _strict_json_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """Make a JSON schema meet OpenAI's strict structured outputs: every object
+    """Make a JSON schema meet strict structured outputs: every object
     sets additionalProperties to false and lists all its properties as
     required, and a $ref carries no sibling keywords. A property that had a
     default is now always generated."""
@@ -108,7 +118,7 @@ def _is_retryable(e: Exception) -> bool:
     Transport-level failures (timeouts) and server-side errors are transient.
     Client errors are not, except for request timeout and rate limiting.
     """
-    if isinstance(e, (httpx.TimeoutException, openai.APIConnectionError)):
+    if isinstance(e, (httpx2.TimeoutException, openai.APIConnectionError)):
         return True
     if isinstance(e, ServerError):
         return True
@@ -119,7 +129,7 @@ def _is_retryable(e: Exception) -> bool:
     return False
 
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+PDF_DETAIL = pdf_detail_from_env()
 
 # Extraction deletes its cache once done; the TTL bounds what a worker killed
 # mid-extraction leaves behind.
@@ -171,6 +181,79 @@ class JSONParser:
         )
 
 
+# Every attempt a model gets at one extraction step, the SDK's included: one
+# more after a failure another draw could clear, then the step moves to the
+# next model. A refusal moves on at once. The SDKs retry nothing themselves.
+ATTEMPTS_PER_MODEL = 2
+
+
+class InvalidAnswerError(ValueError):
+    """The model answered nothing, or nothing that fits the schema."""
+
+
+class RefusedError(Exception):
+    """The model declined the request. It would most likely decline again, but
+    another model's safety thresholds may let a legitimate paper through."""
+
+
+# Error codes of a request a Responses API provider refuses as a 4xx rather
+# than fails: the prompt tripped moderation, or the account is barred from the
+# model.
+REFUSED_REQUEST_CODES = frozenset(
+    {"content_policy_violation", "invalid_prompt", "user_blocked"}
+)
+
+
+# Gemini's verdicts on the request rather than on the draw. A recitation is
+# left to InvalidAnswerError, since a fresh draw usually clears it.
+GEMINI_BLOCKS = frozenset(
+    {
+        types.FinishReason.SAFETY,
+        types.FinishReason.BLOCKLIST,
+        types.FinishReason.PROHIBITED_CONTENT,
+        types.FinishReason.SPII,
+    }
+)
+
+
+def _raise_for_gemini_block(response: Any, model: ModelEntry) -> None:
+    reason = getattr(getattr(response, "prompt_feedback", None), "block_reason", None)
+    candidates = getattr(response, "candidates", None) or []
+    finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+    if reason or finish in GEMINI_BLOCKS:
+        raise RefusedError(f"{model} declined the request: {reason or finish}")
+
+
+def _raise_for_responses_block(response: Any, model: ModelEntry) -> None:
+    reason = getattr(getattr(response, "incomplete_details", None), "reason", None)
+    refused = any(
+        getattr(part, "type", None) == "refusal"
+        for item in getattr(response, "output", None) or []
+        if item.type == "message"
+        for part in item.content or []
+    )
+    if reason == "content_filter" or refused:
+        raise RefusedError(f"{model} declined the request: {reason or 'refusal'}")
+
+
+def _parse_answer(text: Optional[str], schema: Type[T], model: ModelEntry) -> T:
+    if not text:
+        raise InvalidAnswerError(f"{model} returned no content")
+    try:
+        return schema.model_validate(JSONParser.validate_and_extract_json(text))
+    except ValueError as e:
+        raise InvalidAnswerError(
+            f"{model}'s answer doesn't fit {schema.__name__}: {e}. "
+            f"Raw response (first 1000 chars): {text[:1000]!r}"
+        ) from e
+
+
+def _is_transient(e: Exception) -> bool:
+    """Whether another attempt, on this model or the next, could plausibly
+    succeed: the provider failed on its side, or the answer was unusable."""
+    return _is_retryable(e) or isinstance(e, InvalidAnswerError)
+
+
 class AsyncLLMClient:
     """
     A simple LLM client for metadata extraction.
@@ -178,7 +261,8 @@ class AsyncLLMClient:
     with actual LLM API calls (OpenAI, Anthropic, Google, etc.)
     """
 
-    DEFAULT_TIMEOUT = 90_000  # 90s for text/cached operations
+    # Well past what a step takes, so a timeout fails over a call that hung.
+    DEFAULT_TIMEOUT = 60_000  # 60s for text/cached operations
     PDF_TIMEOUT = 120_000    # 120s for PDF file operations
 
     def __init__(self, models: List[ModelEntry], api_key: Optional[str]):
@@ -194,7 +278,9 @@ class AsyncLLMClient:
             raise ValueError("API key is not set")
         return genai.Client(
             api_key=self.api_key,
-            http_options=types.HttpOptions(timeout=timeout),
+            # Context caches are only served by v1beta, and a request that
+            # reads one must go to the same version.
+            http_options=types.HttpOptions(timeout=timeout, api_version="v1beta"),
         )
 
     async def _close_client(self, client: genai.Client) -> None:
@@ -287,106 +373,39 @@ class AsyncLLMClient:
         model: ModelEntry,
         file_path: Optional[str] = None,
         cache_key: Optional[str] = None,
-        max_retries: int = 3,
-        base_delay: float = 1.0,
     ) -> T:
-        """
-        Generate content constrained to a Pydantic schema and return a validated instance.
-
-        Prefers the SDK's parsed object (response.parsed); falls back to parsing the raw
-        response text. Retries on transport errors as well as parse/validation failures,
-        adding a corrective instruction on retry. Logs the raw response if all attempts fail.
-        """
+        """Generate content on Gemini, constrained to a Pydantic schema, and
+        return a validated instance."""
         if not client:
             raise ValueError("Client is required for generate_structured")
 
-        base_parts = []
+        parts = []
         if file_path:
             with open(file_path, "rb") as f:
                 file_data = f.read()
-            base_parts.append(types.Part.from_bytes(data=file_data, mime_type='application/pdf'))
-        base_parts.append(types.Part.from_text(text=prompt))
+            parts.append(types.Part.from_bytes(data=file_data, mime_type='application/pdf'))
+        parts.append(types.Part.from_text(text=prompt))
 
-        # Passing the Pydantic class (not model_json_schema()) lets the SDK populate response.parsed.
+        # The same strict JSON Schema the Responses API providers get.
         config = types.GenerateContentConfig(
             cached_content=cache_key,
             response_mime_type='application/json',
-            response_schema=schema,
+            response_json_schema=_strict_json_schema(schema.model_json_schema()),
         )
         if model.reasoning_effort:
             config.thinking_config = types.ThinkingConfig(
                 thinking_level=model.reasoning_effort.upper(),  # type: ignore[arg-type]
             )
 
-        last_exception: Optional[Exception] = None
-        last_raw: Optional[str] = None
+        response = await client.aio.models.generate_content(
+            model=model.model,
+            contents=types.Content(role='user', parts=parts),
+            config=config,
+        )
+        _raise_for_gemini_block(response, model)
+        return _parse_answer(response.text if response else None, schema, model)
 
-        for attempt in range(max_retries + 1):
-            parts = list(base_parts)
-            if attempt > 0 and last_raw is not None:
-                parts.append(types.Part.from_text(
-                    text=(
-                        "Your previous response could not be parsed as valid JSON. "
-                        "Respond with ONLY a single JSON object matching the schema — "
-                        "no prose, no markdown code fences, and properly escape any quotes inside string values."
-                    )
-                ))
-
-            try:
-                response = await client.aio.models.generate_content(
-                    model=model.model,
-                    contents=types.Content(role='user', parts=parts),
-                    config=config,
-                )
-
-                parsed = getattr(response, "parsed", None)
-                if isinstance(parsed, schema):
-                    return parsed
-
-                last_raw = response.text if response else None
-                if not last_raw:
-                    raise ValueError("No content generated from LLM response")
-
-                response_json = JSONParser.validate_and_extract_json(last_raw)
-                return schema.model_validate(response_json)
-
-            except (ServerError, ClientError, APIError, httpx.TimeoutException) as e:
-                last_exception = e
-                if not _is_retryable(e):
-                    logger.error(
-                        f"Non-retryable LLM API error for generate_structured "
-                        f"({schema.__name__}): {_format_api_error(e)}"
-                    )
-                    break
-                if attempt < max_retries:
-                    backoff_time = base_delay * (2 ** attempt) * (0.5 + 0.5 * random.random())
-                    logger.warning(
-                        f"LLM API failed (attempt {attempt + 1}/{max_retries + 1}): {_format_api_error(e)}. "
-                        f"Retrying in {backoff_time:.2f}s"
-                    )
-                    await asyncio.sleep(backoff_time)
-                else:
-                    # Warn: the caller decides whether this is final, and
-                    # metadata extraction still has a fallback model to try.
-                    logger.warning(f"All {max_retries + 1} attempts failed for generate_structured: {_format_api_error(e)}")
-            except (ValueError, ValidationError) as e:
-                last_exception = e
-                if attempt < max_retries:
-                    backoff_time = base_delay * (2 ** attempt) * (0.5 + 0.5 * random.random())
-                    logger.warning(
-                        f"Structured parse failed for {schema.__name__} "
-                        f"(attempt {attempt + 1}/{max_retries + 1}): {e}. Retrying in {backoff_time:.2f}s"
-                    )
-                    await asyncio.sleep(backoff_time)
-                else:
-                    logger.error(
-                        f"All {max_retries + 1} attempts failed to parse structured response for "
-                        f"{schema.__name__}. Raw response (first 1000 chars): {(last_raw or '')[:1000]!r}"
-                    )
-
-        raise last_exception or ValueError("Failed to generate structured content after all retries")
-
-    async def generate_structured_openai(
+    async def generate_structured_responses(
         self,
         prompt: str,
         schema: Type[T],
@@ -394,60 +413,85 @@ class AsyncLLMClient:
         system_prompt: Optional[str] = None,
         file_path: Optional[str] = None,
     ) -> T:
-        """generate_structured on OpenAI, whose strict structured outputs take
-        the schema in strict form. Its client retries transient errors."""
-        content: Any = prompt
+        """generate_structured over the Responses API, whose strict structured
+        outputs take the schema in strict form."""
+        content: List[Dict[str, Any]] = []
         if file_path:
             with open(file_path, "rb") as f:
                 pdf = base64.b64encode(f.read()).decode()
-            content = [
+            content.append(
                 {
-                    "type": "file",
-                    "file": {
-                        "filename": "paper.pdf",
-                        "file_data": f"data:application/pdf;base64,{pdf}",
-                    },
-                },
-                {"type": "text", "text": prompt},
-            ]
-        messages: List[Dict[str, Any]] = [{"role": "user", "content": content}]
-        if system_prompt:
-            messages.insert(0, {"role": "system", "content": system_prompt})
-        effort = (
-            {"reasoning_effort": model.reasoning_effort} if model.reasoning_effort else {}
-        )
-        async with AsyncOpenAI(api_key=OPENAI_API_KEY) as client:
-            response = await client.chat.completions.create(
-                model=model.model,
-                messages=messages,  # type: ignore[arg-type]
-                response_format={
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": schema.__name__,
-                        "strict": True,
-                        "schema": _strict_json_schema(schema.model_json_schema()),
-                    },
-                },
-                **effort,
+                    "type": "input_file",
+                    "filename": "paper.pdf",
+                    "file_data": f"data:application/pdf;base64,{pdf}",
+                    "detail": PDF_DETAIL,
+                }
             )
-        return schema.model_validate_json(response.choices[0].message.content or "")
+        content.append({"type": "input_text", "text": prompt})
+        params: Dict[str, Any] = {
+            "model": model.model,
+            "input": [{"role": "user", "content": content}],
+            "store": False,
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": schema.__name__,
+                    "strict": True,
+                    "schema": _strict_json_schema(schema.model_json_schema()),
+                }
+            },
+        }
+        if system_prompt:
+            params["instructions"] = system_prompt
+        if model.reasoning_effort:
+            params["reasoning"] = {"effort": model.reasoning_effort}
+        endpoint = responses_endpoint(model.provider)
+        # A hung call ends in time for the next model to answer.
+        timeout = (self.PDF_TIMEOUT if file_path else self.DEFAULT_TIMEOUT) / 1000
+        async with AsyncOpenAI(
+            api_key=endpoint.api_key,
+            base_url=endpoint.base_url,
+            timeout=timeout,
+            max_retries=0,
+        ) as client:
+            try:
+                response = await client.responses.create(**params)
+            except openai.APIStatusError as e:
+                if e.code in REFUSED_REQUEST_CODES:
+                    raise RefusedError(
+                        f"{model} refused the request: {e.status_code} {e.code}"
+                    ) from e
+                raise
+        _raise_for_responses_block(response, model)
+        return _parse_answer(response.output_text, schema, model)
 
     async def _on_each_model(
         self, label: str, attempt: Callable[[int, ModelEntry], Awaitable[T]]
     ) -> T:
-        """Run `attempt` on the first model, and on each next one in turn
-        while the one before it fails on the provider's side (5xx, 429,
-        timeout). Any other failure is the request's, and is raised."""
+        """Run `attempt` on the first model. A failure another draw could
+        clear (a timeout, 429 or 5xx, an empty or unparseable answer) gets one
+        more attempt on the same model, then moves to the next model, as a
+        refusal does at once. Any other failure is the request's, and is
+        raised."""
         for i, model in enumerate(self.models):
-            try:
-                return await attempt(i, model)
-            except Exception as e:
-                if i + 1 == len(self.models) or not _is_retryable(e):
-                    raise
-                logger.warning(
-                    f"{label} failed on {model}: {_format_api_error(e)}. "
-                    f"Retrying on {self.models[i + 1]}"
-                )
+            next_model = self.models[i + 1] if i + 1 < len(self.models) else None
+            for n in range(ATTEMPTS_PER_MODEL):
+                try:
+                    return await attempt(i, model)
+                except Exception as e:
+                    retry = n + 1 < ATTEMPTS_PER_MODEL and _is_transient(e)
+                    hand_off = next_model is not None and (
+                        _is_transient(e) or isinstance(e, RefusedError)
+                    )
+                    if not (retry or hand_off):
+                        raise
+                    logger.warning(
+                        f"{label} failed on {model}: {_format_api_error(e)}. "
+                        f"Retrying on {model if retry else next_model}"
+                    )
+                    if not retry:
+                        break
+                    await asyncio.sleep(0.5 + 0.5 * random.random())
         raise ValueError("No models configured")
 
 
@@ -547,10 +591,10 @@ class PaperOperations(AsyncLLMClient):
 
         async def run(**kwargs: Any) -> T:
             async def attempt(i: int, model: ModelEntry) -> T:
-                if model.provider == "openai":
+                if model.provider != "gemini":
                     # The paper goes inline, with the instructions the Gemini
                     # context cache carries.
-                    return await self.generate_structured_openai(
+                    return await self.generate_structured_responses(
                         f"Paper Content:\n\n{kwargs['paper_content']}\n\n"
                         f"{EXTRACT_METADATA_PROMPT_TEMPLATE}",
                         schema=schema,
@@ -569,7 +613,6 @@ class PaperOperations(AsyncLLMClient):
 
         return run
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_title_authors_abstract(
         self,
         paper_content: str,
@@ -589,7 +632,6 @@ class PaperOperations(AsyncLLMClient):
         )
         return result
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_institutions_keywords(
         self,
         paper_content: str,
@@ -608,7 +650,6 @@ class PaperOperations(AsyncLLMClient):
             llm_model=llm_model,
         )
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_summary_and_citations(
         self,
         paper_content: str,
@@ -628,7 +669,6 @@ class PaperOperations(AsyncLLMClient):
         )
         return result
 
-    @retry_llm_operation(max_retries=3, delay=1.0)
     async def extract_highlights(
         self,
         paper_content: str,
@@ -902,8 +942,8 @@ class PaperOperations(AsyncLLMClient):
             )
 
             async def attempt(i: int, model: ModelEntry) -> BaseModel:
-                if model.provider == "openai":
-                    return await self.generate_structured_openai(
+                if model.provider != "gemini":
+                    return await self.generate_structured_responses(
                         prompt, schema=ValuesModel, model=model, file_path=file_path
                     )
                 return await self.generate_structured(

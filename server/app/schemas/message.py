@@ -235,15 +235,7 @@ class EvidenceCollection(BaseModel):
         self, tool_call: ToolCall, result: Union[str, List, Dict, None]
     ) -> None:
         """Add a tool call result for proper multi-turn function calling"""
-        self.tool_call_results.append(
-            ToolCallResult(
-                id=tool_call.id,
-                name=tool_call.name,
-                args=tool_call.args,
-                result=result,
-                thought_signature=tool_call.thought_signature,
-            )
-        )
+        self.tool_call_results.append(tool_call.with_result(result))
 
     def get_tool_call_results(self) -> List[ToolCallResult]:
         """Get all tool call results for passing to LLM"""

@@ -267,9 +267,7 @@ class MetadataRecoveryAgent(BaseLLMClient):
                         )
                     )
 
-                tool_call_results.append(
-                    ToolCallResult(id=call.id, name=call.name, args=args, result=result)
-                )
+                tool_call_results.append(call.with_result(result))
 
             if submitted is not None:
                 return submitted
