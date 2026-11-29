@@ -28,6 +28,7 @@ from unittest.mock import AsyncMock, patch
 import aiohttp
 import anthropic
 import httpx
+import httpx2
 import openai
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelEntry, ModelType, model_chains_from_env
@@ -339,7 +340,7 @@ class ProviderOutageClassificationTest(unittest.TestCase):
             (sdk_status(openai.APIStatusError, 502), True),
             (sdk_status(openai.APIStatusError, 401), False),
             (sdk_status(anthropic.APIStatusError, 529), True),
-            (httpx.RemoteProtocolError("incomplete chunked read"), True),
+            (httpx2.RemoteProtocolError("incomplete chunked read"), True),
             (aiohttp.ClientPayloadError("Response payload is not completed"), True),
             (aiohttp.ServerDisconnectedError(), True),
             (EmptyResponseError("no answer text"), True),

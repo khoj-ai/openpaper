@@ -6,7 +6,7 @@ from typing import Any, AsyncIterator, Callable, Tuple
 
 import aiohttp
 import anthropic
-import httpx
+import httpx2
 import openai
 from google.genai import errors as genai_errors
 
@@ -54,18 +54,19 @@ class EmptyResponseError(Exception):
 
 # Transport-level failures that kill a response mid-body. These are not model
 # errors: the connection died with bytes still owed, so the same request sent
-# again will usually succeed. The Gemini SDK streams over aiohttp whenever it is
-# installed, httpx otherwise, and lets either's exceptions through raw; the
-# OpenAI and Anthropic SDKs wrap theirs in APIConnectionError.
+# again will usually succeed. The Gemini SDK sends async requests over aiohttp
+# when it is installed and everything else over httpx2, and lets their
+# exceptions through raw; the OpenAI and Anthropic SDKs wrap theirs in
+# APIConnectionError.
 RETRYABLE_STREAM_EXCEPTIONS = (
     aiohttp.ClientPayloadError,
     aiohttp.ClientConnectionError,
-    httpx.RemoteProtocolError,
-    httpx.ReadError,
-    httpx.ReadTimeout,
-    httpx.WriteError,
-    httpx.ConnectError,
-    httpx.ConnectTimeout,
+    httpx2.RemoteProtocolError,
+    httpx2.ReadError,
+    httpx2.ReadTimeout,
+    httpx2.WriteError,
+    httpx2.ConnectError,
+    httpx2.ConnectTimeout,
     openai.APIConnectionError,
     anthropic.APIConnectionError,
 )

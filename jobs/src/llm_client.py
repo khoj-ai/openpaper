@@ -8,7 +8,7 @@ import os
 import re
 import asyncio
 import random
-import httpx
+import httpx2
 import openai
 from dotenv import load_dotenv
 
@@ -54,7 +54,7 @@ def _format_api_error(e: Exception) -> Any:
     google-genai's APIError stores the raw response JSON on `.details` (see
     errors.py) and stringifies as "<code> <status>. <details>", so the full
     payload is what bloats the logs. When `.details` is a dict, return its
-    'error' value; otherwise (e.g. httpx.TimeoutException, or no 'error' key)
+    'error' value; otherwise (e.g. httpx2.TimeoutException, or no 'error' key)
     fall back to the whole exception.
     """
     details = getattr(e, "details", None)
@@ -108,7 +108,7 @@ def _is_retryable(e: Exception) -> bool:
     Transport-level failures (timeouts) and server-side errors are transient.
     Client errors are not, except for request timeout and rate limiting.
     """
-    if isinstance(e, (httpx.TimeoutException, openai.APIConnectionError)):
+    if isinstance(e, (httpx2.TimeoutException, openai.APIConnectionError)):
         return True
     if isinstance(e, ServerError):
         return True
@@ -194,7 +194,9 @@ class AsyncLLMClient:
             raise ValueError("API key is not set")
         return genai.Client(
             api_key=self.api_key,
-            http_options=types.HttpOptions(timeout=timeout),
+            # Context caches are only served by v1beta, and a request that
+            # reads one must go to the same version.
+            http_options=types.HttpOptions(timeout=timeout, api_version="v1beta"),
         )
 
     async def _close_client(self, client: genai.Client) -> None:
@@ -350,7 +352,7 @@ class AsyncLLMClient:
                 response_json = JSONParser.validate_and_extract_json(last_raw)
                 return schema.model_validate(response_json)
 
-            except (ServerError, ClientError, APIError, httpx.TimeoutException) as e:
+            except (ServerError, ClientError, APIError, httpx2.TimeoutException) as e:
                 last_exception = e
                 if not _is_retryable(e):
                     logger.error(

@@ -1,6 +1,6 @@
 """What happens when the model's connection dies mid-answer.
 
-The upstream closes with bytes still owed — httpx calls it "incomplete chunked
+The upstream closes with bytes still owed — httpx2 calls it "incomplete chunked
 read" — and there is no way to resume: the answer so far is half a sentence, and
 asking again produces different words, not a continuation. So the whole request
 is re-sent and the abandoned attempt is thrown away.
@@ -20,14 +20,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import aiohttp
-import httpx
+import httpx2
 from app.api.message_api import _stream_chat_chunks
 from app.llm.provider import GeminiProvider
 from app.llm.utils import STREAM_RESTART, stream_with_retry
 
 
-def dropped_connection() -> httpx.RemoteProtocolError:
-    return httpx.RemoteProtocolError(
+def dropped_connection() -> httpx2.RemoteProtocolError:
+    return httpx2.RemoteProtocolError(
         "peer closed connection without sending complete message body "
         "(incomplete chunked read)"
     )
@@ -108,7 +108,7 @@ class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
             nonlocal attempts
             attempts += 1
             if attempts == 1:
-                raise httpx.ConnectError("connection reset by peer")
+                raise httpx2.ConnectError("connection reset by peer")
 
             async def gen():
                 yield "answer"
@@ -125,7 +125,7 @@ class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
             raise dropped_connection()
             yield  # pragma: no cover - unreachable; makes this a generator
 
-        with self.assertRaises(httpx.RemoteProtocolError):
+        with self.assertRaises(httpx2.RemoteProtocolError):
             await collect(
                 stream_with_retry(self.opener(script), max_retries=2, delay=0)
             )
@@ -265,7 +265,7 @@ class GeminiProviderStreamTest(unittest.IsolatedAsyncioTestCase):
         ]
 
     async def test_dropped_stream_is_resent_and_flagged_as_a_restart(self):
-        # The SDK streams over aiohttp when it is installed, httpx otherwise.
+        # The SDK streams over aiohttp when it is installed, httpx2 otherwise.
         for drop in (aiohttp_dropped_connection, dropped_connection):
             with self.subTest(transport=drop.__name__):
 
