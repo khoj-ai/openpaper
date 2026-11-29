@@ -26,6 +26,16 @@ class ZoteroFileNotStoredError(Exception):
     """
 
 
+class ZoteroAttachmentMissingError(Exception):
+    """An attachment a paper was imported from is no longer in the Zotero library.
+
+    The user deleted or trashed the attachment item, so every endpoint under its
+    key 404s. Annotation sync for the paper stays blocked until they restore it.
+    That is an account state rather than a fault, so it is raised distinctly to
+    let callers report it without treating it as a failure.
+    """
+
+
 class ZoteroApiClient:
     """Read-only Zotero Web API v3 client."""
 
@@ -199,6 +209,25 @@ class ZoteroApiClient:
         children = response.json()
         return children if isinstance(children, list) else []
 
+    def get_linked_attachment_children(
+        self, attachment_key: str
+    ) -> List[Dict[str, Any]]:
+        """Children of an attachment a paper was imported from.
+
+        The key was stored at import, possibly long ago, so a 404 means the user
+        has since removed the attachment rather than that the request is wrong.
+        """
+        url = f"{self._user_base}/items/{attachment_key}/children"
+        response = self._get_or_raise_on_404(
+            url,
+            ZoteroAttachmentMissingError(
+                f"Zotero attachment {attachment_key} is no longer in the library"
+            ),
+            params={"limit": 100},
+        )
+        children = response.json()
+        return children if isinstance(children, list) else []
+
     def get_collections(self, *, max_items: int = 3000) -> Dict[str, str]:
         """Return a ``{collection_key: name}`` map for the user's library.
 
@@ -328,17 +357,29 @@ class ZoteroApiClient:
 
         return stored_pdf or linked_pdf
 
-    def download_attachment_file(self, attachment_key: str) -> bytes:
-        url = f"{self._user_base}/items/{attachment_key}/file"
+    def _get_or_raise_on_404(
+        self, url: str, not_found: Exception, **kwargs: Any
+    ) -> requests.Response:
+        """GET ``url``, raising ``not_found`` if Zotero answers 404.
+
+        For endpoints where a 404 is an expected account state, so it is logged
+        at INFO and surfaces as a typed error instead of a generic HTTPError.
+        """
         try:
-            response = self._request(
-                "GET", url, stream=True, expected_statuses=frozenset({404})
+            return self._request(
+                "GET", url, expected_statuses=frozenset({404}), **kwargs
             )
         except requests.HTTPError as e:
             resp = getattr(e, "response", None)
             if resp is not None and resp.status_code == 404:
-                raise ZoteroFileNotStoredError(attachment_key) from e
+                raise not_found from e
             raise
+
+    def download_attachment_file(self, attachment_key: str) -> bytes:
+        url = f"{self._user_base}/items/{attachment_key}/file"
+        response = self._get_or_raise_on_404(
+            url, ZoteroFileNotStoredError(attachment_key), stream=True
+        )
         return response.content
 
     @staticmethod

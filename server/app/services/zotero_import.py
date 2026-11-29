@@ -38,7 +38,11 @@ from app.helpers.subscription_limits import (
     can_user_upload_paper,
     get_remaining_paper_upload_slots,
 )
-from app.integrations.zotero_api import ZoteroApiClient, ZoteroFileNotStoredError
+from app.integrations.zotero_api import (
+    ZoteroApiClient,
+    ZoteroAttachmentMissingError,
+    ZoteroFileNotStoredError,
+)
 from app.llm.utils import find_offsets
 from app.schemas.user import CurrentUser
 from sqlalchemy.orm import Session
@@ -54,6 +58,12 @@ FILE_NOT_STORED_MESSAGE = (
     "PDF is not stored in Zotero's cloud, so it cannot be downloaded. "
     "In Zotero, check Settings → Sync → File Syncing: syncing may be off, set to "
     "WebDAV, or your storage may be full."
+)
+
+ATTACHMENT_MISSING_MESSAGE = (
+    "PDF attachment is no longer in your Zotero library, so its annotations "
+    "cannot be synced. In Zotero, restore the attachment from the trash to "
+    "resume syncing."
 )
 
 
@@ -1445,7 +1455,9 @@ def _sync_item(
     if not paper:
         raise ValueError("Linked paper no longer exists")
 
-    attachment_children = client.get_children(str(import_row.zotero_attachment_key))
+    attachment_children = client.get_linked_attachment_children(
+        str(import_row.zotero_attachment_key)
+    )
     remote_annotations = client.get_annotations_for_attachment(attachment_children)
     existing_keys = highlight_crud.get_zotero_annotation_keys_for_paper(
         db, paper_id=UUID(str(paper_id))
@@ -1526,6 +1538,28 @@ async def sync_batch(
             )
             synced.append(result)
             new_annotations_count += result["new_annotations_count"]
+        except ZoteroAttachmentMissingError:
+            # An account state rather than a fault, so it is logged at INFO with
+            # structured keys to stay countable without reading as a failure.
+            # The row keeps its last sync time, so the next sync retries it and
+            # resumes once the user restores the attachment.
+            logger.info(
+                "Zotero attachment %s for item %s is no longer in the library; "
+                "skipping annotation sync",
+                import_row.zotero_attachment_key,
+                import_row.zotero_item_key,
+                extra={
+                    "zotero_item_key": import_row.zotero_item_key,
+                    "zotero_attachment_key": import_row.zotero_attachment_key,
+                    "zotero_failure": "attachment_missing",
+                },
+            )
+            errors.append(
+                {
+                    "zotero_item_key": str(import_row.zotero_item_key),
+                    "error": ATTACHMENT_MISSING_MESSAGE,
+                }
+            )
         except Exception as e:
             logger.error(
                 "Zotero sync failed for item %s: %s",
