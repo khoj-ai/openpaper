@@ -95,6 +95,10 @@ class EvidenceCollection(BaseModel):
         default=False,
         description="Whether evidence has been compacted (citations need resolution)",
     )
+    papers_in_context: bool = Field(
+        default=False,
+        description="Whether the evidence is the full text of every paper in scope",
+    )
     artifacts: List[CitationResult] = Field(
         default_factory=list,
         description="First-party artifacts produced during gathering (e.g. citations)",

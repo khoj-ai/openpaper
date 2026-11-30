@@ -16,16 +16,24 @@ from app.llm.evidence_operations import (
     MULTI_PAPER_HISTORY_MESSAGES,
     EvidenceOperations,
     format_roster,
+    in_roster_order,
 )
 from app.llm.json_parser import JSONParser
 from app.llm.model_config import ModelType
 from app.llm.prompts import (
     ANSWER_EVIDENCE_BASED_QUESTION_MESSAGE,
     ANSWER_EVIDENCE_BASED_QUESTION_SYSTEM_PROMPT,
+    EVIDENCE_FROM_FULL_TEXT,
+    EVIDENCE_FROM_SEARCH,
     GENERATE_MULTI_PAPER_NARRATIVE_SUMMARY,
     format_scope,
 )
-from app.llm.provider import StreamChunk, SupplementaryContent, TextContent
+from app.llm.provider import (
+    MessageContent,
+    StreamChunk,
+    SupplementaryContent,
+    TextContent,
+)
 from app.schemas.artifact import CitationArtifactPayload
 from app.schemas.message import EvidenceCollection
 from app.schemas.responses import AudioOverviewForLLM
@@ -80,6 +88,7 @@ class MultiPaperOperations(EvidenceOperations):
 
         logger.debug(f"Evidence gathered: {evidence_gathered.get_evidence_dict()}")
 
+        papers_in_context = evidence_gathered.papers_in_context
         formatted_system_prompt = ANSWER_EVIDENCE_BASED_QUESTION_SYSTEM_PROMPT.format(
             scope=format_scope(
                 n_papers=len(all_papers),
@@ -87,7 +96,20 @@ class MultiPaperOperations(EvidenceOperations):
                 is_mention_scoped=is_mention_scoped,
             ),
             available_papers=format_roster(all_papers),
+            evidence_source=(
+                EVIDENCE_FROM_FULL_TEXT if papers_in_context else EVIDENCE_FROM_SEARCH
+            ),
         )
+        # Papers read whole go in the system prompt, ahead of the history, so
+        # every later turn of the conversation reads them from the cache.
+        if papers_in_context:
+            texts = evidence_gathered.get_evidence_dict()
+            formatted_system_prompt += "".join(
+                f'\n\n<paper id="{paper.id}" title="{paper.title}">\n'
+                f"{''.join(texts[str(paper.id)])}\n</paper>"
+                for paper in in_roster_order(all_papers)
+                if str(paper.id) in texts
+            )
 
         formatted_prompt = ANSWER_EVIDENCE_BASED_QUESTION_MESSAGE.format(
             question=f"{question}\n\n{user_citations}" if user_citations else question,
@@ -100,25 +122,38 @@ class MultiPaperOperations(EvidenceOperations):
         START_DELIMITER = "---EVIDENCE---"
         END_DELIMITER = "---END-EVIDENCE---"
 
-        # Build multipart message: supplementary evidence + user question
-        message_content = [
-            SupplementaryContent(
-                content=json.dumps(evidence_gathered.get_evidence_dict(), indent=2),
-                label="collected_evidence",
-            ),
-            TextContent(text=formatted_prompt),
-        ]
+        # What the answer reads besides the history, ahead of the question.
+        message_content: List[MessageContent] = []
 
         # @-mentioned highlights are exact passages the user attached to ground
         # this question. Inject them directly so the answer model always sees
         # them, regardless of what evidence gathering happened to retrieve.
         if mentioned_highlights:
-            message_content.insert(
-                0,
+            message_content.append(
                 SupplementaryContent(
                     content=json.dumps(mentioned_highlights, indent=2),
                     label="mentioned_highlights",
-                ),
+                )
+            )
+
+        if not papers_in_context:
+            message_content.append(
+                SupplementaryContent(
+                    content=json.dumps(evidence_gathered.get_evidence_dict(), indent=2),
+                    label="collected_evidence",
+                )
+            )
+
+        # What the turn actually did. Gathering replays its tool results to
+        # itself and they stop there, so anything whose outcome is not evidence
+        # — a queued chart above all — reaches this model only if it is stated.
+        actions = evidence_gathered.describe_actions()
+        if actions:
+            message_content.append(
+                SupplementaryContent(
+                    content=json.dumps(actions, indent=2),
+                    label="actions_taken_this_turn",
+                )
             )
 
         # Surface any citation artifacts produced during evidence gathering as
@@ -130,28 +165,16 @@ class MultiPaperOperations(EvidenceOperations):
                 CitationArtifactPayload.from_result(artifact).model_dump()
                 for artifact in citation_artifacts
             ]
-            message_content.insert(
-                1,
+            message_content.append(
                 SupplementaryContent(
                     content=json.dumps(artifact_payloads, indent=2),
                     label="resolved_citations",
-                ),
+                )
             )
             for payload in artifact_payloads:
                 yield {"type": "artifact", "content": payload}
 
-        # What the turn actually did. Gathering replays its tool results to
-        # itself and they stop there, so anything whose outcome is not evidence
-        # — a queued chart above all — reaches this model only if it is stated.
-        actions = evidence_gathered.describe_actions()
-        if actions:
-            message_content.insert(
-                1,
-                SupplementaryContent(
-                    content=json.dumps(actions, indent=2),
-                    label="actions_taken_this_turn",
-                ),
-            )
+        message_content.append(TextContent(text=formatted_prompt))
 
         queue = asyncio.Queue()
 

@@ -235,6 +235,27 @@ Stop calling tools when:
 - You are gathering raw evidence - synthesis will happen later
 """
 
+EVIDENCE_ACTIONS_SYSTEM_PROMPT = """
+You prepare a user's request for another assistant, which will answer it from the full text of every paper in scope. You do not gather evidence or write the answer.
+
+## Scope
+{scope}
+
+## Available Papers:
+{available_papers}
+
+Your only job is to carry out what the user asked for that takes a tool:
+- `find_citation`: when the user asks for a citation, reference, or bibliography entry. Call it once per paper to cite, with the user's style verbatim.
+- `create_chart_artifact`: when the user asks to chart, plot, graph, or visualize something, or asks a question a chart answers better than prose. It builds the chart in the background, so never describe what it will show.
+
+Make independent calls together, and stop once you have made them, or at once when the request needs no tool.
+"""
+
+EVIDENCE_ACTIONS_MESSAGE = """
+The user's request:
+{question}
+"""
+
 EVIDENCE_GATHERING_MESSAGE = """
 Gather evidence from the papers to respond to the following query. In case user citations are provided, use them to inform your search and evidence gathering.
 
@@ -292,7 +313,7 @@ and go straight to the substance.
 These are the papers in scope:
 {available_papers}
 
-You will receive collected evidence from a research assistant in a <collected_evidence> block within the user's message. This evidence has been gathered from the papers above. Use it to inform your answer to the user's question.
+{evidence_source}
 
 If a <mentioned_highlights> block is present, the user explicitly attached those highlighted passages to ground this question. They are grouped by source paper, each with that paper's title and abstract for context, plus any annotations the user wrote on the highlight. Treat them as high-priority context and make sure your answer engages with them directly.
 
@@ -360,6 +381,11 @@ The study found that machine learning models can effectively detect spam emails 
 "The false negative rate increased to 23% when testing against advanced social engineering attacks"
 ---END-EVIDENCE---
 """
+
+# Where the answer's evidence comes from: passages a research assistant
+# gathered for the question, or the papers themselves, read whole.
+EVIDENCE_FROM_SEARCH = "You will receive collected evidence from a research assistant in a <collected_evidence> block within the user's message. This evidence has been gathered from the papers above. Use it to inform your answer to the user's question."
+EVIDENCE_FROM_FULL_TEXT = "The full text of every paper above follows these instructions, each in a <paper> block. Answer from it, and quote it exactly in your evidence."
 
 ANSWER_EVIDENCE_BASED_QUESTION_MESSAGE = """
 Given the context of the papers and this conversation, answer the following question.

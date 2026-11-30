@@ -25,6 +25,8 @@ from app.llm.citation_agent import find_citation_function, run_find_citation
 from app.llm.json_parser import JSONParser
 from app.llm.model_config import ModelType
 from app.llm.prompts import (
+    EVIDENCE_ACTIONS_MESSAGE,
+    EVIDENCE_ACTIONS_SYSTEM_PROMPT,
     EVIDENCE_COMPACTION_PROMPT,
     EVIDENCE_GATHERING_MESSAGE,
     EVIDENCE_GATHERING_SYSTEM_PROMPT,
@@ -56,6 +58,10 @@ HEARTBEAT_INTERVAL_SECONDS = (
 # How much of a multi-paper conversation each turn sees: its last 20 turns.
 MULTI_PAPER_HISTORY_MESSAGES = 40
 
+# Papers whose full text adds up to no more than this (~50k tokens) are read
+# whole by the answer, rather than searched.
+FULL_TEXT_CHARS = 200_000
+
 # The gathering loop's turns of tool calls, the most it reads of any one
 # result, and the most it reads in all (~37k tokens).
 EVIDENCE_MAX_TURNS = 5
@@ -85,16 +91,19 @@ KEYWORD_EXTRACTION_SCHEMA = {
 }
 
 
+def in_roster_order(papers: Sequence[Paper]) -> List[Paper]:
+    """Papers in the order a prompt lists them: the order they were added.
+    Papers are part of a system prompt each turn of a conversation shares, so
+    editing one must not reorder them, or the cached prompt is lost."""
+    return sorted(papers, key=lambda paper: (paper.created_at, str(paper.id)))
+
+
 def format_roster(papers: Sequence[Paper], line_counts: bool = False) -> str:
     """The papers in scope, one line each: id, title, first author and year,
     and for a model that reads papers by line number, how many lines each
-    has, so it stops asking for ranges past the end.
-
-    The roster is part of a system prompt each turn of a conversation shares,
-    so papers are listed in the order they were added: editing one must not
-    reorder it, or the cached prompt is lost."""
+    has, so it stops asking for ranges past the end."""
     lines = []
-    for paper in sorted(papers, key=lambda paper: (paper.created_at, str(paper.id))):
+    for paper in in_roster_order(papers):
         authors = list(paper.authors or [])
         byline = (
             f"{authors[0]}{' et al.' if len(authors) > 1 else ''}" if authors else ""
@@ -246,10 +255,15 @@ class EvidenceOperations(BaseLLMClient):
             project_id=project_id,
             restrict_to_paper_ids=restrict_to_paper_ids,
         )
-        tools = [
-            *paper_tools(**context),
-            AgentTool.bind(find_citation_function, run_find_citation, **context),
-        ]
+        # A set of papers small enough to read whole goes to the answer as it
+        # is, so nothing a search could miss is missing, which matters most
+        # for a question about the set as a whole. Gathering then only takes
+        # the actions the request asks for.
+        full_text = sum(len(paper.raw_content or "") for paper in all_papers)
+        papers_in_context = 0 < full_text <= FULL_TEXT_CHARS
+        tools = [AgentTool.bind(find_citation_function, run_find_citation, **context)]
+        if not papers_in_context:
+            tools = [*paper_tools(**context), *tools]
         # Charts are offered only inside a project, because a generation job is
         # a row against one. Withholding the declaration rather than refusing
         # the call keeps a library-wide thread from spending a turn on a tool
@@ -267,15 +281,20 @@ class EvidenceOperations(BaseLLMClient):
                 )
             )
 
+        system_prompt, message = (
+            (EVIDENCE_ACTIONS_SYSTEM_PROMPT, EVIDENCE_ACTIONS_MESSAGE)
+            if papers_in_context
+            else (EVIDENCE_GATHERING_SYSTEM_PROMPT, EVIDENCE_GATHERING_MESSAGE)
+        )
         loop = AgentLoop(
             self,
-            system_prompt=EVIDENCE_GATHERING_SYSTEM_PROMPT.format(
+            system_prompt=system_prompt.format(
                 scope=scope,
-                available_papers=format_roster(all_papers, line_counts=True),
+                available_papers=format_roster(
+                    all_papers, line_counts=not papers_in_context
+                ),
             ),
-            message=[
-                TextContent(text=EVIDENCE_GATHERING_MESSAGE.format(question=question))
-            ],
+            message=[TextContent(text=message.format(question=question))],
             tools=[_collecting(tool, evidence_collection, titles) for tool in tools],
             history=conversation_history,
             model_type=ModelType.FAST,
@@ -300,7 +319,9 @@ class EvidenceOperations(BaseLLMClient):
             yield {
                 "type": "status",
                 "content": (
-                    "Reviewing collected evidence "
+                    "Reading the papers in scope..."
+                    if papers_in_context
+                    else "Reviewing collected evidence "
                     f"(iteration {len(loop.turns) + 1}/{EVIDENCE_MAX_TURNS})..."
                 ),
             }
@@ -331,6 +352,14 @@ class EvidenceOperations(BaseLLMClient):
                 )
             if calls:
                 loop.record(results)
+
+        if papers_in_context:
+            for paper in all_papers:
+                if paper.raw_content:
+                    evidence_collection.add_evidence(
+                        str(paper.id), str(paper.raw_content)
+                    )
+            evidence_collection.papers_in_context = True
 
         # Fallback: if no evidence was gathered AND no artifacts (e.g. a pure
         # citation request that produced a card but no excerpt), try keyword-
