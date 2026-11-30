@@ -40,6 +40,7 @@ from app.database.crud.subscription_crud import subscription_crud
 from app.database.crud.user_crud import user as user_crud
 from app.database.database import SessionLocal
 from app.database.models import ConversableType, SubscriptionStatus
+from app.helpers.s3 import s3_service
 from app.llm.base import ModelType
 from app.llm.operations import operations
 from app.llm.provider import LLMProvider, TextContent
@@ -67,6 +68,10 @@ EVAL_USER_EMAIL = "eval@openpaper.ai"
 EVAL_USER_NAME = "Eval Benchmark"
 
 
+# A virtual-hosted S3 URL, as collect_papers.py records each benchmark PDF's.
+_S3_URL = re.compile(r"https://(.+?)\.s3\.([^/]+)\.amazonaws\.com/(.+)")
+
+
 def fix_s3_url(url: str) -> str:
     """Convert virtual-hosted S3 URLs to path-style to avoid SSL errors.
 
@@ -75,11 +80,43 @@ def fix_s3_url(url: str) -> str:
     """
     # https://assets.openpaper.ai.s3.us-east-1.amazonaws.com/key
     # -> https://s3.us-east-1.amazonaws.com/assets.openpaper.ai/key
-    m = re.match(r"https://(.+?)\.s3\.([^/]+)\.amazonaws\.com/(.+)", url)
+    m = _S3_URL.match(url)
     if m:
         bucket, region, key = m.groups()
         return f"https://s3.{region}.amazonaws.com/{bucket}/{key}"
     return url
+
+
+def s3_object_key(url: str) -> Optional[str]:
+    """The object key in a virtual-hosted S3 URL."""
+    m = _S3_URL.match(url)
+    return m.group(3) if m else None
+
+
+def serve_benchmark_pdfs(dataset: dict) -> None:
+    """Serve the benchmark papers' PDFs to chat from the public bucket.
+
+    Chat reads a paper's PDF from the app's S3 bucket by the paper's key, but
+    the benchmark's PDFs live in the public bucket collect_papers.py uploads
+    them to. Reads of their keys go there instead; any other read is untouched.
+    """
+    import requests
+
+    urls = {
+        s3_object_key(row["paper_s3_url"]): fix_s3_url(row["paper_s3_url"])
+        for row in dataset["rows"]
+    }
+    read = s3_service.download_bytes
+
+    def download_bytes(object_key: str) -> bytes:
+        url = urls.get(object_key)
+        if url is None:
+            return read(object_key)
+        response = requests.get(url, timeout=60)
+        response.raise_for_status()
+        return response.content
+
+    s3_service.download_bytes = download_bytes  # type: ignore[method-assign]
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +206,7 @@ def sync_papers(db, current_user: CurrentUser, manifest: dict, dataset: dict):
 
     for s3_url, sample_row in paper_s3_urls.items():
         manifest_entry = manifest_by_s3_url.get(s3_url, {})
-        s3_key = manifest_entry.get("s3_object_key", "")
+        s3_key = s3_object_key(s3_url)
         download_url = fix_s3_url(s3_url)
 
         # If paper already exists, just ensure the cached presigned URL is set
@@ -210,7 +247,7 @@ def sync_papers(db, current_user: CurrentUser, manifest: dict, dataset: dict):
         # Create paper record
         paper_data = PaperCreate(
             file_url=s3_url,
-            s3_object_key=s3_key or None,
+            s3_object_key=s3_key,
             raw_content=raw_content,
             title=manifest_entry.get("title"),
             abstract=manifest_entry.get("abstract"),
@@ -222,8 +259,8 @@ def sync_papers(db, current_user: CurrentUser, manifest: dict, dataset: dict):
             logger.error(f"  Failed to create paper record for: {title[:50]}")
             continue
 
-        # Cache the public S3 URL as the presigned URL so chat_with_paper
-        # can download the PDF without going through the app's S3 bucket.
+        # The baseline reads the PDF from the cached presigned URL; chat reads
+        # it by key (see serve_benchmark_pdfs).
         paper_crud.update(
             db=db,
             db_obj=paper,
@@ -1704,7 +1741,9 @@ def main():
     parser.add_argument(
         "--manifest",
         default="evals/benchmark_manifest.json",
-        help="Path to benchmark manifest JSON (default: evals/benchmark_manifest.json)",
+        help="Path to the benchmark manifest JSON, for paper titles, abstracts and "
+        "authors. Optional: papers sync without it (default: "
+        "evals/benchmark_manifest.json)",
     )
     parser.add_argument(
         "--provider",
@@ -1815,8 +1854,10 @@ def main():
     # Load dataset and manifest
     with open(args.dataset) as f:
         dataset = json.load(f)
-    with open(args.manifest) as f:
-        manifest = json.load(f)
+    manifest: dict = {"papers": []}
+    if os.path.exists(args.manifest):
+        with open(args.manifest) as f:
+            manifest = json.load(f)
 
     logger.info(
         f"[{mode_label}] Loaded dataset: {dataset['total_rows']} rows, "
@@ -1877,6 +1918,7 @@ def main():
         logger.info(
             f"Phase 2: Running eval questions ({mode_label}, {sample_label})..."
         )
+        serve_benchmark_pdfs(dataset)
         asyncio.run(
             run_eval_questions(
                 db,

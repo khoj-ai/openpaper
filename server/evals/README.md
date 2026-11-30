@@ -41,7 +41,7 @@ uv run python -m evals.generate_dataset [OPTIONS]
 
 ### 3. `run_benchmark.py` -- Run and grade
 
-Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge.
+Runs each question through either the full OpenPaper harness or a baseline (raw PDF + LLM), then grades with citation metrics and an LLM-as-judge. To run it on the published dataset, fetch it first with `bash evals/download_evals_dataset.sh`. The harness syncs the dataset's papers for an eval user and reads their PDFs from the public benchmark bucket, so a local server's own bucket needs none of them; `benchmark_manifest.json`, which only adds paper titles, abstracts and authors, is optional.
 
 ```bash
 cd server

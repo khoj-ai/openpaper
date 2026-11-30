@@ -1,8 +1,9 @@
-"""Guards for how the ResearchQA single-paper benchmark scores answers: an
-exact quote of part of an expected passage cites it, words the PDF broke at a
-line-end hyphen are found however the answer spells them, and an adversarial
-answer is scored on rejecting the false premise apart from how exactly it
-quotes the paper.
+"""Guards for the ResearchQA single-paper benchmark: an exact quote of part of
+an expected passage cites it; words the PDF broke at a line-end hyphen are
+found however the answer spells them; an adversarial answer is scored on
+rejecting the false premise apart from how exactly it quotes the paper; and
+chat reads a benchmark paper's PDF from the public bucket the benchmark keeps
+them in.
 """
 
 import json
@@ -12,7 +13,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from evals.run_benchmark import compute_citation_metrics, compute_summary, grade_results
+from app.helpers.s3 import s3_service
+from evals.run_benchmark import (
+    compute_citation_metrics,
+    compute_summary,
+    grade_results,
+    s3_object_key,
+    serve_benchmark_pdfs,
+)
 
 PASSAGE = (
     "Despite it has been contributed several works reviewing the "
@@ -123,6 +131,26 @@ class TestAdversarialScoring(unittest.TestCase):
         self.assertEqual(rows[0]["factual_accuracy"], 5)
         summary = compute_summary(rows)["by_question_type"]["adversarial"]
         self.assertEqual(summary["premise_rejection"], 0.5)
+
+
+class TestBenchmarkPdfs(unittest.TestCase):
+    def test_chat_reads_a_benchmark_paper_from_the_public_bucket(self) -> None:
+        url = "https://assets.openpaper.ai.s3.us-east-1.amazonaws.com/op-evals/benchmark/W1.pdf"
+        key = s3_object_key(url)
+        public = SimpleNamespace(content=b"public", raise_for_status=lambda: None)
+
+        with patch.object(s3_service, "download_bytes", return_value=b"app"), patch(
+            "requests.get", return_value=public
+        ) as get:
+            serve_benchmark_pdfs({"rows": [{"paper_s3_url": url}]})
+            self.assertEqual(s3_service.download_bytes(key), b"public")
+            self.assertEqual(s3_service.download_bytes("uploads/u/p.pdf"), b"app")
+
+        self.assertEqual(key, "op-evals/benchmark/W1.pdf")
+        get.assert_called_once_with(
+            "https://s3.us-east-1.amazonaws.com/assets.openpaper.ai/op-evals/benchmark/W1.pdf",
+            timeout=60,
+        )
 
 
 if __name__ == "__main__":
