@@ -32,7 +32,7 @@ from app.llm.prompts import (
     format_scope,
 )
 from app.llm.provider import TextContent
-from app.llm.tools.file_tools import paper_tools, search_all_files
+from app.llm.tools.file_tools import SearchMatches, paper_tools, search_all_matches
 from app.schemas.citation import CitationResult
 from app.schemas.message import (
     EvidenceCollection,
@@ -126,15 +126,11 @@ def _collecting(
         if isinstance(result, CitationResult):
             collection.add_artifact(result)
             return _summarize_citation(result)
-        if isinstance(result, dict):
-            for found_in, lines in result.items():
+        if isinstance(result, SearchMatches):
+            for found_in, lines in result.shown.items():
                 collection.add_evidence(found_in, lines, preserve_line_numbers=True)
-        elif paper_id and isinstance(result, (str, list)):
-            collection.add_evidence(
-                paper_id,
-                result,
-                preserve_line_numbers=tool.name == "search_file",
-            )
+        elif paper_id and isinstance(result, str):
+            collection.add_evidence(paper_id, result)
         return result
 
     return AgentTool(tool.declaration, run)
@@ -360,19 +356,17 @@ class EvidenceOperations(BaseLLMClient):
                     logger.info(f"Fallback search with keywords: {keywords}")
 
                     for keyword in keywords:
-                        search_results = search_all_files(
+                        search_results = search_all_matches(
                             query=keyword,
                             current_user=current_user,
                             db=db,
                             project_id=project_id,
                             restrict_to_paper_ids=restrict_to_paper_ids,
                         )
-
-                        if search_results:
-                            for paper_id, lines in search_results.items():
-                                evidence_collection.add_evidence(
-                                    paper_id, lines, preserve_line_numbers=True
-                                )
+                        for paper_id, lines in search_results.shown.items():
+                            evidence_collection.add_evidence(
+                                paper_id, lines, preserve_line_numbers=True
+                            )
 
                     if evidence_collection.has_evidence():
                         logger.info(

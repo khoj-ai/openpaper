@@ -368,6 +368,73 @@ def read_abstract(
     return f"Abstract:\n\n{abstract.strip()}\n\n"
 
 
+# How many matching lines a search shows an agent: from any one paper, and in
+# all. A common term matches thousands of lines, which would crowd out the
+# agent's context and the evidence an answer is written from.
+SEARCH_LINES_PER_PAPER = 10
+SEARCH_LINES_IN_ONE_PAPER = 40
+SEARCH_LINES_SHOWN = 80
+
+
+class SearchMatches:
+    """The lines a search matched, as many of them as an agent is shown, and
+    how many there were. The papers with the most matches come first."""
+
+    def __init__(self, found: Dict[str, List[str]], per_paper: int, hint: str):
+        ranked = sorted(
+            ((paper_id, lines) for paper_id, lines in found.items() if lines),
+            key=lambda item: len(item[1]),
+            reverse=True,
+        )
+        self.counts = {paper_id: len(lines) for paper_id, lines in ranked}
+        self.shown: Dict[str, List[str]] = {}
+        room = SEARCH_LINES_SHOWN
+        for paper_id, lines in ranked:
+            if room <= 0:
+                break
+            self.shown[paper_id] = lines[: min(per_paper, room)]
+            room -= len(self.shown[paper_id])
+        self.hint = hint
+
+    def __str__(self) -> str:
+        total = sum(self.counts.values())
+        if not total:
+            return "No matching lines."
+        shown = sum(len(lines) for lines in self.shown.values())
+        summary = f"{total} matching line{'s' if total != 1 else ''} in {len(self.counts)} paper{'s' if len(self.counts) != 1 else ''}."
+        if shown < total:
+            summary += f" Showing {shown} of them: {self.hint}"
+        return "\n\n".join(
+            [
+                summary,
+                *(
+                    f"[{paper_id}] {self.counts[paper_id]} matching line{'s' if self.counts[paper_id] != 1 else ''}:\n"
+                    + "\n".join(lines)
+                    for paper_id, lines in self.shown.items()
+                ),
+            ]
+        )
+
+
+def search_all_matches(query: str, **context) -> SearchMatches:
+    return SearchMatches(
+        search_all_files(query=query, **context),
+        per_paper=SEARCH_LINES_PER_PAPER,
+        hint="the first few from each paper with the most matches. "
+        "search_file shows more of one paper's matches; a more specific "
+        "query narrows them all.",
+    )
+
+
+def search_file_matches(paper_id: str, query: str, **context) -> SearchMatches:
+    return SearchMatches(
+        {paper_id: search_file(paper_id=paper_id, query=query, **context)},
+        per_paper=SEARCH_LINES_IN_ONE_PAPER,
+        hint="the first ones. A more specific pattern narrows them, and "
+        "view_file reads around a match.",
+    )
+
+
 def paper_tools(
     current_user: CurrentUser,
     db: Session,
@@ -385,9 +452,9 @@ def paper_tools(
             restrict_to_paper_ids=restrict_to_paper_ids,
         )
         for declaration, fn in (
-            (search_all_files_function, search_all_files),
+            (search_all_files_function, search_all_matches),
             (read_abstract_function, read_abstract),
-            (search_file_function, search_file),
+            (search_file_function, search_file_matches),
             (view_file_function, view_file),
             (read_file_function, read_file),
         )
