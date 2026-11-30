@@ -293,12 +293,8 @@ class DataTableOperations(BaseLLMClient):
             f"Gathered passages from {covered} of {len(papers)} paper{'s' if len(papers) != 1 else ''}",
         ]
         if investigation_report:
-            # Display only. The report goes on whole in `findings`, which is
-            # what the planner reads; this is a one-line trace entry and a
-            # thousand-word paragraph in it would bury every other step.
-            summary = " ".join(investigation_report.split())
             status_messages.append(
-                f"Investigator's read: {summary[:400]}{'…' if len(summary) > 400 else ''}"
+                f"Investigator's read: {' '.join(investigation_report.split())}"
             )
         return FieldInvestigation(
             findings=findings,

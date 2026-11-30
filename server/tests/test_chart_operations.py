@@ -2241,6 +2241,35 @@ class TestInvestigationHarness(unittest.TestCase):
 
         self.assertEqual(set(investigation.evidence), {"paper-1", "paper-2"})
 
+    def test_a_chat_chart_is_planned_from_the_investigators_whole_report(self):
+        """The planner chooses the axes from what the investigator found, so
+        a report cut short leaves it guessing at the measures it lost."""
+        report = "Most papers report accuracy per benchmark. " * 20 + "F1 is rare."
+
+        class Harness(ChartOperations, DataTableOperations):
+            def __init__(self):
+                self.prompts: list[str] = []
+                self.responses = [
+                    reply(text=report),
+                    reply(text='{"candidates": [], "clarification": "Which?"}'),
+                ]
+
+            def generate_content(self, contents, **_kwargs):
+                self.prompts.append(contents[0].text)
+                return self.responses.pop(0)
+
+        harness = Harness()
+        artifact, trace = harness.create_chart_artifact(
+            prompt="chart the scores",
+            papers=[("paper-1", "Paper one")],
+            current_user=SimpleNamespace(),
+            db=SimpleNamespace(),
+            project_id="project-1",
+        )
+
+        self.assertIsNone(artifact)
+        self.assertIn(report, harness.prompts[1])
+
     def test_sweep_falls_back_to_the_abstract_so_absence_is_evidenced(self):
         with patch(
             "app.llm.chart_operations.planning.read_file",
