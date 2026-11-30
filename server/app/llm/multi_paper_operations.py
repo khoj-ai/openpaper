@@ -15,7 +15,7 @@ from app.llm.citation_handler import CitationHandler
 from app.llm.evidence_operations import (
     MULTI_PAPER_HISTORY_MESSAGES,
     EvidenceOperations,
-    in_roster_order,
+    format_roster,
 )
 from app.llm.json_parser import JSONParser
 from app.llm.model_config import ModelType
@@ -78,10 +78,6 @@ class MultiPaperOperations(EvidenceOperations):
             page_size=MULTI_PAPER_HISTORY_MESSAGES,
         )
 
-        formatted_paper_options = {
-            str(paper.id): str(paper.title) for paper in in_roster_order(all_papers)
-        }
-
         logger.debug(f"Evidence gathered: {evidence_gathered.get_evidence_dict()}")
 
         formatted_system_prompt = ANSWER_EVIDENCE_BASED_QUESTION_SYSTEM_PROMPT.format(
@@ -90,7 +86,7 @@ class MultiPaperOperations(EvidenceOperations):
                 project_title=project_title,
                 is_mention_scoped=is_mention_scoped,
             ),
-            available_papers=formatted_paper_options,
+            available_papers=format_roster(all_papers),
         )
 
         formatted_prompt = ANSWER_EVIDENCE_BASED_QUESTION_MESSAGE.format(

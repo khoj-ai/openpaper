@@ -85,11 +85,29 @@ KEYWORD_EXTRACTION_SCHEMA = {
 }
 
 
-def in_roster_order(papers: Sequence[Paper]) -> List[Paper]:
-    """Papers in the order a prompt lists them. The roster is part of a
-    system prompt each turn of a conversation shares, so it must not reorder
-    when a paper is edited, or the cached prompt is lost."""
-    return sorted(papers, key=lambda paper: (paper.created_at, str(paper.id)))
+def format_roster(papers: Sequence[Paper], line_counts: bool = False) -> str:
+    """The papers in scope, one line each: id, title, first author and year,
+    and for a model that reads papers by line number, how many lines each
+    has, so it stops asking for ranges past the end.
+
+    The roster is part of a system prompt each turn of a conversation shares,
+    so papers are listed in the order they were added: editing one must not
+    reorder it, or the cached prompt is lost."""
+    lines = []
+    for paper in sorted(papers, key=lambda paper: (paper.created_at, str(paper.id))):
+        authors = list(paper.authors or [])
+        byline = (
+            f"{authors[0]}{' et al.' if len(authors) > 1 else ''}" if authors else ""
+        )
+        year = paper.publish_date.year if paper.publish_date else None
+        details = ", ".join(str(part) for part in (byline, year) if part)
+        line = f"- [{paper.id}] {paper.title or 'Untitled'}"
+        if details:
+            line += f" ({details})"
+        if line_counts:
+            line += f" — {len((paper.raw_content or '').splitlines())} lines"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _summarize_citation(result: CitationResult) -> str:
@@ -204,9 +222,9 @@ class EvidenceOperations(BaseLLMClient):
             )
 
         # @-mention scoping: hard-limit the available papers to the mentioned
-        # set. Withholding out-of-scope papers from formatted_paper_options
-        # means the model is never offered them, and the per-paper tools reject
-        # any id that isn't listed here (see _collecting).
+        # set. Withholding out-of-scope papers from the roster means the model
+        # is never offered them, and the per-paper tools reject any id that
+        # isn't listed here (see _collecting).
         if restrict_to_paper_ids is not None:
             allowed_ids = set(restrict_to_paper_ids)
             all_papers = [paper for paper in all_papers if str(paper.id) in allowed_ids]
@@ -220,20 +238,7 @@ class EvidenceOperations(BaseLLMClient):
             is_mention_scoped=restrict_to_paper_ids is not None,
         )
 
-        formatted_paper_options = {
-            str(paper.id): {
-                "title": paper.title,
-                "length": len(str(paper.raw_content)),
-                # view_file takes line numbers, so the roster advertises the
-                # line count too: a model that knows where a paper ends stops
-                # asking for ranges past it.
-                "lines": len(str(paper.raw_content).splitlines()),
-                "keywords": [tag.name for tag in paper.tags if tag.name],  # type: ignore
-                "authors": paper.authors,
-                "published": paper.publish_date,
-            }
-            for paper in in_roster_order(all_papers)
-        }
+        titles = {str(paper.id): str(paper.title or "Untitled") for paper in all_papers}
 
         context: Dict[str, Any] = dict(
             current_user=current_user,
@@ -257,10 +262,7 @@ class EvidenceOperations(BaseLLMClient):
                     create_chart_function,
                     run_create_chart_artifact,
                     conversation_id=conversation_id,
-                    roster=[
-                        (paper_id, str(options.get("title") or "Untitled"))
-                        for paper_id, options in formatted_paper_options.items()
-                    ],
+                    roster=list(titles.items()),
                     **context,
                 )
             )
@@ -269,15 +271,12 @@ class EvidenceOperations(BaseLLMClient):
             self,
             system_prompt=EVIDENCE_GATHERING_SYSTEM_PROMPT.format(
                 scope=scope,
-                available_papers=formatted_paper_options,
+                available_papers=format_roster(all_papers, line_counts=True),
             ),
             message=[
                 TextContent(text=EVIDENCE_GATHERING_MESSAGE.format(question=question))
             ],
-            tools=[
-                _collecting(tool, evidence_collection, formatted_paper_options)
-                for tool in tools
-            ],
+            tools=[_collecting(tool, evidence_collection, titles) for tool in tools],
             history=conversation_history,
             model_type=ModelType.FAST,
             enable_thinking=True,
@@ -292,11 +291,7 @@ class EvidenceOperations(BaseLLMClient):
             if call.name == "create_chart_artifact":
                 return f"Initiated chart creation for - {corpus_name}"
             paper_id = call.args.get("paper_id")
-            target = (
-                formatted_paper_options.get(str(paper_id), {}).get("title", corpus_name)
-                if paper_id
-                else corpus_name
-            )
+            target = titles.get(str(paper_id), corpus_name) if paper_id else corpus_name
             query = call.args.get("query")
             display_query = f" '{query}'" if query else ""
             return f"{call.name.replace('_', ' ').title()} - {target}{display_query}"
