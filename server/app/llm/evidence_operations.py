@@ -63,10 +63,11 @@ MULTI_PAPER_HISTORY_MESSAGES = 40
 FULL_TEXT_CHARS = 200_000
 
 # The gathering loop's turns of tool calls, the most it reads of any one
-# result, and the most it reads in all (~37k tokens).
-EVIDENCE_MAX_TURNS = 5
+# result, and the most it reads in all (~50k tokens). A multi-hop question
+# takes a turn of calls per hop.
+EVIDENCE_MAX_TURNS = 10
 EVIDENCE_RESULT_CHARS = 50_000
-EVIDENCE_BUDGET_CHARS = 150_000
+EVIDENCE_BUDGET_CHARS = 200_000
 
 _tool_executor = ThreadPoolExecutor(max_workers=4)
 
