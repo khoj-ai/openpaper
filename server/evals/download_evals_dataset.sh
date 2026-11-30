@@ -45,7 +45,9 @@ import json, sys
 jsonl_path, output_path = sys.argv[1], sys.argv[2]
 
 METADATA_PREFIX = "metadata_"
-METADATA_FIELDS = {"page_hint", "section", "chunk_description", "source_text"}
+# The upload keeps these only as metadata_* columns; the benchmark and its
+# judge read them top level, as generate_dataset.py writes them.
+DUPLICATED_IN_METADATA = {"required_sections", "reasoning_chain", "false_premise"}
 
 rows = []
 with open(jsonl_path) as f:
@@ -57,8 +59,11 @@ with open(jsonl_path) as f:
         row = {}
         metadata = {}
         for k, v in flat.items():
-            if k.startswith(METADATA_PREFIX) and k[len(METADATA_PREFIX):] in METADATA_FIELDS:
-                metadata[k[len(METADATA_PREFIX):]] = v
+            if k.startswith(METADATA_PREFIX):
+                name = k[len(METADATA_PREFIX):]
+                metadata[name] = v
+                if name in DUPLICATED_IN_METADATA:
+                    row[name] = v
             elif k == "judge_rubric":
                 row[k] = v if v != "" else None
             else:
