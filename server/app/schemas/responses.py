@@ -194,46 +194,36 @@ class DataTableResult(BaseModel):
 
 
 class ToolCall(BaseModel):
-    """Standardized tool call format"""
+    """A function call a model made."""
 
     id: Optional[str] = Field(
         default=None,
-        description="Unique identifier for the tool call. Returned by OpenAI, generated for Gemini.",
+        description="Identifier for the call, as the provider returned it, or generated for Gemini.",
     )
     name: str
     args: Dict[str, Any] = Field(default_factory=dict)
-    # The model that made the call, the model turn it was made in, and the
-    # state that model needs replayed with the call in later turns of the
-    # same tool loop. Only that model can read the state, so it is dropped
-    # before the call goes to any other (see without_replay_state).
-    provider: Optional[str] = None
-    model: Optional[str] = None
-    turn: Optional[str] = Field(
-        default=None,
-        description="Identifies the model response that made the call. Calls sharing one are replayed as one turn.",
-    )
-    thought_signature: Optional[str] = Field(
-        default=None,
-        description="Base64 Gemini thought signature for this function call. Gemini 3 requires it to be round-tripped when the call is replayed in a later turn.",
-    )
-    reasoning: Optional[List[Dict[str, Any]]] = Field(
-        default=None,
-        description="Responses API reasoning items, with their encrypted content, that the turn produced before its calls.",
-    )
-
-    def with_result(self, result: Any) -> "ToolCallResult":
-        return ToolCallResult(**self.model_dump(), result=result)
-
-    def without_replay_state(self) -> Self:
-        return self.model_copy(update={"thought_signature": None, "reasoning": None})
 
 
-class ToolCallResult(ToolCall):
-    """A tool call and its result, for passing back to LLM providers"""
+class ToolTurn(BaseModel):
+    """One model turn of a tool loop: what the model said, the calls it made,
+    and the result of each, which the next request appends to the last.
 
-    result: Any = Field(
-        description="The result returned by the tool. Will be serialized to string for the API."
-    )
+    `replay` is the turn as the provider returned it, carrying the state the
+    model needs to continue its reasoning: Claude's signed thinking blocks,
+    Gemini's thought signatures, the Responses API's encrypted reasoning. Only
+    the model that made the turn can read it, so another model gets the text,
+    calls and results alone (see without_replay).
+    """
+
+    provider: str
+    model: str
+    text: str = ""
+    calls: List[ToolCall]
+    results: List[str]
+    replay: Any = None
+
+    def without_replay(self) -> Self:
+        return self.model_copy(update={"replay": None})
 
 
 class TextContent(BaseModel):

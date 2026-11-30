@@ -7,6 +7,7 @@ from typing import Dict, List, Optional
 from app.database.crud.paper_crud import paper_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.models import Paper
+from app.llm.agent_loop import AgentTool
 from app.schemas.user import CurrentUser
 from sqlalchemy.orm import Session
 
@@ -365,3 +366,29 @@ def read_abstract(
         return f"Abstract for {paper.title} not found"
 
     return f"Abstract:\n\n{abstract.strip()}\n\n"
+
+
+def paper_tools(
+    current_user: CurrentUser,
+    db: Session,
+    project_id: Optional[str] = None,
+    restrict_to_paper_ids: Optional[List[str]] = None,
+) -> List[AgentTool]:
+    """The tools that read papers, bound to the papers they may read."""
+    return [
+        AgentTool.bind(
+            declaration,
+            fn,
+            current_user=current_user,
+            db=db,
+            project_id=project_id,
+            restrict_to_paper_ids=restrict_to_paper_ids,
+        )
+        for declaration, fn in (
+            (search_all_files_function, search_all_files),
+            (read_abstract_function, read_abstract),
+            (search_file_function, search_file),
+            (view_file_function, view_file),
+            (read_file_function, read_file),
+        )
+    ]

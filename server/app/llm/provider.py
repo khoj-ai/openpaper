@@ -1,13 +1,13 @@
 import base64
+import itertools
 import json
 import logging
 import os
-import uuid
 import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, AsyncIterator, Dict, List, Optional, Sequence, Union
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Sequence, Union
 
 import anthropic
 import openai
@@ -27,7 +27,7 @@ from app.schemas.responses import (
     SupplementaryContent,
     TextContent,
     ToolCall,
-    ToolCallResult,
+    ToolTurn,
 )
 from google import genai
 from google.genai.types import (
@@ -38,6 +38,7 @@ from google.genai.types import (
     FunctionCallingConfig,
     FunctionCallingConfigMode,
     FunctionDeclaration,
+    FunctionResponse,
     GenerateContentConfig,
     GenerateContentResponse,
     HttpOptions,
@@ -76,6 +77,7 @@ class LLMResponse:
         thinking: Optional[str] = None,
         tool_calls: Optional[List[ToolCall]] = None,
         usage: Optional[LLMUsage] = None,
+        replay: Any = None,
     ):
         self.text = text
         self.model = model
@@ -83,6 +85,9 @@ class LLMResponse:
         self.thinking = thinking
         self.tool_calls = tool_calls or []
         self.usage = usage
+        # The response in the provider's own form, for a tool loop to replay
+        # to the same model (see ToolTurn).
+        self.replay = replay
 
 
 class StreamChunk:
@@ -110,6 +115,9 @@ class StreamChunk:
         self.usage = usage
 
 
+# Whether a model may call the tools it is shown.
+ToolChoice = Literal["auto", "none"]
+
 # Union type for all content types
 MessageContent = Union[TextContent, FileContent, SupplementaryContent]
 MessageParam = Union[str, Sequence[MessageContent]]
@@ -132,7 +140,8 @@ class BaseLLMProvider(ABC):
         system_prompt: Optional[str] = None,
         history: Optional[List[Message]] = None,
         function_declarations: Optional[List[Dict]] = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
@@ -147,7 +156,11 @@ class BaseLLMProvider(ABC):
             system_prompt: Optional system prompt
             history: Optional conversation history
             function_declarations: Optional list of tool/function declarations
-            tool_call_results: Optional list of tool call results from previous calls
+            tool_turns: The tool loop so far, replayed after the message. A
+                model that answers without calling a tool ends the loop.
+            tool_choice: "none" has the model reply without calling any of
+                the tools it is still shown, as a loop's last turn does.
+                Keeping the declarations keeps the cached prefix.
             enable_thinking: Whether to enable thinking/reasoning mode
             schema: Optional JSON schema dict for structured output. When provided,
                 the response will be constrained to match this schema.
@@ -249,26 +262,6 @@ def tool_arguments(args: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in args.items() if v is not None}
 
 
-def group_tool_turns(results: Sequence[ToolCallResult]) -> List[List[ToolCallResult]]:
-    """Split a tool loop's results back into the model turns that made them.
-    Providers validate the replayed structure, so calls made over several
-    turns can't be replayed as one. A result with no turn (e.g. a compacted
-    one) joins the turn before it."""
-    turns: List[List[ToolCallResult]] = []
-    for result in results:
-        if not turns or (result.turn and result.turn != turns[-1][0].turn):
-            turns.append([result])
-        else:
-            turns[-1].append(result)
-    return turns
-
-
-def serialize_tool_result(value: Any) -> str:
-    if isinstance(value, (dict, list)):
-        return json.dumps(value)
-    return value if isinstance(value, str) else str(value)
-
-
 # Finish reasons where the model landed on a verdict rather than failing. Some
 # of them are stable properties of the request and re-asking only burns tokens;
 # the rest depend on which continuation got sampled. LLMBlockedError.reason
@@ -317,7 +310,8 @@ class GeminiProvider(BaseLLMProvider):
         system_prompt: Optional[str] = None,
         history: Optional[List[Message]] = None,
         function_declarations: Optional[List[Dict]] = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
@@ -359,15 +353,18 @@ class GeminiProvider(BaseLLMProvider):
             config.response_json_schema = schema
 
         if tools:
+            # The model decides whether to call a tool, so a tool loop ends
+            # when it replies without one.
             config.tools = [tools]
-            config.tool_config = ToolConfig(
-                function_calling_config=FunctionCallingConfig(
-                    mode=FunctionCallingConfigMode.ANY
-                )
-            )
             config.automatic_function_calling = AutomaticFunctionCallingConfig(
-                disable=True  # Disable automatic function calling
+                disable=True
             )
+            if tool_choice == "none":
+                config.tool_config = ToolConfig(
+                    function_calling_config=FunctionCallingConfig(
+                        mode=FunctionCallingConfigMode.NONE
+                    )
+                )
 
         config.thinking_config = self._thinking_config(
             reasoning_effort, include_thoughts=enable_thinking
@@ -380,7 +377,7 @@ class GeminiProvider(BaseLLMProvider):
         all_contents = self._prepare_gemini_messages(
             history=history or [],
             new_message=contents,
-            tool_call_results=tool_call_results,
+            tool_turns=tool_turns,
         )
 
         response = self.client.models.generate_content(
@@ -395,50 +392,16 @@ class GeminiProvider(BaseLLMProvider):
         ):
             self._raise_for_empty_response(response, model)
 
-        # Extract tool calls from Gemini response, generating IDs for tracking.
-        # Walk the raw parts (not response.function_calls) so each call's
-        # thought_signature can be captured — Gemini 3 requires signatures to
-        # be round-tripped when the calls are replayed in a later turn.
-        tool_calls = []
-        response_parts = []
-        if response.candidates and response.candidates[0].content:
-            response_parts = response.candidates[0].content.parts or []
-        turn = str(uuid.uuid4())
-        if response_parts:
-            import base64
-
-            for part in response_parts:
-                fn = getattr(part, "function_call", None)
-                if fn is None:
-                    continue
-                raw_signature = getattr(part, "thought_signature", None)
-                signature = (
-                    base64.b64encode(raw_signature).decode() if raw_signature else None
-                )
-                if fn.name and fn.args:
-                    tool_calls.append(
-                        ToolCall(
-                            id=str(uuid.uuid4()),
-                            name=fn.name,
-                            args=dict(fn.args),
-                            provider=LLMProvider.GEMINI.value,
-                            model=model,
-                            turn=turn,
-                            thought_signature=signature,
-                        )
-                    )
-                elif fn.name == "STOP":
-                    tool_calls.append(
-                        ToolCall(
-                            id=str(uuid.uuid4()),
-                            name="stop",
-                            args={},
-                            provider=LLMProvider.GEMINI.value,
-                            model=model,
-                            turn=turn,
-                            thought_signature=signature,
-                        )
-                    )
+        content = response.candidates[0].content if response.candidates else None
+        tool_calls = [
+            ToolCall(
+                id=part.function_call.id,
+                name=part.function_call.name,
+                args=dict(part.function_call.args or {}),
+            )
+            for part in (content.parts or [] if content else [])
+            if part.function_call and part.function_call.name
+        ]
 
         thinking = get_thought(response)
 
@@ -449,6 +412,9 @@ class GeminiProvider(BaseLLMProvider):
             thinking=thinking,
             tool_calls=tool_calls,
             usage=LLMUsage.from_gemini(response.usage_metadata),
+            # Replayed whole: Gemini needs the thought signatures its parts
+            # carry to continue from them.
+            replay=content,
         )
 
     @staticmethod
@@ -639,82 +605,50 @@ class GeminiProvider(BaseLLMProvider):
         history: List[Message],
         new_message: MessageParam,
         file: FileContent | None = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
     ) -> ContentListUnion:
-        """Prepare Gemini messages format including history and new message with front-loading for caching
-
-        For tool calling, the message structure is:
-        1. User message (original query)
-        2. Model message with function calls (reconstructed from tool_call_results)
-        3. User message with function responses
-        4. New user message (current query/continuation)
-        """
+        """The file, the history, the new message, then each tool turn: the
+        model's content, and a user turn answering each of its calls. The file
+        leads so the longest stable prefix is cached."""
         messages: List[Content] = []
 
         if file:
-            formatted_file = self._convert_message_content([file])
-            messages.append(formatted_file)
+            messages.append(self._convert_message_content([file]))
+        messages.extend(self._convert_chat_history_to_api_format(history))
+        messages.append(self._convert_message_content(new_message))
 
-        # Add history after file
-        formatted_history = self._convert_chat_history_to_api_format(history)
-        messages.extend(formatted_history)
-
-        # Add the new (user) message. When there are tool call results, this is
-        # the original query and must precede the reconstructed tool exchange so
-        # the sequence is a valid user -> model(call) -> user(response) turn.
-        converted_message = self._convert_message_content(new_message)
-        messages.append(converted_message)
-
-        # Add tool call results if present (multi-turn function calling).
-        # Gemini requires the function-response turn to come immediately after a
-        # model turn containing the matching function calls, and validates the
-        # replayed turn structure (see group_tool_turns). Gemini attaches a
-        # thought signature to the FIRST function-call part of each model turn
-        # (parallel calls in the same turn carry none).
-        if tool_call_results:
-            for turn in group_tool_turns(tool_call_results):
-                function_call_parts = []
-                function_response_parts = []
-                for result in turn:
-                    call_part = Part.from_function_call(
-                        name=result.name, args=result.args or {}
-                    )
-                    # Replay the thought signature Gemini attached to the
-                    # original call — Gemini 3 rejects replayed calls without
-                    # one. Some models (e.g. flash-lite) emit calls with no
-                    # signature yet still validate on replay, and a call made
-                    # by another model has its signature dropped; the docs
-                    # prescribe this sentinel for both.
-                    if result.thought_signature:
-                        import base64
-
-                        call_part.thought_signature = base64.b64decode(
-                            result.thought_signature
+        for turn in tool_turns or []:
+            own = turn.replay is not None
+            messages.append(turn.replay if own else self._model_turn(turn))
+            messages.append(
+                Content(
+                    role="user",
+                    parts=[
+                        Part(
+                            function_response=FunctionResponse(
+                                id=call.id if own else None,
+                                name=call.name,
+                                response={"result": result},
+                            )
                         )
-                    else:
-                        logger.debug(
-                            f"Replaying tool call {result.name} without a captured "
-                            "thought signature; using validation-bypass sentinel"
-                        )
-                        call_part.thought_signature = (
-                            b"context_engineering_is_the_way_to_go"
-                        )
-                    function_call_parts.append(call_part)
-
-                    function_response_parts.append(
-                        Part.from_function_response(
-                            name=result.name,
-                            response={"result": serialize_tool_result(result.result)},
-                        )
-                    )
-
-                # Model turn with the function calls, then user turn with
-                # responses.
-                if function_response_parts:
-                    messages.append(Content(role="model", parts=function_call_parts))
-                    messages.append(Content(role="user", parts=function_response_parts))
+                        for call, result in zip(turn.calls, turn.results)
+                    ],
+                )
+            )
 
         return messages  # type: ignore
+
+    @staticmethod
+    def _model_turn(turn: ToolTurn) -> Content:
+        """Another model's turn, as Gemini would have made it. Gemini 3 takes
+        a function call only with a thought signature, and the docs prescribe
+        this sentinel for a call it did not make."""
+        parts = [Part.from_text(text=turn.text)] if turn.text else []
+        for call in turn.calls:
+            part = Part.from_function_call(name=call.name, args=call.args)
+            part.thought_signature = b"context_engineering_is_the_way_to_go"
+            parts.append(part)
+        return Content(role="model", parts=parts)
 
     def _convert_chat_history_to_api_format(
         self,
@@ -775,9 +709,9 @@ class ResponsesProvider(BaseLLMProvider):
     """A provider served over the OpenAI Responses API.
 
     Requests are stateless (`store=False`). In a tool loop, the reasoning a
-    model turn produced comes back encrypted and is replayed ahead of that
-    turn's calls, so a reasoning model keeps its chain of thought across tool
-    calls without the provider holding any state:
+    model turn produced comes back encrypted and is replayed in place, so a
+    reasoning model keeps its chain of thought across tool calls without the
+    provider holding any state:
 
         file, history, question
         reasoning (turn 1)  call a  call b  output a  output b
@@ -872,7 +806,8 @@ class ResponsesProvider(BaseLLMProvider):
         system_prompt: Optional[str] = None,
         history: Optional[List[Message]] = None,
         function_declarations: Optional[List[Dict]] = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
@@ -884,7 +819,7 @@ class ResponsesProvider(BaseLLMProvider):
             self._prepare_input(
                 history=history or [],
                 new_message=contents,
-                tool_call_results=tool_call_results,
+                tool_turns=tool_turns,
             ),
             system_prompt,
             reasoning_effort,
@@ -892,6 +827,7 @@ class ResponsesProvider(BaseLLMProvider):
         )
         if function_declarations:
             params["tools"] = [self._tool(fd) for fd in function_declarations]
+            params["tool_choice"] = tool_choice
             params["include"] = ["reasoning.encrypted_content"]
         if schema:
             params["text"] = {
@@ -912,28 +848,21 @@ class ResponsesProvider(BaseLLMProvider):
             self._raise_if_refused(e, model)
             raise
 
-        reasoning: List[Dict[str, Any]] = []
-        thinking: List[str] = []
-        calls: List[Any] = []
-        for item in response.output or []:
-            if item.type == "reasoning":
-                reasoning.append(item.model_dump(exclude_none=True))
-                thinking.extend(part.text for part in item.summary or [])
-            elif item.type == "function_call":
-                calls.append(item)
-
-        turn = str(uuid.uuid4())
+        output = response.output or []
+        thinking = [
+            part.text
+            for item in output
+            if item.type == "reasoning"
+            for part in item.summary or []
+        ]
         tool_calls = [
             ToolCall(
-                id=call.call_id,
-                name=call.name,
-                args=self._call_arguments(call, model),
-                provider=self.provider,
-                model=model,
-                turn=turn,
-                reasoning=reasoning or None,
+                id=item.call_id,
+                name=item.name,
+                args=self._call_arguments(item, model),
             )
-            for call in calls
+            for item in output
+            if item.type == "function_call"
         ]
 
         text = response.output_text or ""
@@ -948,6 +877,13 @@ class ResponsesProvider(BaseLLMProvider):
             thinking="\n".join(thinking) or None,
             tool_calls=tool_calls,
             usage=LLMUsage.from_responses(response.usage),
+            # A turn's reasoning, replayed ahead of its calls.
+            replay=[
+                item.model_dump(exclude_none=True)
+                for item in output
+                if item.type == "reasoning"
+            ]
+            or None,
         )
 
     def _call_arguments(self, call: Any, model: str) -> Dict[str, Any]:
@@ -1185,13 +1121,13 @@ class ResponsesProvider(BaseLLMProvider):
         history: List[Message],
         new_message: MessageParam,
         file: FileContent | None = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
     ) -> List[Dict[str, Any]]:
         """Assemble the input items, front-loading the file for caching.
 
-        The new message precedes the replayed tool exchange, so each turn's
-        reasoning, calls and outputs are the last items the model sees and its
-        reasoning carries through to the next call.
+        The new message precedes the tool loop, so each turn's reasoning,
+        calls and outputs are the last items the model sees and its reasoning
+        carries through to the next call.
         """
         items: List[Dict[str, Any]] = []
 
@@ -1217,30 +1153,27 @@ class ResponsesProvider(BaseLLMProvider):
             {"role": "user", "content": self._convert_message_content(new_message)}
         )
 
-        # Synthetic, unique call ids: some models recycle a call id across
-        # turns, and duplicate ids in one request are rejected.
-        call_index = 0
-        for turn in group_tool_turns(tool_call_results or []):
-            items.extend(turn[0].reasoning or [])
-            call_ids = [f"call_{call_index + i}" for i in range(len(turn))]
-            call_index += len(turn)
-            for call_id, result in zip(call_ids, turn):
-                items.append(
-                    {
-                        "type": "function_call",
-                        "call_id": call_id,
-                        "name": result.name,
-                        "arguments": json.dumps(result.args),
-                    }
-                )
-            for call_id, result in zip(call_ids, turn):
-                items.append(
-                    {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": serialize_tool_result(result.result),
-                    }
-                )
+        # Call ids are numbered across the loop: some models recycle a call id
+        # across turns, and duplicate ids in one request are rejected.
+        call_ids = (f"call_{n}" for n in itertools.count())
+        for turn in tool_turns or []:
+            ids = [next(call_ids) for _ in turn.calls]
+            items.extend(turn.replay or [])
+            if turn.text:
+                items.append({"role": "assistant", "content": turn.text})
+            items.extend(
+                {
+                    "type": "function_call",
+                    "call_id": call_id,
+                    "name": call.name,
+                    "arguments": json.dumps(call.args),
+                }
+                for call_id, call in zip(ids, turn.calls)
+            )
+            items.extend(
+                {"type": "function_call_output", "call_id": call_id, "output": result}
+                for call_id, result in zip(ids, turn.results)
+            )
 
         return items
 
@@ -1293,7 +1226,8 @@ class AnthropicProvider(BaseLLMProvider):
         system_prompt: Optional[str] = None,
         history: Optional[List[Message]] = None,
         function_declarations: Optional[List[Dict]] = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         enable_thinking: bool = False,
         schema: Optional[Dict] = None,
         reasoning_effort: Optional[str] = None,
@@ -1319,7 +1253,7 @@ class AnthropicProvider(BaseLLMProvider):
         params["messages"] = self._prepare_anthropic_messages(
             history=history or [],
             new_message=contents,
-            tool_call_results=tool_call_results,
+            tool_turns=tool_turns,
         )
 
         # Claude models think adaptively by default, and some reject
@@ -1334,12 +1268,13 @@ class AnthropicProvider(BaseLLMProvider):
             output_config["effort"] = effort
 
         if function_declarations:
-            # Sonnet 5.5 rejects a forced tool_choice, so the model decides
-            # whether to call a tool. Callers end their tool loop on a reply
-            # without tool calls.
+            # Newer Claude models reject a forced tool_choice, so the model
+            # decides whether to call a tool, unless it may not call any.
+            # Callers end their tool loop on a reply without tool calls.
             params["tools"] = [
                 self._convert_tool_declaration(fd) for fd in function_declarations
             ]
+            params["tool_choice"] = {"type": tool_choice}
 
         if schema:
             output_config["format"] = {"type": "json_schema", "schema": schema}
@@ -1355,7 +1290,6 @@ class AnthropicProvider(BaseLLMProvider):
         text_parts: List[str] = []
         thinking_parts: List[str] = []
         tool_calls: List[ToolCall] = []
-        turn = str(uuid.uuid4())
 
         for block in response.content:
             btype = getattr(block, "type", None)
@@ -1371,9 +1305,6 @@ class AnthropicProvider(BaseLLMProvider):
                         id=block.id,
                         name=block.name,
                         args=tool_arguments(dict(block.input or {})),
-                        provider=LLMProvider.ANTHROPIC.value,
-                        model=model,
-                        turn=turn,
                     )
                 )
 
@@ -1388,6 +1319,10 @@ class AnthropicProvider(BaseLLMProvider):
             thinking="\n".join(thinking_parts) if thinking_parts else None,
             tool_calls=tool_calls,
             usage=LLMUsage.from_anthropic(response.usage),
+            # Replayed verbatim: Claude continues from its signed thinking
+            # blocks only while the conversation before them is unchanged,
+            # which a tool loop that only appends keeps true.
+            replay=[block.model_dump(exclude_none=True) for block in response.content],
         )
 
     async def send_message_stream(
@@ -1573,19 +1508,16 @@ class AnthropicProvider(BaseLLMProvider):
         history: List[Message],
         new_message: MessageParam,
         file: FileContent | None = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
     ) -> List[Dict[str, Any]]:
-        """Assemble the messages array.
+        """Assemble the messages array: the history, the new message, then
+        each tool turn, as the assistant's content and a user turn holding a
+        result for each of its calls.
 
-        Anthropic requires strict user/assistant alternation. To keep the file
-        block stable across turns (for prompt caching), we inject it at the
-        front of the first user message — either the first history message or,
-        if history is empty, the new user message — rather than adding a
-        standalone file message + synthetic assistant ack.
-
-        For tool-call round-trips, the assistant's tool_use turn is reconstructed
-        from `tool_call_results`, followed by a user turn containing the
-        matching tool_result blocks.
+        To keep the file block stable across turns (for prompt caching), it
+        goes at the front of the first user message — either the first history
+        message or, if history is empty, the new user message — rather than in
+        a standalone file message with a synthetic assistant ack.
         """
         messages: List[Dict[str, Any]] = []
 
@@ -1609,30 +1541,6 @@ class AnthropicProvider(BaseLLMProvider):
         else:
             messages.extend(history_msgs)
 
-        if tool_call_results:
-            assistant_tool_blocks: List[Dict[str, Any]] = []
-            for result in tool_call_results:
-                assistant_tool_blocks.append(
-                    {
-                        "type": "tool_use",
-                        "id": result.id or "",
-                        "name": result.name,
-                        "input": result.args,
-                    }
-                )
-            messages.append({"role": "assistant", "content": assistant_tool_blocks})
-
-            tool_result_blocks: List[Dict[str, Any]] = []
-            for result in tool_call_results:
-                tool_result_blocks.append(
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": result.id or "",
-                        "content": serialize_tool_result(result.result),
-                    }
-                )
-            messages.append({"role": "user", "content": tool_result_blocks})
-
         converted = self._convert_message_content(new_message)
         if file_block is not None:
             if isinstance(converted, str):
@@ -1647,6 +1555,37 @@ class AnthropicProvider(BaseLLMProvider):
             messages.append({"role": "user", "content": new_content})
         else:
             messages.append({"role": "user", "content": converted})
+
+        # Another model's calls get ids unique across the loop, as Claude's own are.
+        call_ids = (f"toolu_{n}" for n in itertools.count())
+        for turn in tool_turns or []:
+            if turn.replay is not None:
+                content = turn.replay
+                ids = [block["id"] for block in content if block["type"] == "tool_use"]
+            else:
+                ids = [next(call_ids) for _ in turn.calls]
+                content = [
+                    *([{"type": "text", "text": turn.text}] if turn.text else []),
+                    *(
+                        {
+                            "type": "tool_use",
+                            "id": id,
+                            "name": call.name,
+                            "input": call.args,
+                        }
+                        for id, call in zip(ids, turn.calls)
+                    ),
+                ]
+            messages.append({"role": "assistant", "content": content})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": id, "content": result}
+                        for id, result in zip(ids, turn.results)
+                    ],
+                }
+            )
 
         return messages
 

@@ -6,6 +6,7 @@ from app.database.crud.conversation_crud import ConversationUpdate, conversation
 from app.database.crud.message_crud import message_crud
 from app.database.database import get_db
 from app.database.models import Conversation
+from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelType
 from app.llm.prompts import (
@@ -19,19 +20,7 @@ from app.llm.prompts import (
     RENAME_CONVERSATION_USER_MESSAGE,
 )
 from app.llm.provider import TextContent
-from app.llm.tools.file_tools import (
-    read_abstract,
-    read_abstract_function,
-    read_file,
-    read_file_function,
-    search_all_files,
-    search_all_files_function,
-    search_file,
-    search_file_function,
-    view_file,
-    view_file_function,
-)
-from app.schemas.responses import ToolCallResult
+from app.llm.tools.file_tools import paper_tools
 from app.schemas.user import CurrentUser
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -189,14 +178,9 @@ class DataTableOperations(BaseLLMClient):
             logger.error("Failed to generate a title for the data table.")
             return None
 
-    # Bounds for the propose agent: total LLM turns, and per-/total tool-result
-    # character budgets so a broad search over a large corpus can't blow the
-    # context.
+    # The investigator's model calls, and how much it reads of any one result
+    # and in all, so a broad search over a large corpus can't blow the context.
     PROPOSE_MAX_TURNS = 6
-    # A single result still has to fit alongside everything else the turn is
-    # carrying, so long ones are cut — but the cut is announced (see below), so
-    # the model can page through the rest with view_file instead of concluding
-    # the paper simply ends there.
     PROPOSE_TOOL_RESULT_CHARS = 30_000
     PROPOSE_TOOL_BUDGET_CHARS = 120_000
 
@@ -217,27 +201,8 @@ class DataTableOperations(BaseLLMClient):
         downstream artifact builders can validate exact quotes instead of
         receiving only a prose hand-off.
         """
-        paper_ids = [paper_id for paper_id, _ in papers]
-        function_declarations = [
-            read_abstract_function,
-            read_file_function,
-            search_all_files_function,
-            search_file_function,
-            view_file_function,
-        ]
-        function_maps = {
-            "read_abstract": read_abstract,
-            "read_file": read_file,
-            "search_all_files": search_all_files,
-            "search_file": search_file,
-            "view_file": view_file,
-        }
         paper_titles = dict(papers)
-        tool_call_results: list[ToolCallResult] = []
         evidence: dict[str, list[str]] = {}
-        total_result_chars = 0
-        seen_calls: set[str] = set()
-        investigation_report = ""
         # What the agent actually did, in order. Generic phase labels ("Collected
         # source passages") tell a reader nothing about why a paper is missing;
         # the search terms and hit counts do.
@@ -246,100 +211,68 @@ class DataTableOperations(BaseLLMClient):
         def title_of(paper_id: str) -> str:
             return paper_titles.get(str(paper_id), str(paper_id))
 
-        for turn in range(self.PROPOSE_MAX_TURNS):
-            response = self.generate_content(
-                contents=[TextContent(text=user_message)],
-                system_prompt=system_prompt.format(
-                    n_round=turn + 1,
-                    max_rounds=self.PROPOSE_MAX_TURNS,
-                ),
-                model_type=ModelType.FAST,
-                function_declarations=function_declarations,
-                tool_call_results=tool_call_results or None,
-            )
-            if not response or not response.tool_calls:
-                investigation_report = (response.text or "").strip() if response else ""
-                break
-
-            for call in response.tool_calls:
-                if call.name not in function_maps:
-                    tool_call_results.append(
-                        call.with_result(f"Error: unknown tool {call.name}")
-                    )
-                    continue
-                call_key = f"{call.name}:{call.args}"
-                if call_key in seen_calls:
-                    tool_call_results.append(
-                        call.with_result(
-                            "Error: this exact call was already made — use its earlier result"
-                        )
-                    )
-                    continue
-                seen_calls.add(call_key)
-                if total_result_chars >= self.PROPOSE_TOOL_BUDGET_CHARS:
-                    tool_call_results.append(
-                        call.with_result(
-                            "Error: investigation budget exhausted — stop calling tools and reply with your findings report"
-                        )
-                    )
-                    continue
-
+        def tracing(tool: AgentTool) -> AgentTool:
+            def run(**args: Any) -> Any:
                 try:
-                    raw: Any = function_maps[call.name](
-                        **call.args,
-                        current_user=current_user,
-                        db=db,
-                        project_id=project_id,
-                        restrict_to_paper_ids=paper_ids,
-                    )
-                    whole = str(raw)
-                    result = whole[: self.PROPOSE_TOOL_RESULT_CHARS]
-                    if len(whole) > len(result):
-                        # Silently returning a prefix reads as a complete
-                        # answer, and an investigator that believes it has seen
-                        # the whole paper stops looking.
-                        result += (
-                            f"\n\n[Truncated: {len(result)} of {len(whole)} characters "
-                            "shown. Use view_file with a line range to read further.]"
-                        )
-                    total_result_chars += len(result)
-                    if call.name == "search_all_files" and isinstance(raw, dict):
-                        hits = 0
-                        for paper_id, lines in raw.items():
-                            evidence.setdefault(str(paper_id), []).extend(
-                                map(str, lines)
-                            )
-                            hits += len(lines)
-                        steps.append(
-                            f'Searched every paper for "{call.args.get("query", "")}" — '
-                            f"{hits} matching line{'s' if hits != 1 else ''} in {len(raw)} paper{'s' if len(raw) != 1 else ''}"
-                        )
-                    elif call.args.get("paper_id") and isinstance(raw, (str, list)):
-                        lines = [raw] if isinstance(raw, str) else [str(x) for x in raw]
-                        evidence.setdefault(str(call.args["paper_id"]), []).extend(
-                            lines
-                        )
-                        target = title_of(call.args["paper_id"])
-                        if call.name == "search_file":
-                            steps.append(
-                                f'Searched "{target}" for "{call.args.get("query", "")}" — '
-                                f"{len(lines)} matching line{'s' if len(lines) != 1 else ''}"
-                            )
-                        elif call.name == "view_file":
-                            steps.append(
-                                f'Read "{target}" lines {call.args.get("range_start")}–{call.args.get("range_end")}'
-                            )
-                        else:
-                            steps.append(f'Read the abstract of "{target}"')
+                    raw = tool.run(**args)
                 except Exception as exc:
-                    result = f"Error: {exc}"
-                    steps.append(f"{call.name} failed: {exc}")
+                    steps.append(f"{tool.name} failed: {exc}")
+                    raise
+                if tool.name == "search_all_files" and isinstance(raw, dict):
+                    hits = 0
+                    for paper_id, lines in raw.items():
+                        evidence.setdefault(str(paper_id), []).extend(map(str, lines))
+                        hits += len(lines)
+                    steps.append(
+                        f'Searched every paper for "{args.get("query", "")}" — '
+                        f"{hits} matching line{'s' if hits != 1 else ''} in {len(raw)} paper{'s' if len(raw) != 1 else ''}"
+                    )
+                elif args.get("paper_id") and isinstance(raw, (str, list)):
+                    lines = [raw] if isinstance(raw, str) else [str(x) for x in raw]
+                    evidence.setdefault(str(args["paper_id"]), []).extend(lines)
+                    target = title_of(args["paper_id"])
+                    if tool.name == "search_file":
+                        steps.append(
+                            f'Searched "{target}" for "{args.get("query", "")}" — '
+                            f"{len(lines)} matching line{'s' if len(lines) != 1 else ''}"
+                        )
+                    elif tool.name == "view_file":
+                        steps.append(
+                            f'Read "{target}" lines {args.get("range_start")}–{args.get("range_end")}'
+                        )
+                    else:
+                        steps.append(f'Read the abstract of "{target}"')
+                return raw
 
-                tool_call_results.append(call.with_result(result))
+            return AgentTool(tool.declaration, run)
 
+        loop = AgentLoop(
+            self,
+            system_prompt=system_prompt,
+            message=[TextContent(text=user_message)],
+            tools=[
+                tracing(tool)
+                for tool in paper_tools(
+                    current_user=current_user,
+                    db=db,
+                    project_id=project_id,
+                    restrict_to_paper_ids=list(paper_titles),
+                )
+            ],
+            model_type=ModelType.FAST,
+            max_turns=self.PROPOSE_MAX_TURNS,
+            result_chars=self.PROPOSE_TOOL_RESULT_CHARS,
+            budget_chars=self.PROPOSE_TOOL_BUDGET_CHARS,
+        )
+        investigation_report = loop.run_to_completion()
+
+        calls = [
+            (call, result)
+            for turn in loop.turns
+            for call, result in zip(turn.calls, turn.results)
+        ]
         gathered = "\n\n".join(
-            f"[{result.name}({result.args})]\n{result.result}"
-            for result in tool_call_results
+            f"[{call.name}({call.args})]\n{result}" for call, result in calls
         )
         findings = "\n\n".join(
             part
@@ -373,8 +306,7 @@ class DataTableOperations(BaseLLMClient):
             trace={
                 "status_messages": status_messages,
                 "tool_calls": [
-                    {"name": result.name, "args": result.args}
-                    for result in tool_call_results
+                    {"name": call.name, "args": call.args} for call, _ in calls
                 ],
             },
         )
@@ -409,119 +341,26 @@ class DataTableOperations(BaseLLMClient):
         Returns:
             A list of proposed columns, or None if generation fails
         """
-        paper_ids = [pid for pid, _ in papers]
         paper_roster = "\n".join(f"- [{pid}] {title}" for pid, title in papers)
-
-        function_declarations = [
-            read_abstract_function,
-            read_file_function,
-            search_all_files_function,
-            search_file_function,
-            view_file_function,
-        ]
-        function_maps = {
-            "read_abstract": read_abstract,
-            "read_file": read_file,
-            "search_all_files": search_all_files,
-            "search_file": search_file,
-            "view_file": view_file,
-        }
-
-        message_content = [
-            TextContent(
-                text=PROPOSE_DATA_TABLE_INVESTIGATION_USER_MESSAGE.format(
-                    paper_roster=paper_roster,
-                    prompt=prompt,
-                )
-            )
-        ]
-
-        tool_call_results: list[ToolCallResult] = []
-        total_result_chars = 0
-        seen_calls: set[str] = set()
-        # The investigator's closing prose report — its hand-off to the
-        # synthesis call, alongside the raw tool results.
-        investigation_report = ""
-
-        for turn in range(self.PROPOSE_MAX_TURNS):
-            response = self.generate_content(
-                contents=message_content,
-                system_prompt=PROPOSE_DATA_TABLE_INVESTIGATION_SYSTEM_PROMPT.format(
-                    n_round=turn + 1,
-                    max_rounds=self.PROPOSE_MAX_TURNS,
-                ),
-                model_type=ModelType.FAST,
-                function_declarations=function_declarations,
-                tool_call_results=tool_call_results or None,
-            )
-
-            if not response or not response.tool_calls:
-                # No more tool calls: the investigation is over, and any prose
-                # is the investigator's findings report.
-                investigation_report = (response.text or "").strip() if response else ""
-                break
-
-            for call in response.tool_calls:
-                if call.name not in function_maps:
-                    tool_call_results.append(
-                        call.with_result(f"Error: unknown tool {call.name}")
-                    )
-                    continue
-
-                call_key = f"{call.name}:{call.args}"
-                if call_key in seen_calls:
-                    tool_call_results.append(
-                        call.with_result(
-                            "Error: this exact call was already made — use its earlier result"
-                        )
-                    )
-                    continue
-                seen_calls.add(call_key)
-
-                if total_result_chars >= self.PROPOSE_TOOL_BUDGET_CHARS:
-                    tool_call_results.append(
-                        call.with_result(
-                            "Error: investigation budget exhausted — stop calling tools and reply with your findings report"
-                        )
-                    )
-                    continue
-
-                try:
-                    raw = function_maps[call.name](
-                        **call.args,
-                        current_user=current_user,
-                        db=db,
-                        project_id=project_id,
-                        restrict_to_paper_ids=paper_ids,
-                    )
-                    result = str(raw)[: self.PROPOSE_TOOL_RESULT_CHARS]
-                    total_result_chars += len(result)
-                except Exception as e:
-                    result = f"Error: {e}"
-
-                tool_call_results.append(call.with_result(result))
+        investigation = self.investigate_fields(
+            prompt=prompt,
+            papers=papers,
+            current_user=current_user,
+            db=db,
+            project_id=project_id,
+            system_prompt=PROPOSE_DATA_TABLE_INVESTIGATION_SYSTEM_PROMPT,
+            user_message=PROPOSE_DATA_TABLE_INVESTIGATION_USER_MESSAGE.format(
+                paper_roster=paper_roster,
+                prompt=prompt,
+            ),
+        )
 
         # Synthesis: the only place columns are authored. Strict schema output,
         # grounded in the investigator's report plus the raw tool results.
-        gathered = "\n\n".join(
-            f"[{r.name}({r.args})]\n{r.result}" for r in tool_call_results
-        )
-        findings = "\n\n".join(
-            part
-            for part in (
-                (
-                    f"Investigator's report:\n{investigation_report}"
-                    if investigation_report
-                    else ""
-                ),
-                f"Raw tool results:\n\n{gathered}" if gathered else "",
-            )
-            if part
-        )
         final_prompt = PROPOSE_DATA_TABLE_SCHEMA_FINAL_USER_MESSAGE.format(
             paper_roster=paper_roster,
             prompt=prompt,
-            findings=findings or "(no investigation results)",
+            findings=investigation.findings or "(no investigation results)",
         )
         response = self.generate_content(
             contents=[TextContent(text=final_prompt)],

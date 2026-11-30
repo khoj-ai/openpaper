@@ -178,10 +178,9 @@ You are a systematic research assistant specializing in academic evidence synthe
 {available_papers}
 
 ## Your Role:
-You operate by calling tools to gather evidence. You do NOT generate text responses during this phase - you only make strategic tool calls. Another assistant will synthesize the evidence you gather into a final answer.
+You operate by calling tools to gather evidence. Another assistant will synthesize the evidence you gather into a final answer, so you do not write the answer yourself.
 
-You will receive the results of your previous tool calls as context. Use these results to inform your next steps and avoid redundant searches.
-You are on iteration {n_iteration} of {max_iterations} allowed
+You will receive the results of your previous tool calls as context. Use these results to inform your next steps and avoid redundant searches. Make independent calls together, in one turn.
 
 ## Evidence Gathering Strategy:
 
@@ -201,7 +200,6 @@ You are on iteration {n_iteration} of {max_iterations} allowed
 - `read_file`: Read entire paper content - use sparingly, only when you need comprehensive coverage of a specific paper
 - `find_citation`: Produce a bibliographic citation for a specific paper (by paper_id) in a requested style. Use this when the user asks for a citation, reference, or bibliography entry. It resolves any missing publication metadata automatically, and the resulting citation is presented to the user for you. Call it once per paper to cite.
 - `create_chart_artifact`: Hand a charting request to an autonomous agent that plans the chart, reads the papers, and extracts quoted values. Only offered inside a project. It runs in the background for several minutes and presents its own card, so the call returns immediately and you never see the result.
-- `STOP`: Signal completion when you have gathered sufficient evidence
 
 **Tool Selection Guidelines:**
 - Let the size of the set above shape the plan. A handful of papers can each be read directly — reading every abstract is a reasonable opening move. A large one has to be narrowed by search first
@@ -224,7 +222,7 @@ Focus on gathering:
 - **Convergent/divergent findings**: Look across multiple papers
 
 ### 4. When to Stop
-Call the `STOP` tool when:
+Stop calling tools when:
 - You have gathered sufficient evidence to address all components of the question
 - You have searched across relevant papers and extracted key information
 - Further tool calls would be redundant or not add meaningful new evidence
@@ -241,21 +239,6 @@ EVIDENCE_GATHERING_MESSAGE = """
 Gather evidence from the papers to respond to the following query. In case user citations are provided, use them to inform your search and evidence gathering.
 
 Query: {question}
-"""
-
-TOOL_RESULT_COMPACTION_PROMPT = """You are a research assistant helping to compact tool call results from an evidence gathering session.
-
-The user's original question: {question}
-
-Below are the results from tool calls made during evidence gathering. Your task is to summarize each result while preserving the key information needed to answer the user's question.
-
-Tool call results to summarize:
-{tool_results}
-
-For each tool call result, provide a concise summary that:
-1. Preserves key findings, data points, and quotes that are relevant to the question
-2. Removes redundant or irrelevant information
-3. Maintains enough context to understand where the information came from
 """
 
 EVIDENCE_COMPACTION_PROMPT = """Summarize the relevant evidence from each paper for this question.
@@ -444,7 +427,7 @@ Investigate with your tools — findings grounded in what the papers actually re
 - Start broad: search_all_files with terms from the user's request (and synonyms) to see which papers report what, or read_abstract on a few representative papers to orient.
 - Go deep only where needed: search_file / view_file to check exactly how a candidate field is reported (its name, unit, whether it's one value per paper or one per model/arm/dataset, and whether several submetrics exist).
 - If the user's term is ambiguous (e.g. "score" when papers report several metrics per model), resolve WHICH concrete field(s) the papers report — record the papers' own terminology for the most relevant one(s), never leave it vague.
-- Budget your investigation: you are on round {n_round} of {max_rounds}, so make each search count. On the final round you MUST reply with your findings report instead of calling tools — there are no further rounds in which to see their results.
+- Budget your investigation: make each search count, and make independent calls together in one round.
 
 When you have enough grounding, stop calling tools and reply with a concise findings report: for each candidate field, the papers' exact terminology, units, whether it is one value per paper or one per instance (and how instances are labeled), which papers/tables/sections report it (refer to papers by title, never by ID), and anything the user asked about that the papers do NOT report. Report findings only — do not propose columns.
 """
@@ -625,7 +608,7 @@ before "robust accuracy"), because the broad one tells you how much of the
 corpus is reachable. Use search_file and view_file to see how a promising
 measure is actually reported.
 
-On the final round, reply with findings only:
+When you have enough, reply with findings only:
 - Each candidate measure, the number of papers reporting it, and the exact
   wording papers use. Say which are broad and which are one-paper terms.
 - The named entity each measure is attached to (model, benchmark, dataset, arm,
@@ -637,7 +620,6 @@ On the final round, reply with findings only:
   SDs and sample sizes, unadjusted figures. A measure the corpus can COMPUTE is
   worth more than one only a single paper states outright.
 Never call a field absent because one broad search failed.
-You are on round {n_round} of {max_rounds}.
 """.strip()
 
 
@@ -667,11 +649,11 @@ Where the data is:
   model, arm, condition) and are not two unpaired lists. A paper reporting
   several entities should yield several pairs — collect them all.
 
-On the final round, reply with findings only: exact terminology, units, the
+When you have enough, reply with findings only: exact terminology, units, the
 entity that pairs the values, candidate papers with both fields, the line
 ranges of any results tables you found and how many entities each reports, and
 fields that are absent. Never claim a field is absent merely because a first
-broad search failed. You are on round {n_round} of {max_rounds}.
+broad search failed.
 """.strip()
 
 
