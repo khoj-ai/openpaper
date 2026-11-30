@@ -1188,6 +1188,11 @@ class OpenAIProvider(ResponsesProvider):
         super().__init__(LLMProvider.OPENAI, api_key, base_url, cache_breakpoints=True)
 
 
+# Claude caches a prompt up to each breakpoint, at most four per request: the
+# system prompt, a paper, the history and, in a tool loop, everything sent.
+CACHE_BREAKPOINT = {"type": "ephemeral"}
+
+
 class AnthropicProvider(BaseLLMProvider):
     """Anthropic (Claude) LLM provider implementation.
 
@@ -1246,7 +1251,7 @@ class AnthropicProvider(BaseLLMProvider):
                 {
                     "type": "text",
                     "text": system_prompt,
-                    "cache_control": {"type": "ephemeral"},
+                    "cache_control": CACHE_BREAKPOINT,
                 }
             ]
 
@@ -1275,6 +1280,9 @@ class AnthropicProvider(BaseLLMProvider):
                 self._convert_tool_declaration(fd) for fd in function_declarations
             ]
             params["tool_choice"] = {"type": tool_choice}
+            # A tool loop's next request is this one with a turn appended, so
+            # caching all of it lets that request read it back.
+            params["cache_control"] = CACHE_BREAKPOINT
 
         if schema:
             output_config["format"] = {"type": "json_schema", "schema": schema}
@@ -1347,7 +1355,7 @@ class AnthropicProvider(BaseLLMProvider):
                 {
                     "type": "text",
                     "text": system_prompt,
-                    "cache_control": {"type": "ephemeral"},
+                    "cache_control": CACHE_BREAKPOINT,
                 }
             ]
 
@@ -1478,7 +1486,7 @@ class AnthropicProvider(BaseLLMProvider):
         return {
             "type": outer_type,
             "source": source,
-            "cache_control": {"type": "ephemeral"},
+            "cache_control": CACHE_BREAKPOINT,
         }
 
     def _convert_chat_history_to_api_format(
@@ -1502,6 +1510,17 @@ class AnthropicProvider(BaseLLMProvider):
                 }
             )
         return api_format
+
+    @staticmethod
+    def _cache_through(message: Dict[str, Any]) -> None:
+        """Make the end of a message a cache breakpoint."""
+        content = message["content"]
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        message["content"] = [
+            *content[:-1],
+            {**content[-1], "cache_control": CACHE_BREAKPOINT},
+        ]
 
     def _prepare_anthropic_messages(
         self,
@@ -1540,6 +1559,10 @@ class AnthropicProvider(BaseLLMProvider):
             file_block = None  # consumed
         else:
             messages.extend(history_msgs)
+        # The history is all the next turn of the conversation will share
+        # with this request, so it is cached apart from the new message.
+        if messages:
+            self._cache_through(messages[-1])
 
         converted = self._convert_message_content(new_message)
         if file_block is not None:

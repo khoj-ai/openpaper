@@ -12,6 +12,7 @@ from app.database.crud.paper_crud import paper_crud
 from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
+from app.database.models import Paper
 from app.database.telemetry import track_event
 from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
@@ -79,6 +80,13 @@ KEYWORD_EXTRACTION_SCHEMA = {
     },
     "required": ["keywords"],
 }
+
+
+def in_roster_order(papers: Sequence[Paper]) -> List[Paper]:
+    """Papers in the order a prompt lists them. The roster is part of a
+    system prompt each turn of a conversation shares, so it must not reorder
+    when a paper is edited, or the cached prompt is lost."""
+    return sorted(papers, key=lambda paper: (paper.created_at, str(paper.id)))
 
 
 def _summarize_citation(result: CitationResult) -> str:
@@ -224,7 +232,7 @@ class EvidenceOperations(BaseLLMClient):
                 "authors": paper.authors,
                 "published": paper.publish_date,
             }
-            for paper in all_papers
+            for paper in in_roster_order(all_papers)
         }
 
         context: Dict[str, Any] = dict(

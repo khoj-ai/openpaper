@@ -5,7 +5,9 @@ the prefix a provider caches, and the conversation Claude's thinking is bound
 to — with each model's own turns replayed as it made them and another model's
 rebuilt from their calls, parallel calls answered together, and the loop ending
 when the model replies. A result too long to read whole is cut, and the model
-is told so, and told when its tool calls are used up.
+is told so, and told when its tool calls are used up. Claude, which caches only
+where it is told to, caches a loop's every request and a conversation's
+history.
 """
 
 import json
@@ -19,7 +21,13 @@ from app.database.models import Message
 from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelEntry, ModelType
-from app.llm.provider import AnthropicProvider, GeminiProvider, LLMProvider
+from app.llm.provider import (
+    AnthropicProvider,
+    FileContent,
+    GeminiProvider,
+    LLMProvider,
+    TextContent,
+)
 from google import genai
 from google.genai.types import HttpOptions
 
@@ -147,6 +155,7 @@ class ClaudeLoopTest(unittest.TestCase):
         self.assertEqual(loop.reply, "Found all three.")
         self.assertEqual(ran, ["accuracy", "latency", "memory"])
         first, second, last = api.requests
+        self.assertEqual(first["cache_control"], {"type": "ephemeral"})
         # Each request is the one before it plus a turn: the system prompt
         # and everything already sent stay as they were.
         self.assertEqual(first["system"], last["system"])
@@ -172,6 +181,45 @@ class ClaudeLoopTest(unittest.TestCase):
             [(r["tool_use_id"], r["content"]) for r in results["content"]],
             [("toolu_a", "hits for accuracy"), ("toolu_b", "hits for latency")],
         )
+
+
+def breakpoints(node: Any) -> int:
+    if isinstance(node, dict):
+        return ("cache_control" in node) + sum(map(breakpoints, node.values()))
+    if isinstance(node, list):
+        return sum(map(breakpoints, node))
+    return 0
+
+
+class ClaudeCacheTest(unittest.TestCase):
+    def test_a_conversations_history_is_cached_apart_from_its_new_message(self):
+        api = FakeAPI(claude({"type": "text", "text": "It is 91%."}))
+        history = [
+            Message(role="user", content="What does it measure?", references=None),
+            Message(role="assistant", content="Accuracy.", references=None),
+        ]
+        client = client_on(
+            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
+            anthropic=claude_provider(api),
+        )
+        with patch("app.llm.base.track_event"):
+            client.generate_content(
+                [
+                    FileContent(data=b"%PDF-1.7", mime_type="application/pdf"),
+                    TextContent(text="And how accurate is it?"),
+                ],
+                system_prompt="Answer from the paper.",
+                history=history,
+                function_declarations=[SEARCH],
+            )
+
+        (sent,) = api.requests
+        *earlier, last_answer, question = sent["messages"]
+        self.assertIn("cache_control", last_answer["content"][-1])
+        self.assertEqual(breakpoints(question["content"][-1]), 0)
+        # The system prompt, the paper, the history and the whole request:
+        # within the four breakpoints Claude allows.
+        self.assertEqual(breakpoints(sent), 4)
 
 
 def gemini_call(query: str, signature: str) -> Dict[str, Any]:
