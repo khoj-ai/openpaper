@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest import mock
 
+import e2b
 from app.helpers.compute_agent import (
     OUTPUT_PATH,
     ComputeAgentError,
@@ -66,27 +67,32 @@ class FakeError:
 
 
 class FakeSandbox:
-    """Sandbox whose run_code plays back a queue of (execution, output_json)."""
+    """Sandbox whose run_code plays back a queue of (execution, output_json).
+    Its files persist, so a script that writes no output leaves the last one
+    there. An execution that is an exception is raised instead."""
 
     def __init__(self, runs):
         self.runs = list(runs)
         self.written: dict[str, str] = {}
         self.killed = False
         self.files = mock.Mock()
-        self.files.write.side_effect = lambda path, data: self.written.__setitem__(
-            path, data
-        )
+        self.files.write.side_effect = self.written.__setitem__
         self.files.read.side_effect = self._read
+        self.files.exists.side_effect = lambda path: path in self.written
+        self.files.remove.side_effect = self.written.pop
 
     def run_code(self, script, timeout=None):
         execution, output = self.runs.pop(0)
-        self._current_output = output
+        if isinstance(execution, Exception):
+            raise execution
+        if output is not None:
+            self.written[OUTPUT_PATH] = output
         return execution
 
     def _read(self, path):
-        if self._current_output is None:
+        if path not in self.written:
             raise FileNotFoundError(path)
-        return self._current_output
+        return self.written[path]
 
     def kill(self):
         self.killed = True
@@ -252,6 +258,44 @@ class TestRunComputedColumns(unittest.TestCase):
             provenance = run_computed_columns(self.rows, self.specs)
         self.assertEqual(provenance["attempts"], 2)
         self.assertIn(OUTPUT_PATH, generate.call_args_list[1].kwargs["previous_error"])
+
+    def test_an_earlier_attempts_output_does_not_pass_for_a_later_ones(self):
+        """The first script wrote its output, then crashed. The repair ran
+        clean but wrote nothing: what it left is not an answer."""
+        stale = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.1}}})
+        fresh = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.569}}})
+        fake = FakeSandbox(
+            [
+                (FakeExecution(error=FakeError("ValueError", "late")), stale),
+                (FakeExecution(), None),
+                (FakeExecution(), fresh),
+            ]
+        )
+        scripts = iter(["crashes late", "writes nothing", "works"])
+        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
+            "app.helpers.compute_agent._generate_script",
+            side_effect=lambda **kwargs: next(scripts),
+        ):
+            provenance = run_computed_columns(self.rows, self.specs)
+
+        self.assertEqual((provenance["attempts"], provenance["script"]), (3, "works"))
+        self.assertEqual(self.rows[0].values["Accuracy fraction"].value, "0.569")
+
+    def test_a_script_that_runs_too_long_is_repaired(self):
+        output = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.569}}})
+        fake = FakeSandbox(
+            [(e2b.TimeoutException("timed out"), None), (FakeExecution(), output)]
+        )
+        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
+            "app.helpers.compute_agent._generate_script",
+            return_value="script",
+        ) as generate:
+            provenance = run_computed_columns(self.rows, self.specs)
+
+        self.assertEqual(provenance["attempts"], 2)
+        self.assertIn(
+            "did not finish", generate.call_args_list[1].kwargs["previous_error"]
+        )
 
     def test_unknown_paper_ids_warned_and_ignored(self):
         output = json.dumps(
