@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 from app.database.crud.paper_crud import PaperUpdate, paper_crud
 from app.database.models import Paper
 from app.helpers.citations import CitationFields, bibliographic_gaps, fields_from_paper
-from app.helpers.paper_search import extract_doi_from_url
+from app.helpers.paper_search import extract_doi_from_url, normalize_doi
 from app.helpers.parser import parse_publication_date
 from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
@@ -280,9 +280,21 @@ class MetadataRecoveryAgent(BaseLLMClient):
         source_url = findings.get("source_url")
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        doi = findings.get("doi")
-        if doi:
-            doi = extract_doi_from_url(doi) or doi
+        # A model asked for a DOI may answer with a placeholder or a landing
+        # page; only an actual DOI is kept.
+        doi = extract_doi_from_url(findings.get("doi") or "")
+        # A source naming another DOI than the paper's describes another
+        # paper, so none of what it says is this one's.
+        known = normalize_doi(paper.doi)  # type: ignore[arg-type]
+        if known and doi and normalize_doi(doi) != known:
+            steps.append(
+                CitationStep(
+                    kind="write_back",
+                    detail=f"Findings are for DOI {doi}, not this paper's {paper.doi}; not written back.",
+                    data=findings,
+                )
+            )
+            return {}
 
         publish_date = findings.get("publish_date")
         if publish_date:
