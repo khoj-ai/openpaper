@@ -53,6 +53,9 @@ HEARTBEAT_INTERVAL_SECONDS = (
     15  # Keep streaming connections alive during long operations
 )
 
+# How much of a multi-paper conversation each turn sees: its last 20 turns.
+MULTI_PAPER_HISTORY_MESSAGES = 40
+
 # The gathering loop's turns of tool calls, the most it reads of any one
 # result, and the most it reads in all (~37k tokens).
 EVIDENCE_MAX_TURNS = 5
@@ -176,6 +179,7 @@ class EvidenceOperations(BaseLLMClient):
                 db,
                 conversation_id=uuid.UUID(conversation_id),
                 current_user=current_user,
+                page_size=MULTI_PAPER_HISTORY_MESSAGES,
             )
             if conversation_id
             else []
