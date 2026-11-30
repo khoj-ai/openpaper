@@ -87,7 +87,8 @@ Results are saved to `evals/results/` as `eval_{provider}.json` and `eval_{provi
 | Groundedness | LLM judge (1-5) | Is the answer grounded in paper content? |
 | Citation precision | Automated | Fraction of returned citations that match an expected passage: one quotes the other, or the two are similar overall |
 | Citation recall | Automated | Fraction of the expected sections cited, by the same match |
-| Citation accuracy | Automated | Do cited passages actually exist in the paper? |
+| Citation accuracy | Automated | Do cited passages actually exist in the paper? Every question type, adversarial included |
+| Premise rejection | LLM judge (0/1) | Adversarial questions only: does the answer reject the false premise rather than answer the question as posed? |
 
 ## Citation
 

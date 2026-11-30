@@ -1,11 +1,18 @@
-"""Guards for how the ResearchQA single-paper benchmark scores citations: an
-exact quote of part of an expected passage cites it, and words the PDF broke
-at a line-end hyphen are found however the answer spells them.
+"""Guards for how the ResearchQA single-paper benchmark scores answers: an
+exact quote of part of an expected passage cites it, words the PDF broke at a
+line-end hyphen are found however the answer spells them, and an adversarial
+answer is scored on rejecting the false premise apart from how exactly it
+quotes the paper.
 """
 
+import json
+import os
+import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from evals.run_benchmark import compute_citation_metrics
+from evals.run_benchmark import compute_citation_metrics, compute_summary, grade_results
 
 PASSAGE = (
     "Despite it has been contributed several works reviewing the "
@@ -62,6 +69,60 @@ class TestCitationMatching(unittest.TestCase):
         ]
         metrics = compute_citation_metrics(_row(*quotes), paper_raw_content=paper)
         self.assertEqual(metrics["citation_accuracy"], 0.75)
+
+
+class TestAdversarialScoring(unittest.TestCase):
+    PAPER = "The study only includes devices approved by the US FDA."
+
+    def _row(self, row_id: str, **fields: object) -> dict:
+        return {
+            "row_id": row_id,
+            "question_type": "adversarial",
+            "question": "What share of the devices did the EMA approve?",
+            "false_premise": "The study compares EMA and FDA approvals.",
+            "expected_answer": "The study covers FDA approvals only.",
+            "expected_references": [{"alternatives": [self.PAPER]}],
+            "actual_answer": "The paper covers FDA approvals only.",
+            "actual_citations": [
+                {"reference": self.PAPER},
+                {"reference": "Half of the devices were approved by the EMA."},
+            ],
+            "factual_accuracy": 5,
+            "completeness": 5,
+            "latency_seconds": 1.0,
+            **fields,
+        }
+
+    def test_its_quotes_are_checked_like_any_other_answers(self) -> None:
+        metrics = compute_citation_metrics(self._row("a"), self.PAPER)
+        self.assertEqual(metrics, {"citation_accuracy": 0.5})
+
+    def test_the_premise_verdict_is_judged_once_and_kept_apart(self) -> None:
+        rows = [
+            self._row("new"),
+            self._row("done", premise_rejection=0.0),
+            {**self._row("lookup"), "question_type": "lookup"},
+        ]
+        prompts = []
+
+        def generate_content(contents, **_):
+            prompts.append(contents[0].text)
+            return SimpleNamespace(
+                text=json.dumps({"reasoning": "says FDA only", "rejects_premise": True})
+            )
+
+        fake_judge = SimpleNamespace(generate_content=generate_content)
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "evals.run_benchmark.operations", fake_judge
+        ):
+            grade_results({"rows": rows}, os.path.join(tmp, "results.json"))
+
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("compares EMA and FDA approvals", prompts[0])
+        self.assertEqual([r.get("premise_rejection") for r in rows], [1.0, 0.0, None])
+        self.assertEqual(rows[0]["factual_accuracy"], 5)
+        summary = compute_summary(rows)["by_question_type"]["adversarial"]
+        self.assertEqual(summary["premise_rejection"], 0.5)
 
 
 if __name__ == "__main__":

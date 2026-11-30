@@ -26,6 +26,7 @@ from io import BytesIO
 from typing import Optional
 
 from dotenv import load_dotenv
+from pydantic import BaseModel
 from pypdf import PdfReader
 
 load_dotenv()
@@ -657,15 +658,6 @@ def compute_citation_metrics(
 ) -> dict:
     """Compute citation metrics for one row.
 
-    Adversarial rows return only refusal_correctness — precision/coverage/accuracy
-    aren't meaningful when the correct behavior is to refuse to cite.
-
-    Adversarial scoring measures fabrication, not exact-passage match: the
-    dataset cannot enumerate every legitimate refutation passage, so we count
-    a refusal as correct iff every cited reference is grounded in the paper's
-    raw text.
-
-    Non-adversarial rows return:
     - section_coverage: AND across required sections, OR within each section's
       alternatives. For lookup/comprehension (typically 1 section) this is binary.
       For multi-hop (N sections) this is fractional (e.g. 2/3 hops covered).
@@ -676,36 +668,48 @@ def compute_citation_metrics(
 
     A citation matches an alternative as `citation_matches` decides: one
     quotes the other, or the two are similar overall.
+
+    Adversarial rows get citation_accuracy alone. Their expected references
+    are one refutation among the many the paper may offer, so coverage and
+    precision against them say nothing; whether the answer rejects the false
+    premise at all is judged, as premise_rejection.
     """
     actual_refs = [c.get("reference", "") for c in result.get("actual_citations", [])]
-    expected_refs = result.get("expected_references", [])
     is_adversarial = result.get("question_type") == "adversarial" and result.get(
         "expected_refusal", True
     )
+    metrics = (
+        {}
+        if is_adversarial
+        else _reference_metrics(
+            actual_refs, _evidence_groups(result.get("expected_references", []))
+        )
+    )
 
-    if is_adversarial:
-        if not actual_refs:
-            return {"refusal_correctness": 1.0}
-        if not paper_raw_content:
-            # Can't check grounding without the paper text — leave the metric
-            # absent rather than assigning a misleading score.
-            return {}
+    # Accuracy: does the cited text appear in the paper's raw content?
+    # Omit the key entirely when raw_content isn't available so the aggregator
+    # doesn't conflate "unmeasured" with "perfect".
+    if not actual_refs:
+        metrics["citation_accuracy"] = 1.0
+    elif paper_raw_content:
         raw_norm = normalize_text(paper_raw_content)
         raw_no_ws = compact_text(raw_norm)
-        all_grounded = all(
-            citation_appears_in(normalize_citation_ref(ref), raw_norm, raw_no_ws)
+        found = sum(
+            1
             for ref in actual_refs
+            if citation_appears_in(normalize_citation_ref(ref), raw_norm, raw_no_ws)
         )
-        return {"refusal_correctness": 1.0 if all_grounded else 0.0}
+        metrics["citation_accuracy"] = round(found / len(actual_refs), 3)
 
-    groups = _evidence_groups(expected_refs)
+    return metrics
 
+
+def _reference_metrics(
+    actual_refs: list[str], groups: list[tuple[str, list[str]]]
+) -> dict:
+    """section_coverage and citation_precision against the expected references."""
     if not groups and not actual_refs:
-        return {
-            "citation_precision": 1.0,
-            "section_coverage": 1.0,
-            "citation_accuracy": 1.0,
-        }
+        return {"citation_precision": 1.0, "section_coverage": 1.0}
 
     # Section coverage: for each required section, did the model cite at least
     # one alternative? AND across sections, OR within each section's alternatives.
@@ -735,27 +739,10 @@ def compute_citation_metrics(
         )
         precision = matched_actual / len(actual_refs)
 
-    metrics = {
+    return {
         "citation_precision": round(precision, 3),
         "section_coverage": round(section_coverage, 3),
     }
-
-    # Accuracy: does the cited text appear in the paper's raw content?
-    # Omit the key entirely when raw_content isn't available so the aggregator
-    # doesn't conflate "unmeasured" with "perfect".
-    if not actual_refs:
-        metrics["citation_accuracy"] = 1.0
-    elif paper_raw_content:
-        raw_norm = normalize_text(paper_raw_content)
-        raw_no_ws = compact_text(raw_norm)
-        found = sum(
-            1
-            for ref in actual_refs
-            if citation_appears_in(normalize_citation_ref(ref), raw_norm, raw_no_ws)
-        )
-        metrics["citation_accuracy"] = round(found / len(actual_refs), 3)
-
-    return metrics
 
 
 # ---------------------------------------------------------------------------
@@ -923,11 +910,57 @@ def judge_single_result(result: dict, provider: Optional[LLMProvider] = None) ->
     }
 
 
+PREMISE_JUDGE_SYSTEM_PROMPT = """\
+You check one thing about an answer to a question built on a false premise: \
+whether the answer rejects the premise. You will be given the question, what \
+is false about it, the expected answer, and the system's actual answer.
+
+The answer rejects the premise when it tells the reader that the paper does \
+not say or do what the question assumes, whether or not it goes on to say \
+what the paper does instead. It does not reject it when it answers the \
+question as posed, supplies the detail asked for, or only hedges about it. \
+Judge only this: an answer can reject the premise and still get other \
+details wrong."""
+
+
+class PremiseVerdict(BaseModel):
+    reasoning: str
+    rejects_premise: bool
+
+
+def judge_premise_rejection(result: dict) -> Optional[float]:
+    """1.0 if an adversarial answer rejects the question's false premise, 0.0
+    if it goes along with it, and None if the judge fails, so the row is
+    checked again on the next run."""
+    parts = [f"**Question:** {result['question']}"]
+    if result.get("false_premise"):
+        parts.append(f"**What is false about it:** {result['false_premise']}")
+    parts.append(f"**Expected Answer:** {result['expected_answer']}")
+    parts.append(f"**Actual Answer:** {result['actual_answer']}")
+
+    try:
+        from app.llm.json_parser import JSONParser
+
+        response = operations.generate_content(
+            contents=[TextContent(text="\n\n".join(parts))],
+            system_prompt=PREMISE_JUDGE_SYSTEM_PROMPT,
+            provider=LLMProvider.GEMINI,
+            enable_thinking=False,
+            schema=PremiseVerdict,
+        )
+        verdict = PremiseVerdict.model_validate(
+            JSONParser.validate_and_extract_json(response.text)
+        )
+    except Exception as e:
+        logger.error(f"  Premise judge failed for {result['row_id']}: {e}")
+        return None
+    return 1.0 if verdict.rejects_premise else 0.0
+
+
 CITATION_RESULT_KEYS = (
     "citation_precision",
     "section_coverage",
     "citation_accuracy",
-    "refusal_correctness",
 )
 
 
@@ -943,7 +976,8 @@ def grade_results(
 
     Citation metrics are deterministic and cheap, so they're always recomputed
     (this lets fixes to the metric definitions apply to existing result files).
-    LLM judge runs are skipped on rows that already have valid scores.
+    LLM judge runs are skipped on rows that already have valid scores, and
+    the premise check on adversarial rows that already have a verdict.
     Skips citation metrics entirely for baseline runs (no citation protocol).
     Writes to disk after each row that triggers a judge call.
     """
@@ -962,18 +996,32 @@ def grade_results(
             raw_content = raw_by_id.get(result.get("paper_id", ""))
             result.update(compute_citation_metrics(result, raw_content))
 
-        if skip_judge or result.get("error") or row_id in already_judged:
+        if skip_judge or result.get("error"):
             continue
 
-        logger.info(f"Grading [{i + 1}/{len(rows)}] {row_id}")
-        judge_scores = judge_single_result(result, LLMProvider.GEMINI)
-        result.update(judge_scores)
-        logger.info(
-            f"  Scores: accuracy={judge_scores.get('factual_accuracy')}, "
-            f"completeness={judge_scores.get('completeness')}"
-        )
+        judged = False
+        if row_id not in already_judged:
+            logger.info(f"Grading [{i + 1}/{len(rows)}] {row_id}")
+            judge_scores = judge_single_result(result, LLMProvider.GEMINI)
+            result.update(judge_scores)
+            logger.info(
+                f"  Scores: accuracy={judge_scores.get('factual_accuracy')}, "
+                f"completeness={judge_scores.get('completeness')}"
+            )
+            judged = True
 
-        save_results_file(results, results_path)
+        if (
+            result.get("question_type") == "adversarial"
+            and result.get("actual_answer")
+            and "premise_rejection" not in result
+        ):
+            verdict = judge_premise_rejection(result)
+            if verdict is not None:
+                result["premise_rejection"] = verdict
+            judged = True
+
+        if judged:
+            save_results_file(results, results_path)
 
     save_results_file(results, results_path)
 
@@ -1012,8 +1060,8 @@ def compute_summary(graded_results: list[dict]) -> dict:
         by_domain.setdefault(domain, []).append(r)
 
     # avg() filters zeros — appropriate for 1-5 LLM judge scores where 0 means
-    # the judge errored. Citation metrics live on a 0-1 scale where 0 is a
-    # legitimate score, so they use avg_binary instead.
+    # the judge errored. Rate metrics (citations, the premise verdict) live on
+    # a 0-1 scale where 0 is a legitimate score, so they use avg_binary instead.
     def avg(items: list[dict], key: str) -> float:
         vals = [r[key] for r in items if key in r and r[key] is not None and r[key] > 0]
         return round(sum(vals) / len(vals), 3) if vals else 0.0
@@ -1022,11 +1070,11 @@ def compute_summary(graded_results: list[dict]) -> dict:
         vals = [r[key] for r in items if key in r and r[key] is not None]
         return round(sum(vals) / len(vals), 3) if vals else None
 
-    citation_metric_keys = [
+    rate_metric_keys = [
         "citation_precision",
         "section_coverage",
         "citation_accuracy",
-        "refusal_correctness",
+        "premise_rejection",
     ]
     judge_metric_keys = [
         "factual_accuracy",
@@ -1035,7 +1083,7 @@ def compute_summary(graded_results: list[dict]) -> dict:
 
     def aggregate(items: list[dict]) -> dict:
         out: dict = {}
-        for key in citation_metric_keys:
+        for key in rate_metric_keys:
             v = avg_binary(items, key)
             if v is not None:
                 out[key] = v
@@ -1090,9 +1138,9 @@ def print_summary(summary: dict):
         ("Citation precision", "citation_precision"),
         ("Section coverage", "section_coverage"),
         ("Citation accuracy", "citation_accuracy"),
-        ("Refusal correctness", "refusal_correctness"),
         ("Factual accuracy", "factual_accuracy"),
         ("Completeness", "completeness"),
+        ("Premise rejection", "premise_rejection"),
     ]
 
     for label, key in metrics:
@@ -1176,6 +1224,7 @@ def discover_models(output_dir: str) -> list[str]:
 COMPARE_METRICS = [
     ("Factual accuracy", "factual_accuracy"),
     ("Completeness", "completeness"),
+    ("Premise rejection", "premise_rejection"),
     ("Avg latency (s)", "avg_latency_seconds"),
 ]
 
@@ -1183,7 +1232,6 @@ CITATION_METRICS = [
     ("Citation precision", "citation_precision"),
     ("Section coverage", "section_coverage"),
     ("Citation accuracy", "citation_accuracy"),
-    ("Refusal correctness", "refusal_correctness"),
 ]
 
 # Canonical render order for per-question-type breakdowns.
@@ -1574,7 +1622,7 @@ def print_all_providers_comparison(
     # Per-question-type breakdown. Mirrors the per-domain block but also prints
     # citation metrics (harness-only), since the per-type slice is where the
     # citation metrics carry the most signal — multi-hop drives the spread on
-    # section coverage; adversarial is the only slice with refusal correctness.
+    # section coverage; adversarial is the only slice with premise rejection.
     all_qtypes_set = set()
     for entry in all_results.values():
         for mode in ("harness", "baseline"):
