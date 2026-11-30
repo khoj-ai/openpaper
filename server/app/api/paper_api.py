@@ -456,7 +456,7 @@ async def update_paper_note(
 
 
 @paper_router.get("/conversation")
-async def get_mru_paper_conversation(
+def get_mru_paper_conversation(
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
