@@ -42,6 +42,7 @@ MAX_ATTEMPTS = 3
 
 TABLE_PATH = "/home/user/table.json"
 OUTPUT_PATH = "/home/user/output.json"
+SCRIPT_TIMEOUT_SECONDS = 120
 
 COMPUTE_SCRIPT_SYSTEM_PROMPT = """
 You write small, careful Python scripts that compute derived columns for a
@@ -99,7 +100,7 @@ Write the script now.
 """
 
 REPAIR_USER_MESSAGE = """
-Your previous script did not satisfy the contract.
+Your previous script for this task did not satisfy the contract.
 
 Previous script:
 ```python
@@ -173,22 +174,31 @@ def _generate_script(
     from app.llm.operations import operations
     from app.llm.provider import TextContent
 
-    if previous_script is None:
-        text = COMPUTE_SCRIPT_USER_MESSAGE.format(
-            table_path=TABLE_PATH,
-            input_columns=", ".join(input_columns),
-            spec_block=spec_block,
+    # A repair is asked after the task itself, so the fix is written against
+    # the columns and specs it has to satisfy.
+    contents = [
+        TextContent(
+            text=COMPUTE_SCRIPT_USER_MESSAGE.format(
+                table_path=TABLE_PATH,
+                input_columns=", ".join(input_columns),
+                spec_block=spec_block,
+            )
         )
-    else:
-        text = REPAIR_USER_MESSAGE.format(
-            script=previous_script,
-            error=previous_error,
-            table_path=TABLE_PATH,
-            output_path=OUTPUT_PATH,
+    ]
+    if previous_script is not None:
+        contents.append(
+            TextContent(
+                text=REPAIR_USER_MESSAGE.format(
+                    script=previous_script,
+                    error=previous_error,
+                    table_path=TABLE_PATH,
+                    output_path=OUTPUT_PATH,
+                )
+            )
         )
 
     response = operations.generate_content(
-        contents=[TextContent(text=text)],
+        contents=contents,
         system_prompt=COMPUTE_SCRIPT_SYSTEM_PROMPT.format(
             table_path=TABLE_PATH, output_path=OUTPUT_PATH
         ),
@@ -204,7 +214,16 @@ def _run_script_in_sandbox(
 ) -> tuple[Optional[Dict[str, Any]], str, Optional[str]]:
     """Run the script; return (parsed output, stdout, error). Exactly one of
     output/error is set."""
-    execution = sandbox.run_code(script, timeout=120)
+    from e2b import TimeoutException
+
+    # An earlier attempt's output, left behind by a script that failed after
+    # writing it, must not pass for this script's.
+    if sandbox.files.exists(OUTPUT_PATH):
+        sandbox.files.remove(OUTPUT_PATH)
+    try:
+        execution = sandbox.run_code(script, timeout=SCRIPT_TIMEOUT_SECONDS)
+    except TimeoutException:
+        return None, "", f"the script did not finish within {SCRIPT_TIMEOUT_SECONDS}s"
     stdout = "".join(execution.logs.stdout)
     if execution.error:
         return (

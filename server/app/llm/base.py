@@ -16,7 +16,8 @@ from app.llm.provider import (
     LLMResponse,
     MessageParam,
     StreamChunk,
-    ToolCallResult,
+    ToolChoice,
+    ToolTurn,
     make_provider,
     strict_json_schema,
 )
@@ -76,7 +77,8 @@ class BaseLLMClient:
         system_prompt: Optional[str] = None,
         history: Optional[List[Message]] = None,
         function_declarations: Optional[List[Dict]] = None,
-        tool_call_results: Optional[List[ToolCallResult]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         model_type: ModelType = ModelType.DEFAULT,
         enable_thinking: bool = True,
         schema: Optional[Union[Dict, type[BaseModel]]] = None,
@@ -111,7 +113,8 @@ class BaseLLMClient:
                         system_prompt=system_prompt,
                         history=history,
                         function_declarations=function_declarations,
-                        tool_call_results=tool_call_results,
+                        tool_turns=tool_turns,
+                        tool_choice=tool_choice,
                         model_type=model_type,
                         enable_thinking=enable_thinking,
                         schema=schema,
@@ -146,7 +149,8 @@ class BaseLLMClient:
         system_prompt: Optional[str],
         history: Optional[List[Message]],
         function_declarations: Optional[List[Dict]],
-        tool_call_results: Optional[List[ToolCallResult]],
+        tool_turns: Optional[List[ToolTurn]],
+        tool_choice: ToolChoice,
         model_type: ModelType,
         enable_thinking: bool,
         schema: Optional[Union[Dict, type[BaseModel]]],
@@ -162,18 +166,18 @@ class BaseLLMClient:
             if not isinstance(schema, dict):
                 schema = schema.model_json_schema()
             schema = strict_json_schema(schema)
-        # A tool call's replay state (a thought signature, encrypted reasoning)
-        # is only readable by the model that made it. Another model gets the
-        # calls and results alone: another provider rejects the state, and
-        # another model of the same provider ignores it.
-        if tool_call_results:
-            tool_call_results = [
+        # A turn's replay state (signed thinking, thought signatures, encrypted
+        # reasoning) is only readable by the model that made it. Another model
+        # gets the turn's text, calls and results alone: another provider
+        # rejects the state, and another model of the same provider ignores it.
+        if tool_turns:
+            tool_turns = [
                 (
-                    result
-                    if (result.provider, result.model) == (provider, model)
-                    else result.without_replay_state()
+                    turn
+                    if (turn.provider, turn.model) == (provider, model)
+                    else turn.without_replay()
                 )
-                for result in tool_call_results
+                for turn in tool_turns
             ]
         langfuse = get_client()
         langfuse.update_current_span(
@@ -181,7 +185,7 @@ class BaseLLMClient:
                 "contents": contents,
                 "system_prompt": system_prompt,
                 "history_length": len(history or []),
-                "tool_result_count": len(tool_call_results or []),
+                "tool_turn_count": len(tool_turns or []),
             },
             metadata={
                 "provider": provider,
@@ -197,7 +201,8 @@ class BaseLLMClient:
                 contents,
                 system_prompt=system_prompt,
                 function_declarations=function_declarations,
-                tool_call_results=tool_call_results,
+                tool_turns=tool_turns,
+                tool_choice=tool_choice,
                 history=history,
                 enable_thinking=enable_thinking,
                 schema=schema,

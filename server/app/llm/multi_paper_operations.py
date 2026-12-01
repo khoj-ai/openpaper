@@ -12,7 +12,7 @@ from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.models import Paper
 from app.llm.citation_handler import CitationHandler
-from app.llm.evidence_operations import EvidenceOperations
+from app.llm.evidence_operations import EvidenceOperations, in_roster_order
 from app.llm.json_parser import JSONParser
 from app.llm.model_config import ModelType
 from app.llm.prompts import (
@@ -72,7 +72,7 @@ class MultiPaperOperations(EvidenceOperations):
         )
 
         formatted_paper_options = {
-            str(paper.id): str(paper.title) for paper in all_papers
+            str(paper.id): str(paper.title) for paper in in_roster_order(all_papers)
         }
 
         logger.debug(f"Evidence gathered: {evidence_gathered.get_evidence_dict()}")

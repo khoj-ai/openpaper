@@ -26,6 +26,7 @@ from app.llm.chart_operations import ChartOperations
 from app.llm.chart_operations.extraction import _plan_screen as _real_plan_screen
 from app.llm.chart_operations.quantities import parse_quantity
 from app.llm.conversation_operations import DataTableOperations
+from app.llm.provider import LLMResponse
 from app.schemas.chart import ChartCalculation, ChartField, ChartPlan
 from app.schemas.responses import DataTableCellValue, ToolCall
 
@@ -2076,6 +2077,10 @@ class TestOnePaperIsReadOnce(unittest.TestCase):
         self.assertEqual(set(evidence), {"paper-1", "paper-2"})
 
 
+def reply(text: str = "", tool_calls: list[ToolCall] | None = None) -> LLMResponse:
+    return LLMResponse(text=text, model="m", provider="gemini", tool_calls=tool_calls)
+
+
 class TestTraceIsSpecific(unittest.TestCase):
     """The trace is how a reader audits an absence, so it has to say what was
     actually searched and found — not name the phases it went through."""
@@ -2084,7 +2089,7 @@ class TestTraceIsSpecific(unittest.TestCase):
         class Harness(DataTableOperations):
             def __init__(self):
                 self.responses = [
-                    SimpleNamespace(
+                    reply(
                         tool_calls=[
                             ToolCall(
                                 name="search_all_files",
@@ -2094,14 +2099,14 @@ class TestTraceIsSpecific(unittest.TestCase):
                         ],
                         text="",
                     ),
-                    SimpleNamespace(tool_calls=[], text="Reported per benchmark."),
+                    reply(text="Reported per benchmark."),
                 ]
 
             def generate_content(self, **_kwargs):
                 return self.responses.pop(0)
 
         with patch(
-            "app.llm.conversation_operations.search_all_files",
+            "app.llm.tools.file_tools.search_all_files",
             return_value={
                 "paper-1": ["7: Benchmark A uses 100 examples", "9: and 200 more"]
             },
@@ -2112,7 +2117,7 @@ class TestTraceIsSpecific(unittest.TestCase):
                 current_user=SimpleNamespace(),
                 db=SimpleNamespace(),
                 project_id="project-1",
-                system_prompt="round {n_round}/{max_rounds}",
+                system_prompt="Investigate.",
                 user_message="Investigate chart fields",
             )
 
@@ -2158,7 +2163,7 @@ class TestInvestigationHarness(unittest.TestCase):
         class Harness(DataTableOperations):
             def __init__(self):
                 self.responses = [
-                    SimpleNamespace(
+                    reply(
                         tool_calls=[
                             ToolCall(
                                 name="search_all_files",
@@ -2168,16 +2173,14 @@ class TestInvestigationHarness(unittest.TestCase):
                         ],
                         text="",
                     ),
-                    SimpleNamespace(
-                        tool_calls=[], text="The paper reports examples per benchmark."
-                    ),
+                    reply(text="The paper reports examples per benchmark."),
                 ]
 
             def generate_content(self, **_kwargs):
                 return self.responses.pop(0)
 
         with patch(
-            "app.llm.conversation_operations.search_all_files",
+            "app.llm.tools.file_tools.search_all_files",
             return_value={"paper-1": ["7: Benchmark A uses 100 examples"]},
         ):
             investigation = Harness().investigate_fields(
@@ -2186,7 +2189,7 @@ class TestInvestigationHarness(unittest.TestCase):
                 current_user=SimpleNamespace(),
                 db=SimpleNamespace(),
                 project_id="project-1",
-                system_prompt="round {n_round}/{max_rounds}",
+                system_prompt="Investigate.",
                 user_message="Investigate chart fields",
             )
 
@@ -2204,7 +2207,7 @@ class TestInvestigationHarness(unittest.TestCase):
         class Harness(ChartOperations, DataTableOperations):
             def __init__(self):
                 self.responses = [
-                    SimpleNamespace(
+                    reply(
                         tool_calls=[
                             ToolCall(
                                 name="search_all_files",
@@ -2214,16 +2217,14 @@ class TestInvestigationHarness(unittest.TestCase):
                         ],
                         text="",
                     ),
-                    SimpleNamespace(
-                        tool_calls=[], text="Only paper-1 reports examples."
-                    ),
+                    reply(text="Only paper-1 reports examples."),
                 ]
 
             def generate_content(self, **_kwargs):
                 return self.responses.pop(0)
 
         with patch(
-            "app.llm.conversation_operations.search_all_files",
+            "app.llm.tools.file_tools.search_all_files",
             return_value={"paper-1": ["7: Benchmark A uses 100 examples"]},
         ), patch(
             "app.llm.chart_operations.planning.read_file",
@@ -2239,6 +2240,35 @@ class TestInvestigationHarness(unittest.TestCase):
             )
 
         self.assertEqual(set(investigation.evidence), {"paper-1", "paper-2"})
+
+    def test_a_chat_chart_is_planned_from_the_investigators_whole_report(self):
+        """The planner chooses the axes from what the investigator found, so
+        a report cut short leaves it guessing at the measures it lost."""
+        report = "Most papers report accuracy per benchmark. " * 20 + "F1 is rare."
+
+        class Harness(ChartOperations, DataTableOperations):
+            def __init__(self):
+                self.prompts: list[str] = []
+                self.responses = [
+                    reply(text=report),
+                    reply(text='{"candidates": [], "clarification": "Which?"}'),
+                ]
+
+            def generate_content(self, contents, **_kwargs):
+                self.prompts.append(contents[0].text)
+                return self.responses.pop(0)
+
+        harness = Harness()
+        artifact, trace = harness.create_chart_artifact(
+            prompt="chart the scores",
+            papers=[("paper-1", "Paper one")],
+            current_user=SimpleNamespace(),
+            db=SimpleNamespace(),
+            project_id="project-1",
+        )
+
+        self.assertIsNone(artifact)
+        self.assertIn(report, harness.prompts[1])
 
     def test_sweep_falls_back_to_the_abstract_so_absence_is_evidenced(self):
         with patch(

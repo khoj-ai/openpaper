@@ -23,6 +23,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import openai
 from app.llm import utils
+from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelEntry, ModelType
 from app.llm.provider import (
@@ -166,6 +167,17 @@ def client_on(*chain: ModelEntry, **providers: ResponsesProvider) -> BaseLLMClie
     return client
 
 
+def search_loop(client: BaseLLMClient, **options: Any) -> AgentLoop:
+    return AgentLoop(
+        client,
+        system_prompt="Gather evidence.",
+        message=[TextContent(text="How accurate, fast and small is it?")],
+        tools=[AgentTool(TOOLS[0], lambda query: f"hits for {query}")],
+        max_turns=5,
+        **options,
+    )
+
+
 class ToolLoopTest(unittest.TestCase):
     def test_each_turn_is_replayed_with_its_own_reasoning(self):
         api = FakeResponsesAPI(
@@ -173,27 +185,17 @@ class ToolLoopTest(unittest.TestCase):
             response({**REASONING, "id": "rs_2"}, call("a", "memory")),
             response(message("All found.")),
         )
-        provider = openai_provider(api)
-        results = []
-        replies = []
-        for _ in range(3):
-            reply = provider.generate_content(
-                "gpt-6.1-terra",
-                [TextContent(text="How accurate, fast and small is it?")],
-                function_declarations=TOOLS,
-                tool_call_results=results or None,
-                reasoning_effort="high",
-                enable_thinking=True,
-            )
-            replies.append(reply)
-            results += [
-                c.with_result(f"hits for {c.args['query']}") for c in reply.tool_calls
-            ]
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.1-terra", "high"),
+            openai=openai_provider(api),
+        )
+        loop = search_loop(client, enable_thinking=True)
+        with patch("app.llm.base.track_event"):
+            loop.run_to_completion()
 
-        self.assertEqual(replies[0].thinking, "Search both terms.")
+        self.assertEqual(loop.reply, "All found.")
         # A null is an optional argument the model left out.
-        self.assertEqual(replies[0].tool_calls[0].args, {"query": "accuracy"})
-        self.assertEqual(replies[2].text, "All found.")
+        self.assertEqual(loop.turns[0].calls[0].args, {"query": "accuracy"})
         sent = api.requests[2]
         # Reasoning runs at the requested effort alongside the tools.
         self.assertEqual(
@@ -205,12 +207,12 @@ class ToolLoopTest(unittest.TestCase):
             (tool["strict"], tool["parameters"]["required"]),
             (True, ["query", "num_results"]),
         )
-        # The question, then each turn: its reasoning, its calls, their outputs.
-        # Call ids are made unique across turns.
+        # The system prompt, the question, then each turn: its reasoning, its
+        # calls, their outputs. Call ids are made unique across turns.
         items = sent["input"]
-        self.assertEqual(items[0]["role"], "user")
+        self.assertEqual([i["role"] for i in items[:2]], ["developer", "user"])
         self.assertEqual(
-            [(i["type"], i.get("id") or i["call_id"]) for i in items[1:]],
+            [(i["type"], i.get("id") or i["call_id"]) for i in items[2:]],
             [
                 ("reasoning", "rs_1"),
                 ("function_call", "call_0"),
@@ -222,8 +224,12 @@ class ToolLoopTest(unittest.TestCase):
                 ("function_call_output", "call_2"),
             ],
         )
-        self.assertEqual(items[1]["encrypted_content"], "opaque-reasoning")
-        self.assertEqual(items[5]["output"], "hits for latency")
+        self.assertEqual(items[2]["encrypted_content"], "opaque-reasoning")
+        self.assertEqual(items[6]["output"], "hits for latency")
+        # Each request extends the one before it unchanged.
+        self.assertEqual(
+            items[: len(api.requests[1]["input"])], api.requests[1]["input"]
+        )
 
     def test_replay_state_only_reaches_the_model_that_made_it(self):
         """The loop started on Meta, which went down mid-loop. Its encrypted
@@ -241,21 +247,18 @@ class ToolLoopTest(unittest.TestCase):
             meta=meta_provider(meta_api),
             openai=openai_provider(openai_api),
         )
+        loop = search_loop(client)
         with patch("app.llm.base.track_event"), patch("time.sleep"):
-            first = client.generate_content("q", function_declarations=TOOLS)
-            results = [c.with_result("hit") for c in first.tool_calls]
-            reply = client.generate_content(
-                "q", function_declarations=TOOLS, tool_call_results=results
-            )
+            loop.run_to_completion()
 
-        self.assertEqual(reply.provider, LLMProvider.OPENAI)
+        self.assertEqual(loop.reply, "answered")
         self.assertEqual(meta_api.requests[1]["input"][1]["type"], "reasoning")
         self.assertEqual(
-            [i["type"] for i in openai_api.requests[0]["input"][1:]],
+            [i["type"] for i in openai_api.requests[0]["input"][2:]],
             ["function_call", "function_call_output"],
         )
         # The loop's own copy is untouched, for when its model serves it again.
-        self.assertEqual(results[0].reasoning[0]["id"], "rs_1")
+        self.assertEqual(loop.turns[0].replay[0]["id"], "rs_1")
 
 
 class MalformedCallTest(unittest.TestCase):
@@ -280,16 +283,16 @@ class MalformedCallTest(unittest.TestCase):
         first = FakeResponsesAPI(response(self.BAD), response(call("b", "latency")))
         reply = self.generate(self.chain(first, FakeResponsesAPI()))
         self.assertEqual(
-            [(c.provider, c.args) for c in reply.tool_calls],
-            [("meta", {"query": "latency"})],
+            (reply.provider, [c.args for c in reply.tool_calls]),
+            ("meta", [{"query": "latency"}]),
         )
 
         first = FakeResponsesAPI(response(self.BAD), response(self.BAD))
         second = FakeResponsesAPI(response(call("c", "memory")))
         reply = self.generate(self.chain(first, second))
         self.assertEqual(
-            [(c.provider, c.args) for c in reply.tool_calls],
-            [(LLMProvider.OPENAI, {"query": "memory"})],
+            (reply.provider, [c.args for c in reply.tool_calls]),
+            (LLMProvider.OPENAI, [{"query": "memory"}]),
         )
         self.assertEqual(len(first.requests), 2)
 
@@ -592,10 +595,7 @@ class StrictSchemaTest(unittest.TestCase):
         from app.llm.conversation_operations import DataTableSchemaProposal
         from app.llm.evidence_operations import KEYWORD_EXTRACTION_SCHEMA
         from app.schemas.chart import ChartPlanCandidates, ChartScope
-        from app.schemas.message import (
-            EvidenceSummaryResponse,
-            ToolResultCompactionResponse,
-        )
+        from app.schemas.message import EvidenceSummaryResponse
         from app.schemas.responses import AudioOverviewForLLM
 
         schemas = {
@@ -603,7 +603,6 @@ class StrictSchemaTest(unittest.TestCase):
             "data table proposal": DataTableSchemaProposal.model_json_schema(),
             "citation extraction": CITATION_EXTRACTION_SCHEMA,
             "keyword extraction": KEYWORD_EXTRACTION_SCHEMA,
-            "tool result compaction": ToolResultCompactionResponse,
             "evidence compaction": EvidenceSummaryResponse,
             "chart scope": ChartScope.model_json_schema(),
             "chart plans": ChartPlanCandidates.model_json_schema(),
@@ -628,8 +627,7 @@ class StrictSchemaTest(unittest.TestCase):
     def test_every_tool_is_sent_strict(self):
         from app.llm.chart_agent import create_chart_function
         from app.llm.citation_agent import find_citation_function
-        from app.llm.citation_recovery import submit_findings_function
-        from app.llm.tools import file_tools, meta_tools, web_tools
+        from app.llm.tools import file_tools, web_tools
 
         tools = [
             file_tools.read_file_function,
@@ -637,10 +635,8 @@ class StrictSchemaTest(unittest.TestCase):
             file_tools.view_file_function,
             file_tools.read_abstract_function,
             file_tools.search_all_files_function,
-            meta_tools.stop_function,
             web_tools.web_search_function,
             web_tools.web_fetch_function,
-            submit_findings_function,
             find_citation_function,
             create_chart_function,
         ]

@@ -1,8 +1,8 @@
 """Agentic recovery of missing paper metadata.
 
 A small LLM loop that runs `web_search` (Exa) + `web_fetch` (Firecrawl) over
-a paper's bibliographic details, falls back to a forced structured-output
-extraction, and writes back any null fields it can confidently fill (with
+a paper's bibliographic details, a structured-output extraction of what it
+found, and a write-back of any null fields it can confidently fill (with
 field_provenance). Reusable from any codepath that already has a Paper row
 (chat, post-upload background, backfill).
 
@@ -19,8 +19,9 @@ from typing import Any, Dict, Optional
 from app.database.crud.paper_crud import PaperUpdate, paper_crud
 from app.database.models import Paper
 from app.helpers.citations import CitationFields, bibliographic_gaps, fields_from_paper
-from app.helpers.paper_search import extract_doi_from_url
+from app.helpers.paper_search import extract_doi_from_url, normalize_doi
 from app.helpers.parser import parse_publication_date
+from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelType
 from app.llm.tools.web_tools import (
@@ -30,16 +31,19 @@ from app.llm.tools.web_tools import (
     web_search_function,
 )
 from app.schemas.citation import CitationStep
-from app.schemas.responses import TextContent, ToolCallResult
+from app.schemas.responses import TextContent
 from app.schemas.user import CurrentUser
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
 CONFIDENCE_THRESHOLD = 0.7
-MAX_WEB_ITERATIONS = 3
+# Model calls in the web loop: up to three rounds of searching, then its reply.
+MAX_WEB_TURNS = 4
+# Kept small, since the extraction reads all of it.
+WEB_RESULTS_BUDGET_CHARS = 40_000
 
-# JSON schema for the forced extraction backstop. Strict mode (OpenAI)
+# JSON schema for the extraction of what the web loop found. Strict mode (OpenAI)
 # requires every property to be in `required` AND additionalProperties=false; we
 # preserve the honest "couldn't find this" semantics by making the metadata
 # fields nullable — the model must mention each key but can set it to null.
@@ -72,48 +76,11 @@ RECOVERY_SYSTEM_PROMPT = (
     "search result snippet is not enough. Critically verify that a source "
     "describes THE SAME paper by matching its title and authors.\n\n"
     "Be decisive and efficient — you usually need only ONE or TWO searches. As "
-    "soon as a result reveals the venue/publisher/DOI, STOP searching and call "
-    "submit_findings; do not keep searching for perfection. You have a strict, "
-    "small number of steps. Always finish by calling submit_findings exactly "
-    "once: include the fields you are confident about with an honest confidence "
-    "score, or a low confidence score if you could not determine them."
+    "soon as a result reveals the venue/publisher/DOI, stop searching and reply; "
+    "do not keep searching for perfection. Reply with the fields you found, "
+    "the URL each came from, and how sure you are that they belong to THIS "
+    "paper, or say what you could not determine."
 )
-
-submit_findings_function = {
-    "name": "submit_findings",
-    "description": (
-        "Report the bibliographic fields you found for this paper. Provide only "
-        "fields you are confident about; omit unknown ones. Call this exactly "
-        "once when you are done."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "journal": {
-                "type": "string",
-                "description": "The journal or publication venue name.",
-            },
-            "publisher": {"type": "string", "description": "The publisher name."},
-            "doi": {
-                "type": "string",
-                "description": "The DOI identifier (no URL prefix).",
-            },
-            "publish_date": {
-                "type": "string",
-                "description": "Publication date as YYYY-MM-DD or YYYY.",
-            },
-            "confidence": {
-                "type": "number",
-                "description": "Confidence from 0.0 to 1.0 that these values are correct for THIS paper.",
-            },
-            "source_url": {
-                "type": "string",
-                "description": "The URL these values were taken from.",
-            },
-        },
-        "required": ["confidence"],
-    },
-}
 
 
 class MetadataRecoveryAgent(BaseLLMClient):
@@ -174,7 +141,7 @@ class MetadataRecoveryAgent(BaseLLMClient):
             f"- Publisher: {fields.publisher or 'unknown'}\n\n"
             f"Specifically needed: {', '.join(missing)}.\n"
             "Search for the paper, verify the source matches its title and "
-            "authors, then call submit_findings."
+            "authors, then reply with what you found."
         )
 
     def _run_web_loop(
@@ -183,117 +150,75 @@ class MetadataRecoveryAgent(BaseLLMClient):
         missing: list[str],
         steps: list[CitationStep],
     ) -> Optional[dict[str, Any]]:
-        function_declarations = [
-            web_search_function,
-            web_fetch_function,
-            submit_findings_function,
-        ]
-        function_maps = {"web_search": web_search, "web_fetch": web_fetch}
-        user_msg = self._describe_task(fields, missing)
-        tool_call_results: list[ToolCallResult] = []
-        prev_queries: set[str] = set()
-
-        for _ in range(MAX_WEB_ITERATIONS):
-            try:
-                resp = self.generate_content(
-                    system_prompt=RECOVERY_SYSTEM_PROMPT,
-                    contents=[TextContent(text=user_msg)],
-                    function_declarations=function_declarations,
-                    tool_call_results=tool_call_results or None,
-                    model_type=ModelType.DEFAULT,
-                    enable_thinking=True,
-                )
-            except Exception:
-                logger.exception("Citation web loop LLM call failed")
-                break
-
-            if resp.thinking:
-                steps.append(CitationStep(kind="thinking", detail=resp.thinking[:500]))
-
-            if not resp.tool_calls:
-                break
-
-            submitted: Optional[dict[str, Any]] = None
-            for call in resp.tool_calls:
-                name = (call.name or "").lower()
-                args = call.args or {}
-
-                if name == "submit_findings":
-                    submitted = args
-                    steps.append(
-                        CitationStep(
-                            kind="submit",
-                            detail="Agent submitted findings.",
-                            data=args,
-                        )
-                    )
-                    continue
-
-                if name not in function_maps:
-                    continue
-
-                # Canonicalize args so semantically identical calls dedup
-                # regardless of key ordering or whitespace from the model.
-                try:
-                    args_key = json.dumps(args, sort_keys=True, default=str)
-                except (TypeError, ValueError):
-                    args_key = str(args)
-                dedup_key = f"{name}:{args_key}"
-                if dedup_key in prev_queries:
-                    continue
-                prev_queries.add(dedup_key)
-
-                try:
-                    result = function_maps[name](**args)
-                except Exception as e:
-                    logger.warning("Citation tool %s failed: %s", name, e)
-                    result = f"Error: {e}"
-
-                if name == "web_search":
+        def traced(declaration: dict[str, Any], fn: Any) -> AgentTool:
+            def run(**args: Any) -> Any:
+                result = fn(**args)
+                if declaration["name"] == "web_search":
                     steps.append(
                         CitationStep(
                             kind="web_search",
                             detail=f"Searched: {args.get('query', '')}",
-                            data={
-                                "results": result if isinstance(result, list) else None
-                            },
+                            data={"results": result},
                         )
                     )
                 else:
                     steps.append(
                         CitationStep(
-                            kind="web_fetch",
-                            detail=f"Fetched: {args.get('url', '')}",
+                            kind="web_fetch", detail=f"Fetched: {args.get('url', '')}"
                         )
                     )
+                return result
 
-                tool_call_results.append(call.with_result(result))
+            return AgentTool(declaration, run)
 
-            if submitted is not None:
-                return submitted
+        loop = AgentLoop(
+            self,
+            system_prompt=RECOVERY_SYSTEM_PROMPT,
+            message=[TextContent(text=self._describe_task(fields, missing))],
+            tools=[
+                traced(web_search_function, web_search),
+                traced(web_fetch_function, web_fetch),
+            ],
+            model_type=ModelType.DEFAULT,
+            enable_thinking=True,
+            max_turns=MAX_WEB_TURNS,
+            budget_chars=WEB_RESULTS_BUDGET_CHARS,
+        )
+        try:
+            while not loop.done:
+                calls = loop.next()
+                if loop.response and loop.response.thinking:
+                    steps.append(
+                        CitationStep(
+                            kind="thinking", detail=loop.response.thinking[:500]
+                        )
+                    )
+                if calls:
+                    loop.record([loop.run(call) for call in calls])
+        except Exception:
+            # What was gathered before the failure is still worth extracting.
+            logger.exception("Citation web loop LLM call failed")
 
-        # The model rarely calls submit_findings on its own, so back-stop with a
-        # forced structured extraction over everything gathered.
-        return self._extract_findings(fields, missing, tool_call_results, steps)
+        return self._extract_findings(fields, missing, loop, steps)
 
     def _extract_findings(
         self,
         fields: CitationFields,
         missing: list[str],
-        tool_call_results: list[ToolCallResult],
+        loop: AgentLoop,
         steps: list[CitationStep],
     ) -> Optional[dict[str, Any]]:
-        """Forced structured extraction of citation fields from gathered sources."""
-        if not tool_call_results:
+        """Structured extraction of the citation fields from the agent's reply
+        and the sources it read."""
+        notes = [
+            f"[{call.name} {call.args}]\n{result}"
+            for turn in loop.turns
+            for call, result in zip(turn.calls, turn.results)
+        ]
+        if not notes:
             return None
-
-        context_chunks = []
-        for r in tool_call_results:
-            value = r.result
-            if not isinstance(value, str):
-                value = json.dumps(value, default=str)
-            context_chunks.append(f"[{r.name} {r.args}]\n{value[:1500]}")
-        context = "\n\n".join(context_chunks)[:6000]
+        if loop.reply:
+            notes.insert(0, f"[the researcher's conclusion]\n{loop.reply}")
 
         authors = ", ".join(fields.authors) if fields.authors else "unknown"
         prompt = (
@@ -304,7 +229,7 @@ class MetadataRecoveryAgent(BaseLLMClient):
             f"Title: {fields.title or 'unknown'}\n"
             f"Authors: {authors}\n"
             f"Fields needed: {', '.join(missing)}.\n\n"
-            f"Research notes:\n{context}"
+            "Research notes:\n" + "\n\n".join(notes)
         )
         try:
             resp = self.generate_content(
@@ -355,9 +280,21 @@ class MetadataRecoveryAgent(BaseLLMClient):
         source_url = findings.get("source_url")
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        doi = findings.get("doi")
-        if doi:
-            doi = extract_doi_from_url(doi) or doi
+        # A model asked for a DOI may answer with a placeholder or a landing
+        # page; only an actual DOI is kept.
+        doi = extract_doi_from_url(findings.get("doi") or "")
+        # A source naming another DOI than the paper's describes another
+        # paper, so none of what it says is this one's.
+        known = normalize_doi(paper.doi)  # type: ignore[arg-type]
+        if known and doi and normalize_doi(doi) != known:
+            steps.append(
+                CitationStep(
+                    kind="write_back",
+                    detail=f"Findings are for DOI {doi}, not this paper's {paper.doi}; not written back.",
+                    data=findings,
+                )
+            )
+            return {}
 
         publish_date = findings.get("publish_date")
         if publish_date:

@@ -120,19 +120,18 @@ class ChartOperations(ChartPlanning, ChartExtracting):
             status.extend(investigation.trace.get("status_messages", []))
 
         if plan is None:
-            absorb(
-                self.investigate_chart_fields(
-                    prompt=prompt,
-                    papers=papers,
-                    current_user=current_user,
-                    db=db,
-                    project_id=project_id,
-                )
+            discovery = self.investigate_chart_fields(
+                prompt=prompt,
+                papers=papers,
+                current_user=current_user,
+                db=db,
+                project_id=project_id,
             )
+            absorb(discovery)
             proposal = self.propose_chart_plan(
                 prompt,
                 papers,
-                "\n\n".join(status),
+                discovery.findings,
                 conversation_id=conversation_id,
                 current_user=current_user,
                 db=db,

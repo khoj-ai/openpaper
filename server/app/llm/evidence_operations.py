@@ -2,11 +2,9 @@ import asyncio
 import contextvars
 import json
 import logging
-import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional, Sequence, Union
 
 from app.database.crud.message_crud import message_crud
@@ -14,7 +12,9 @@ from app.database.crud.paper_crud import paper_crud
 from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
+from app.database.models import Paper
 from app.database.telemetry import track_event
+from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
 from app.llm.chart_agent import (
     ChartRequest,
@@ -29,48 +29,35 @@ from app.llm.prompts import (
     EVIDENCE_GATHERING_MESSAGE,
     EVIDENCE_GATHERING_SYSTEM_PROMPT,
     KEYWORD_EXTRACTION_PROMPT,
-    TOOL_RESULT_COMPACTION_PROMPT,
     format_scope,
 )
 from app.llm.provider import TextContent
-from app.llm.tools.file_tools import (
-    read_abstract,
-    read_abstract_function,
-    read_file,
-    read_file_function,
-    search_all_files,
-    search_all_files_function,
-    search_file,
-    search_file_function,
-    view_file,
-    view_file_function,
-)
-from app.llm.tools.meta_tools import stop_function
+from app.llm.tools.file_tools import paper_tools, search_all_files
 from app.schemas.citation import CitationResult
 from app.schemas.message import (
     EvidenceCollection,
     EvidenceSummaryResponse,
     OriginalSnippet,
-    ToolResultCompactionResponse,
 )
+from app.schemas.responses import ToolCall
 from app.schemas.user import CurrentUser
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-# Gemini 3 supports 1M token input (~4M chars). We set conservative limits to leave room for
-# system prompts, history, and responses while keeping costs/latency reasonable.
-# At ~4 chars/token: 150k chars ≈ 37.5k tokens, 400k chars ≈ 100k tokens
-CONTENT_LIMIT_EVIDENCE_GATHERING = (
-    150000  # Character limit for tool results during evidence gathering
-)
-CONTENT_LIMIT_CHAT_EVIDENCE = (
-    300000  # Character limit for evidence in chat response prompt
-)
+# Character limit for evidence in the chat response prompt (~75k tokens), past
+# which the evidence is compacted.
+CONTENT_LIMIT_CHAT_EVIDENCE = 300000
 HEARTBEAT_INTERVAL_SECONDS = (
     15  # Keep streaming connections alive during long operations
 )
+
+# The gathering loop's turns of tool calls, the most it reads of any one
+# result, and the most it reads in all (~37k tokens).
+EVIDENCE_MAX_TURNS = 5
+EVIDENCE_RESULT_CHARS = 50_000
+EVIDENCE_BUDGET_CHARS = 150_000
 
 _tool_executor = ThreadPoolExecutor(max_workers=4)
 
@@ -95,6 +82,13 @@ KEYWORD_EXTRACTION_SCHEMA = {
 }
 
 
+def in_roster_order(papers: Sequence[Paper]) -> List[Paper]:
+    """Papers in the order a prompt lists them. The roster is part of a
+    system prompt each turn of a conversation shares, so it must not reorder
+    when a paper is edited, or the cached prompt is lost."""
+    return sorted(papers, key=lambda paper: (paper.created_at, str(paper.id)))
+
+
 def _summarize_citation(result: CitationResult) -> str:
     """A compact, text summary of a citation result for the answer model.
 
@@ -111,6 +105,54 @@ def _summarize_citation(result: CitationResult) -> str:
         "This citation is delivered to the user separately; do not write out a "
         "formatted citation string in your answer."
     )
+
+
+def _collecting(
+    tool: AgentTool, collection: EvidenceCollection, roster: Mapping[str, Any]
+) -> AgentTool:
+    """The tool, recording what it finds in the turn's evidence. A citation
+    and a queued chart are outcomes rather than evidence: they are kept aside
+    for the user, and the model is told what happened."""
+
+    def run(**args: Any) -> Any:
+        paper_id = args.get("paper_id")
+        if paper_id and paper_id not in roster:
+            raise ValueError(f"Paper ID {paper_id} not found")
+        result = tool.run(**args)
+        if isinstance(result, ChartRequest):
+            if result.job:
+                collection.add_chart_job(result.job)
+            return result.summary
+        if isinstance(result, CitationResult):
+            collection.add_artifact(result)
+            return _summarize_citation(result)
+        if isinstance(result, dict):
+            for found_in, lines in result.items():
+                collection.add_evidence(found_in, lines, preserve_line_numbers=True)
+        elif paper_id and isinstance(result, (str, list)):
+            collection.add_evidence(
+                paper_id,
+                result,
+                preserve_line_numbers=tool.name == "search_file",
+            )
+        return result
+
+    return AgentTool(tool.declaration, run)
+
+
+async def _heartbeats(
+    future: "asyncio.Future[Any]", status: str
+) -> AsyncGenerator[Dict[str, str], None]:
+    """Repeats a status until the future is done, so the stream stays alive
+    through a slow tool."""
+    while True:
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(future), timeout=HEARTBEAT_INTERVAL_SECONDS
+            )
+            return
+        except asyncio.TimeoutError:
+            yield {"type": "status", "content": status}
 
 
 class EvidenceOperations(BaseLLMClient):
@@ -133,14 +175,6 @@ class EvidenceOperations(BaseLLMClient):
         This function will interact with the LLM to gather relevant information
         and citations from the user's knowledge base.
         """
-        from app.llm.citation_handler import CitationHandler
-
-        user_citations = (
-            CitationHandler.convert_references_to_citations(user_references)
-            if user_references
-            else None
-        )
-
         conversation_history = (
             message_crud.get_conversation_messages(
                 db,
@@ -153,9 +187,6 @@ class EvidenceOperations(BaseLLMClient):
 
         # Initialize evidence collection
         evidence_collection = EvidenceCollection()
-
-        n_iterations = 0
-        max_iterations = 4
 
         project_title: Optional[str] = None
         if project_id:
@@ -175,7 +206,7 @@ class EvidenceOperations(BaseLLMClient):
         # @-mention scoping: hard-limit the available papers to the mentioned
         # set. Withholding out-of-scope papers from formatted_paper_options
         # means the model is never offered them, and the per-paper tools reject
-        # any id that isn't listed here (see the guard in the tool-call loop).
+        # any id that isn't listed here (see _collecting).
         if restrict_to_paper_ids is not None:
             allowed_ids = set(restrict_to_paper_ids)
             all_papers = [paper for paper in all_papers if str(paper.id) in allowed_ids]
@@ -201,281 +232,110 @@ class EvidenceOperations(BaseLLMClient):
                 "authors": paper.authors,
                 "published": paper.publish_date,
             }
-            for paper in all_papers
+            for paper in in_roster_order(all_papers)
         }
 
-        function_declarations = [
-            read_file_function,
-            search_file_function,
-            view_file_function,
-            read_abstract_function,
-            search_all_files_function,
-            find_citation_function,
-            stop_function,
+        context: Dict[str, Any] = dict(
+            current_user=current_user,
+            db=db,
+            project_id=project_id,
+            restrict_to_paper_ids=restrict_to_paper_ids,
+        )
+        tools = [
+            *paper_tools(**context),
+            AgentTool.bind(find_citation_function, run_find_citation, **context),
         ]
-
-        function_maps = {
-            "read_file": read_file,
-            "search_file": search_file,
-            "view_file": view_file,
-            "read_abstract": read_abstract,
-            "search_all_files": search_all_files,
-            "find_citation": run_find_citation,
-            "stop": lambda: None,
-        }
-
         # Charts are offered only inside a project, because a generation job is
         # a row against one. Withholding the declaration rather than refusing
         # the call keeps a library-wide thread from spending a turn on a tool
-        # that could never have worked.
+        # that could never have worked. The roster and the thread are bound
+        # here rather than passed with the other tool arguments: they are
+        # context, not something the model chooses.
         if project_id:
-            chart_roster = [
-                (paper_id, str(options.get("title") or "Untitled"))
-                for paper_id, options in formatted_paper_options.items()
-            ]
-            function_declarations.insert(-1, create_chart_function)
-            # The roster and the thread are bound here rather than passed with
-            # the other tool arguments: they are context, not something the
-            # model chooses, and every other tool would have to accept them.
-            function_maps["create_chart_artifact"] = partial(
-                run_create_chart_artifact,
-                conversation_id=conversation_id,
-                roster=chart_roster,
+            tools.append(
+                AgentTool.bind(
+                    create_chart_function,
+                    run_create_chart_artifact,
+                    conversation_id=conversation_id,
+                    roster=[
+                        (paper_id, str(options.get("title") or "Untitled"))
+                        for paper_id, options in formatted_paper_options.items()
+                    ],
+                    **context,
+                )
             )
 
-        prev_queries = set()
-        should_stop = False
-
-        while n_iterations < max_iterations and not should_stop:
-            n_iterations += 1
-
-            # If tool call results are very large, compact them to avoid context overflow
-            tool_results_size = evidence_collection.get_tool_results_size()
-
-            if tool_results_size > CONTENT_LIMIT_EVIDENCE_GATHERING:
-                yield {
-                    "type": "status",
-                    "content": "Gathered a lot of data. Compacting tool results...",
-                }
-                logger.info(
-                    f"Tool results size exceeded {CONTENT_LIMIT_EVIDENCE_GATHERING} "
-                    f"characters ({tool_results_size}), compacting."
-                )
-                await self.compact_tool_call_results(
-                    evidence_collection, question, current_user
-                )
-
-            evidence_gathering_prompt = EVIDENCE_GATHERING_SYSTEM_PROMPT.format(
+        loop = AgentLoop(
+            self,
+            system_prompt=EVIDENCE_GATHERING_SYSTEM_PROMPT.format(
                 scope=scope,
                 available_papers=formatted_paper_options,
-                n_iteration=n_iterations,
-                max_iterations=max_iterations,
+            ),
+            message=[
+                TextContent(text=EVIDENCE_GATHERING_MESSAGE.format(question=question))
+            ],
+            tools=[
+                _collecting(tool, evidence_collection, formatted_paper_options)
+                for tool in tools
+            ],
+            history=conversation_history,
+            model_type=ModelType.FAST,
+            enable_thinking=True,
+            max_turns=EVIDENCE_MAX_TURNS,
+            wants_reply=False,
+            result_chars=EVIDENCE_RESULT_CHARS,
+            budget_chars=EVIDENCE_BUDGET_CHARS,
+        )
+        corpus_name = project_title or "your library"
+
+        def describe(call: ToolCall) -> str:
+            if call.name == "create_chart_artifact":
+                return f"Initiated chart creation for - {corpus_name}"
+            paper_id = call.args.get("paper_id")
+            target = (
+                formatted_paper_options.get(str(paper_id), {}).get("title", corpus_name)
+                if paper_id
+                else corpus_name
             )
+            query = call.args.get("query")
+            display_query = f" '{query}'" if query else ""
+            return f"{call.name.replace('_', ' ').title()} - {target}{display_query}"
 
-            formatted_prompt = EVIDENCE_GATHERING_MESSAGE.format(
-                question=question,
-            )
-
-            message_content = [
-                TextContent(text=formatted_prompt),
-            ]
-
+        while not loop.done:
             yield {
                 "type": "status",
-                "content": f"Reviewing collected evidence (iteration {n_iterations}/{max_iterations})...",
+                "content": (
+                    "Reviewing collected evidence "
+                    f"(iteration {len(loop.turns) + 1}/{EVIDENCE_MAX_TURNS})..."
+                ),
             }
-
-            # Get tool call results from previous iterations
-            tool_call_results = (
-                evidence_collection.get_tool_call_results()
-                if evidence_collection.has_previous_tool_calls()
-                else None
-            )
-
-            llm_response = await asyncio.to_thread(
-                self.generate_content,
-                system_prompt=evidence_gathering_prompt,
-                history=conversation_history,
-                contents=message_content,
-                model_type=ModelType.FAST,
-                function_declarations=function_declarations,
-                tool_call_results=tool_call_results,
-                enable_thinking=True,
-            )
-
-            if len(llm_response.tool_calls) == 0:
-                logger.info(
-                    "No tool calls returned from LLM, ending evidence gathering."
-                )
-                break
-
-            for fn_selected in llm_response.tool_calls:
+            calls = await asyncio.to_thread(loop.next)
+            results = []
+            for call in calls:
                 start_time = time.time()
-
-                fn_name_raw = fn_selected.name
-                fn_name = fn_name_raw.lower() if fn_name_raw else fn_name_raw
-                fn_args = fn_selected.args
-
-                if fn_name == "stop":
-                    logger.info(
-                        "Received STOP signal from LLM. Will stop after processing "
-                        "remaining tool calls in this batch."
-                    )
-                    should_stop = True
-                    continue
-
-                if f"{fn_name}:{fn_args}" in prev_queries:
-                    logger.info(
-                        f"Function call {fn_name} with args {fn_args} has already "
-                        "been made, skipping to avoid repetition."
-                    )
-                    continue
-
-                prev_queries.add(f"{fn_name}:{fn_args}")
-                evidence_collection.add_tool_call(fn_selected)
-
-                if fn_name in function_maps:
-                    try:
-                        paper_id_arg = fn_args.get("paper_id")
-                        query_arg = fn_args.get("query")
-                        # Status line naming scope
-                        corpus_name = project_title or "your library"
-                        paper_name = (
-                            formatted_paper_options.get(str(paper_id_arg), {}).get(
-                                "title", corpus_name
-                            )
-                            if paper_id_arg
-                            else corpus_name
-                        )
-
-                        if paper_id_arg and paper_id_arg not in formatted_paper_options:
-                            logger.warning(
-                                f"Paper ID {paper_id_arg} not found in available papers."
-                            )
-                            evidence_collection.add_tool_call_result(
-                                fn_selected, f"Error: Paper ID {paper_id_arg} not found"
-                            )
-                            continue
-
-                        display_query = f" '{query_arg}'" if query_arg else ""
-                        pretty_fn_name = fn_name.replace("_", " ").title()
-
-                        yield {
-                            "type": "status",
-                            "content": (
-                                f"Initiated chart creation for - {project_title or 'your library'}"
-                                if fn_name == "create_chart_artifact"
-                                else f"{pretty_fn_name} - {paper_name}{display_query}"
-                            ),
-                        }
-
-                        logger.debug(f"Thinking process - {llm_response.thinking}")
-
-                        # Run the tool call in a thread so we can yield
-                        # heartbeats and keep the streaming connection alive.
-                        def _run_tool(_fn=function_maps[fn_name], _args=fn_args):
-                            return _fn(
-                                **_args,
-                                current_user=current_user,
-                                project_id=project_id,
-                                restrict_to_paper_ids=restrict_to_paper_ids,
-                                db=db,
-                            )
-
-                        # Run in this context, so LLM calls a tool makes count
-                        # towards the turn's usage meter.
-                        loop = asyncio.get_event_loop()
-                        future = loop.run_in_executor(
-                            _tool_executor, contextvars.copy_context().run, _run_tool
-                        )
-
-                        while True:
-                            try:
-                                result = await asyncio.wait_for(
-                                    asyncio.shield(future),
-                                    timeout=HEARTBEAT_INTERVAL_SECONDS,
-                                )
-                                break
-                            except asyncio.TimeoutError:
-                                yield {
-                                    "type": "status",
-                                    "content": f"{pretty_fn_name} - {paper_name}{display_query}",
-                                }
-
-                        if fn_name == "create_chart_artifact" and isinstance(
-                            result, ChartRequest
-                        ):
-                            # Nothing is charted yet — a job was queued. The
-                            # model gets the acknowledgement so it can write an
-                            # answer around a chart it will never see, and the
-                            # job travels out for the caller to dispatch.
-                            if result.job:
-                                evidence_collection.add_chart_job(result.job)
-                            evidence_collection.add_tool_call_result(
-                                fn_selected, result.summary
-                            )
-                        elif fn_name == "find_citation" and isinstance(
-                            result, CitationResult
-                        ):
-                            # Citations are first-party artifacts (rendered as a
-                            # card client-side), not evidence. Capture the
-                            # structured result and feed the model a short
-                            # summary so it can reference but not re-paste it.
-                            evidence_collection.add_artifact(result)
-                            evidence_collection.add_tool_call_result(
-                                fn_selected, _summarize_citation(result)
-                            )
-                        else:
-                            evidence_collection.add_tool_call_result(
-                                fn_selected, result
-                            )
-
-                            preserve_line_numbers = fn_name in [
-                                "search_file",
-                                "search_all_files",
-                            ]
-
-                            if fn_name == "search_all_files" and isinstance(
-                                result, dict
-                            ):
-                                for paper_id, lines in result.items():
-                                    evidence_collection.add_evidence(
-                                        paper_id, lines, preserve_line_numbers=True
-                                    )
-
-                            paper_id = fn_args.get("paper_id")
-                            if paper_id and (
-                                isinstance(result, str) or isinstance(result, list)
-                            ):
-                                evidence_collection.add_evidence(
-                                    paper_id,
-                                    result,
-                                    preserve_line_numbers=preserve_line_numbers,
-                                )
-
-                    except Exception as e:
-                        logger.error(f"Error executing function {fn_name}: {e}")
-                        evidence_collection.add_tool_call_result(
-                            fn_selected, f"Error: {str(e)}"
-                        )
-                        yield {"type": "error", "content": str(e)}
-                else:
-                    logger.warning(f"Unknown function called: {fn_name_raw}")
-                    yield {
-                        "type": "error",
-                        "content": f"Unknown function: {fn_name_raw}",
-                    }
-
-                end_time = time.time()
+                status = describe(call)
+                yield {"type": "status", "content": status}
+                # Run the tool in a thread, in this context, so LLM calls it
+                # makes count towards the turn's usage meter, and keep the
+                # stream alive while it works.
+                future = asyncio.get_running_loop().run_in_executor(
+                    _tool_executor, contextvars.copy_context().run, loop.run, call
+                )
+                async for heartbeat in _heartbeats(future, status):
+                    yield heartbeat
+                results.append(future.result())
+                evidence_collection.add_tool_call(call)
                 track_event(
                     "function_call",
                     {
-                        "function_name": fn_name,
-                        "duration_ms": (end_time - start_time) * 1000,
+                        "function_name": call.name,
+                        "duration_ms": (time.time() - start_time) * 1000,
                         "project_type": project_id is not None,
                     },
                     user_id=str(current_user.id),
                 )
+            if calls:
+                loop.record(results)
 
         # Fallback: if no evidence was gathered AND no artifacts (e.g. a pure
         # citation request that produced a card but no excerpt), try keyword-
@@ -612,80 +472,6 @@ class EvidenceOperations(BaseLLMClient):
             "type": "evidence_gathered",
             "content": evidence_collection,  # Full object preserves is_compacted and citation_index
         }
-
-    async def compact_tool_call_results(
-        self,
-        evidence_collection: EvidenceCollection,
-        original_question: str,
-        current_user: CurrentUser,
-    ) -> None:
-        """
-        Compact tool call results by summarizing them to reduce context size.
-        Modifies the evidence_collection in place.
-        """
-        start_time = time.time()
-        original_size = evidence_collection.get_tool_results_size()
-        original_count = len(evidence_collection.tool_call_results)
-
-        tool_results_for_compaction = (
-            evidence_collection.get_tool_results_for_compaction()
-        )
-
-        formatted_prompt = TOOL_RESULT_COMPACTION_PROMPT.format(
-            question=original_question,
-            tool_results=json.dumps(tool_results_for_compaction, indent=2),
-        )
-
-        message_content = [TextContent(text=formatted_prompt)]
-
-        # Compaction is an optimization: if the model call itself fails, the
-        # turn continues with the uncompacted results rather than dying here.
-        try:
-            llm_response = await asyncio.to_thread(
-                self.generate_content,
-                system_prompt="You are a research assistant that summarizes tool call results while preserving key information.",
-                contents=message_content,
-                model_type=ModelType.DEFAULT,
-                schema=ToolResultCompactionResponse,
-            )
-
-            if llm_response and llm_response.text:
-                compaction_response = JSONParser.validate_and_extract_json(
-                    llm_response.text
-                )
-                compaction_response = ToolResultCompactionResponse.model_validate(
-                    compaction_response
-                )
-
-                evidence_collection.apply_compacted_results(
-                    compaction_response.compacted_results
-                )
-
-                new_size = evidence_collection.get_tool_results_size()
-                logger.info(
-                    f"Tool result compaction complete. "
-                    f"Original: {original_count} results ({original_size} chars), "
-                    f"Compacted: {len(compaction_response.compacted_results)} results ({new_size} chars)"
-                )
-
-                track_event(
-                    "tool_results_compacted",
-                    {
-                        "duration_ms": (time.time() - start_time) * 1000,
-                        "original_count": original_count,
-                        "original_size": original_size,
-                        "compacted_count": len(compaction_response.compacted_results),
-                        "compacted_size": new_size,
-                    },
-                    user_id=str(current_user.id),
-                )
-            else:
-                logger.warning("Empty response from LLM during tool result compaction.")
-
-        except Exception as e:
-            logger.warning(
-                f"Tool result compaction failed: {e}. Keeping original results."
-            )
 
     async def compact_evidence(
         self,
