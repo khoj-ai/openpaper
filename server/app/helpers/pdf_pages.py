@@ -1,6 +1,7 @@
 """A paper's PDF page by page: the text on each page, and pages as images a
 model can read figures, plots, blots, equations and table layouts from."""
 
+import zlib
 from typing import Dict, List, Sequence
 
 import pymupdf
@@ -16,6 +17,19 @@ def page_texts(pdf: bytes) -> List[str]:
     """The text layer of each page, in order."""
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         return [page.get_text("text") for page in doc]
+
+
+# How much information a PDF's text layer must hold, measured as its
+# zlib-compressed size, to stand in for the PDF. A scan's text layer is empty,
+# or per-page boilerplate such as a repeated watermark, which compresses to a
+# few hundred bytes however many pages carry it; a paper's prose does not.
+MIN_TEXT_INFORMATION_BYTES = 600
+
+
+def has_text(texts: Sequence[str]) -> bool:
+    """Whether the pages' text is the paper's, rather than a scan's."""
+    compressed = zlib.compress("".join(texts).encode("utf-8", errors="replace"))
+    return len(compressed) >= MIN_TEXT_INFORMATION_BYTES
 
 
 def render_pages(pdf: bytes, pages: Sequence[int]) -> Dict[int, bytes]:

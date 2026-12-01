@@ -89,8 +89,6 @@ Follow these strict formatting rules:
 
 11. You are not allowed any html formatting. Only use Markdown, LaTeX, and code blocks.
 
-{additional_instructions}
-
 Example format:
 
 The study found that machine learning models can effectively detect spam emails [^1]. However, their performance decreases when dealing with sophisticated phishing attempts [^2].
@@ -106,9 +104,22 @@ The study found that machine learning models can effectively detect spam emails 
 
 ANSWER_PAPER_QUESTION_USER_MESSAGE = """
 Given the context of the paper and this conversation, answer the following question.
-
+{additional_instructions}
 Query: {question}
 Answer:
+"""
+
+# The paper as text, after the instructions in single-paper chat's system
+# prompt, for a model that views pages to see what the text leaves out.
+PAPER_TEXT_PROMPT = """
+
+The paper's text follows, page by page.
+
+<paper title="{title}">
+{pages}
+</paper>
+
+The text above leaves out what only the page itself shows: plots and images, and the layout of tables, diagrams and equations. When the answer may lie in one of those, view its page with view_pages before you answer, whether or not the question names it. Before you answer that the paper does not address something, check the captions for a figure or table that plots what the question asks about, such as models, sizes or conditions it compares, even where the text never analyzes them; view it and answer from what it shows, saying which conclusions are your reading of the figure rather than the authors' claims. Never answer that the text alone can't show something a page could. Quote the text that goes with what you read from a page, such as a caption, as evidence.
 """
 
 CONCISE_MODE_INSTRUCTIONS = """

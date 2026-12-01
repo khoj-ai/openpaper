@@ -1,0 +1,170 @@
+"""Chat with a single paper, with the database reads, the paper's download and
+the model provider faked.
+
+The model reads the paper's text, page by page, from its system prompt, and
+views a page when the question needs it seen, the answer going on once it has.
+A scan, whose PDF holds no text, is read as the PDF.
+"""
+
+import random
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+
+import pymupdf
+from app.llm.model_config import ModelEntry, ModelType
+from app.llm.paper_operations import PaperOperations
+from app.llm.provider import FileContent, StreamChunk
+from app.schemas.responses import ToolCall
+
+ANSWER = (
+    "Accuracy rises with model size [^1].\n"
+    '---EVIDENCE---\n@cite[1]\n"Figure 2: Accuracy by model size"\n'
+    "---END-EVIDENCE---"
+)
+
+
+class ScriptedProvider:
+    """Streams each turn as scripted, its text a line at a time and then the
+    calls it ends on, and keeps what each stream was sent."""
+
+    def __init__(self, *turns: tuple[str, list[ToolCall]]):
+        self.turns = list(turns)
+        self.streams: list[dict] = []
+
+    async def send_message_stream(
+        self, model, message, history, system_prompt, file=None, **kwargs
+    ):
+        self.streams.append({"system_prompt": system_prompt, "file": file, **kwargs})
+        text, calls = self.turns.pop(0)
+        for line in text.splitlines(keepends=True):
+            yield StreamChunk(text=line, model=model, provider="gemini")
+        yield StreamChunk(
+            text="", model=model, provider="gemini", is_done=True, tool_calls=calls
+        )
+
+
+def pdf(*pages: str) -> bytes:
+    with pymupdf.open() as doc:
+        for text in pages:
+            doc.new_page().insert_text((72, 72), text)
+        return doc.tobytes()
+
+
+def prose(seed: int) -> str:
+    """Lines of varied words, as a page of a paper holds."""
+    words = random.Random(seed).choices(
+        "the model accuracy rose fell with size data loss scale trial dose "
+        "measured across seven sites under three regimes compared baseline "
+        "variance robust held-out error rate".split(),
+        k=300,
+    )
+    return "\n".join(" ".join(words[i : i + 10]) for i in range(0, 300, 10))
+
+
+def answer(chunks: list[dict]) -> str:
+    return "".join(c["content"] for c in chunks if c["type"] == "content")
+
+
+async def chat(provider: ScriptedProvider, paper_pdf: bytes) -> list[dict]:
+    operations = PaperOperations(models={})
+    operations.models = {role: [ModelEntry("gemini", "m")] for role in ModelType}
+    operations._providers = {"gemini": provider}  # type: ignore[dict-item]
+    paper = SimpleNamespace(
+        id=uuid4(), title="Scaling study", s3_object_key="papers/s.pdf", raw_content=""
+    )
+    with patch("app.llm.paper_operations.paper_crud.get", return_value=paper), patch(
+        "app.llm.paper_operations.message_crud.get_conversation_messages",
+        return_value=[],
+    ), patch(
+        "app.llm.paper_operations.s3_service.download_bytes", return_value=paper_pdf
+    ), patch(
+        "app.llm.base.track_event"
+    ):
+        return [
+            chunk
+            async for chunk in operations.chat_with_paper(
+                paper_id=str(paper.id),
+                conversation_id=str(uuid4()),
+                question="How does accuracy change with size?",
+                current_user=SimpleNamespace(id="user-1"),
+                db=None,
+            )
+        ]
+
+
+class TextFirstTest(unittest.IsolatedAsyncioTestCase):
+    async def test_the_text_is_read_and_a_page_viewed_when_needed(self):
+        provider = ScriptedProvider(
+            ("", [ToolCall(name="view_pages", args={"pages": [2]})]),
+            (ANSWER, []),
+        )
+        chunks = await chat(
+            provider,
+            pdf(prose(1), "Figure 2: Accuracy by model size", prose(2)),
+        )
+
+        first, then = provider.streams
+        self.assertIsNone(first["file"])
+        self.assertIn(
+            '<page number="2">\nFigure 2: Accuracy by model size\n</page>',
+            first["system_prompt"],
+        )
+        (tool,) = first["function_declarations"]
+        self.assertEqual(
+            (tool["name"], tool["parameters"]["required"]), ("view_pages", [])
+        )
+        # The page went back as an image inside the call's result.
+        (turn,) = then["tool_turns"]
+        label, image = turn.results[0]
+        self.assertIn('Page 2 of 3 of "Scaling study"', label.text)
+        self.assertEqual(image.mime_type, "image/jpeg")
+        # The answer streams, with its citations, after a status for the view.
+        self.assertEqual(
+            [(c["type"], c["content"]) for c in chunks if c["type"] == "status"],
+            [("status", "Viewing page 2")],
+        )
+        self.assertEqual(
+            [c["type"] for c in chunks if c["type"] != "content"],
+            ["status", "references"],
+        )
+        self.assertEqual(
+            chunks[-1]["content"]["citations"][0]["reference"],
+            '"Figure 2: Accuracy by model size"',
+        )
+
+    async def test_what_is_said_before_viewing_a_page_is_its_status(self):
+        view = [ToolCall(name="view_pages", args={"pages": [1]})]
+        paper = pdf(prose(1), prose(2))
+
+        brief = await chat(
+            ScriptedProvider(("I'll check the figure.\n", view), (ANSWER, [])), paper
+        )
+        # Said at length, it has streamed by the time the call comes, and is
+        # taken back.
+        lengthy = await chat(ScriptedProvider((prose(3), view), (ANSWER, [])), paper)
+
+        self.assertEqual(
+            [c["content"] for c in brief if c["type"] == "status"],
+            ["I'll check the figure."],
+        )
+        self.assertEqual(answer(brief), ANSWER.split("---")[0])
+        reset = lengthy.index({"type": "reset", "content": ""})
+        self.assertIn(prose(3)[:20], answer(lengthy[:reset]))
+        self.assertEqual(answer(lengthy[reset:]), ANSWER.split("---")[0])
+
+    async def test_a_scan_is_read_as_its_pdf(self):
+        provider = ScriptedProvider((ANSWER, []))
+        scan = pdf("", "")
+
+        await chat(provider, scan)
+
+        (stream,) = provider.streams
+        self.assertIsInstance(stream["file"], FileContent)
+        self.assertEqual(stream["file"].data, scan)
+        self.assertIsNone(stream.get("function_declarations"))
+
+
+if __name__ == "__main__":
+    unittest.main()

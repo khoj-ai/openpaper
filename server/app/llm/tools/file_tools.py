@@ -429,6 +429,27 @@ def view_pages(
     return page_images(pdf, paper_id, str(paper.title or "Untitled"), pages, find)
 
 
+def view_pages_of(pdf: bytes, paper_id: str, title: str) -> AgentTool:
+    """view_pages for a conversation about one paper, whose PDF is at hand."""
+    parameters = view_pages_function["parameters"]
+    declaration = {
+        **view_pages_function,
+        "parameters": {
+            **parameters,
+            "properties": {
+                name: spec
+                for name, spec in parameters["properties"].items()
+                if name != "paper_id"
+            },
+            "required": [],
+        },
+    }
+    return AgentTool(
+        declaration,
+        lambda pages=None, find=None: page_images(pdf, paper_id, title, pages, find),
+    )
+
+
 # How many matching lines a search shows an agent: from any one paper, and in
 # all. A common term matches thousands of lines, which would crowd out the
 # agent's context and the evidence an answer is written from.
