@@ -6,7 +6,7 @@ from typing import AsyncGenerator, List, Literal, Optional, Sequence, Union
 
 from app.database.crud.paper_crud import paper_crud
 from app.database.models import Message, Paper
-from app.helpers.pdf_pages import has_text, page_texts
+from app.helpers.pdf_pages import PdfReadError, has_text, page_texts
 from app.llm.agent_loop import AgentLoop
 from app.llm.base import BaseLLMClient
 from app.llm.citation_handler import CitationHandler
@@ -171,14 +171,18 @@ class PaperOperations(BaseLLMClient):
         pdf_bytes = await asyncio.to_thread(
             s3_service.download_bytes, str(paper.s3_object_key)
         )
-        texts = await asyncio.to_thread(page_texts, pdf_bytes)
+        try:
+            texts = await asyncio.to_thread(page_texts, pdf_bytes)
+        except PdfReadError:
+            texts = []
 
         message_content = [
             TextContent(text=formatted_prompt),
         ]
 
         # Text first: the paper's text, with the pages to view on demand. A
-        # scan has no text to read, so the model reads the PDF itself.
+        # scan has no text to read, nor a PDF its text can't be read from, so
+        # the model reads the PDF itself.
         chunks = (
             self._answer_from_text(
                 paper,

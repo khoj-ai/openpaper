@@ -3,7 +3,8 @@ the model provider faked.
 
 The model reads the paper's text, page by page, from its system prompt, and
 views a page when the question needs it seen, the answer going on once it has.
-A scan, whose PDF holds no text, is read as the PDF.
+A scan, whose PDF holds no text, is read as the PDF, as is a PDF the reader
+fails on or can't finish in time.
 """
 
 import random
@@ -13,6 +14,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pymupdf
+from app.helpers import pdf_pages
 from app.llm.model_config import ModelEntry, ModelType
 from app.llm.paper_operations import PaperOperations
 from app.llm.provider import FileContent, StreamChunk
@@ -164,6 +166,23 @@ class TextFirstTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(stream["file"], FileContent)
         self.assertEqual(stream["file"].data, scan)
         self.assertIsNone(stream.get("function_declarations"))
+
+    async def test_a_pdf_its_text_cannot_be_read_from_is_read_as_its_pdf(self):
+        paper = pdf(prose(1), prose(2))
+        broken = ScriptedProvider((ANSWER, []))
+        slow = ScriptedProvider((ANSWER, []))
+
+        await chat(broken, b"%PDF-1.7 truncated")
+        with patch.object(pdf_pages, "PDF_SECONDS", 1e-6):
+            await chat(slow, paper)
+        # The reader that ran out of time is gone; the next chat gets another.
+        then = ScriptedProvider((ANSWER, []))
+        await chat(then, paper)
+
+        self.assertEqual(broken.streams[0]["file"].data, b"%PDF-1.7 truncated")
+        self.assertEqual(slow.streams[0]["file"].data, paper)
+        self.assertIsNone(then.streams[0]["file"])
+        self.assertIn(prose(2).splitlines()[0], then.streams[0]["system_prompt"])
 
 
 if __name__ == "__main__":
