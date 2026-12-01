@@ -9,9 +9,10 @@ from app.logging_config import build_formatter
 port = os.getenv("PORT", "8000")
 bind = f"0.0.0.0:{port}"
 
-# Number of worker processes
-# Recommended: (2 * number of CPU cores) + 1
-workers = (multiprocessing.cpu_count() * 2) + 1
+# Number of worker processes. Prefer an explicit GUNICORN_WORKERS in containers
+# so worker count (and memory budget) stays fixed regardless of host CPU count;
+# fall back to (2 * cpu_count) + 1 when unset.
+workers = int(os.getenv("GUNICORN_WORKERS") or (multiprocessing.cpu_count() * 2) + 1)
 
 # Worker class for ASGI applications (FastAPI)
 worker_class = "uvicorn.workers.UvicornWorker"
@@ -60,6 +61,11 @@ timeout = 300  # Workers silent for more than this many seconds are killed and r
 keepalive = 30  # The number of seconds to wait for requests on a Keep-Alive connection
 worker_connections = 1000  # Max number of simultaneous clients per worker
 threads = 1  # Number of threads per worker (Uvicorn handles concurrency well, often 1 is fine)
+
+# Recycle workers periodically so long-lived heap fragmentation stays flat;
+# jitter staggers restarts across workers. Set GUNICORN_MAX_REQUESTS=0 to disable.
+max_requests = int(os.getenv("GUNICORN_MAX_REQUESTS", "2000"))
+max_requests_jitter = int(os.getenv("GUNICORN_MAX_REQUESTS_JITTER", "200"))
 
 # Environment variables to pass to workers (if needed)
 # raw_env = ["VAR1=value1", "VAR2=value2"]
