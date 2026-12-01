@@ -261,6 +261,41 @@ class ToolLoopTest(unittest.TestCase):
         self.assertEqual(loop.turns[0].replay[0]["id"], "rs_1")
 
 
+class ImageResultTest(unittest.TestCase):
+    def test_a_tools_images_go_back_inside_its_output(self):
+        api = FakeResponsesAPI(
+            response(call("a", "figure 3")), response(message("It rises."))
+        )
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"), openai=openai_provider(api)
+        )
+        page = [
+            TextContent(text="Page 3 of 9:"),
+            FileContent(data=b"jpeg", mime_type="image/jpeg", detail="high"),
+        ]
+        loop = search_loop(client)
+        loop.tools["web_search"] = AgentTool(TOOLS[0], lambda query: page)
+        with patch("app.llm.base.track_event"):
+            loop.run_to_completion()
+
+        (output,) = [
+            item
+            for item in api.requests[1]["input"]
+            if item.get("type") == "function_call_output"
+        ]
+        self.assertEqual(
+            output["output"],
+            [
+                {"type": "input_text", "text": "Page 3 of 9:"},
+                {
+                    "type": "input_image",
+                    "image_url": "data:image/jpeg;base64,anBlZw==",
+                    "detail": "high",
+                },
+            ],
+        )
+
+
 class MalformedCallTest(unittest.TestCase):
     """Arguments that are not JSON make a malformed call, which a fresh draw
     usually clears and another model may answer, as Gemini's do."""
@@ -635,6 +670,7 @@ class StrictSchemaTest(unittest.TestCase):
             file_tools.view_file_function,
             file_tools.read_abstract_function,
             file_tools.search_all_files_function,
+            file_tools.view_pages_function,
             web_tools.web_search_function,
             web_tools.web_fetch_function,
             find_citation_function,

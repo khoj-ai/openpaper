@@ -2,12 +2,15 @@ import re
 import uuid
 from logging import getLogger
 from time import time
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 from app.database.crud.paper_crud import paper_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.models import Paper
+from app.helpers.pdf_pages import page_texts, pages_showing, render_pages
+from app.helpers.s3 import s3_service
 from app.llm.agent_loop import AgentTool
+from app.schemas.responses import FileContent, TextContent, ToolResult
 from app.schemas.user import CurrentUser
 from sqlalchemy.orm import Session
 
@@ -25,6 +28,31 @@ def _ensure_paper_in_scope(
     """
     if restrict_to_paper_ids is not None and paper_id not in restrict_to_paper_ids:
         raise ValueError("Paper is not in the scoped set for this conversation")
+
+
+def _load_paper(
+    paper_id: str,
+    current_user: CurrentUser,
+    db: Session,
+    project_id: Optional[str],
+    restrict_to_paper_ids: Optional[List[str]],
+) -> Paper:
+    """The paper a tool call names, if the caller may read it."""
+    _ensure_paper_in_scope(paper_id, restrict_to_paper_ids)
+    paper: Optional[Paper] = None
+    if project_id:
+        paper = project_paper_crud.get_paper_by_project(
+            db,
+            paper_id=uuid.UUID(paper_id),
+            project_id=uuid.UUID(project_id),
+            user=current_user,
+        )
+    else:
+        paper = paper_crud.get(db, id=paper_id, user=current_user)
+
+    if not paper:
+        raise ValueError("Paper not found or access denied")
+    return paper
 
 
 def _normalize_line_range(
@@ -134,6 +162,42 @@ read_abstract_function = {
     },
 }
 
+# The most pages one call shows.
+PAGES_PER_VIEW = 4
+
+view_pages_function: Dict[str, Any] = {
+    "name": "view_pages",
+    "description": (
+        "See pages of a paper as images, to read what its text leaves out: "
+        "figures, plots, gels and blots, diagrams, equations, and tables whose "
+        "layout carries their meaning. Name the pages, or what is on them, "
+        f"such as a figure's label. Shows at most {PAGES_PER_VIEW} pages."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "paper_id": {
+                "type": "string",
+                "description": "The ID of the paper whose pages to see.",
+            },
+            "pages": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "The page numbers to see, from 1.",
+            },
+            "find": {
+                "type": "string",
+                "description": (
+                    "Text on the pages to see, when you don't know their numbers, "
+                    "such as 'Figure 3' or 'Table 2'. Pages where it begins a line, "
+                    "as a caption does, come first."
+                ),
+            },
+        },
+        "required": ["paper_id"],
+    },
+}
+
 search_all_files_function = {
     "name": "search_all_files",
     "description": "Search for a specific query across all available papers using full-text search. This is useful for broad, exploratory searches when you're not sure which paper contains the information you need. It returns a list of matching lines with their corresponding paper IDs and line numbers. Think carefully about how to dynamically search for the correct terms based on the user's question. If you already know which paper to search in, `search_file` is a more targeted and efficient option.",
@@ -160,20 +224,7 @@ def read_file(
     """
     Read the content of a file associated with a paper.
     """
-    _ensure_paper_in_scope(paper_id, restrict_to_paper_ids)
-    paper: Optional[Paper] = None
-    if project_id:
-        paper = project_paper_crud.get_paper_by_project(
-            db,
-            paper_id=uuid.UUID(paper_id),
-            project_id=uuid.UUID(project_id),
-            user=current_user,
-        )
-    else:
-        paper = paper_crud.get(db, id=paper_id, user=current_user)
-
-    if not paper:
-        raise ValueError("Paper not found or access denied")
+    paper = _load_paper(paper_id, current_user, db, project_id, restrict_to_paper_ids)
 
     file_content = paper.raw_content
     if not file_content:
@@ -194,20 +245,7 @@ def search_file(
     Search for a specific query (as regex) in the file content of a paper.
     Returns matching lines with line numbers.
     """
-    _ensure_paper_in_scope(paper_id, restrict_to_paper_ids)
-    paper: Optional[Paper] = None
-    if project_id:
-        paper = project_paper_crud.get_paper_by_project(
-            db,
-            paper_id=uuid.UUID(paper_id),
-            project_id=uuid.UUID(project_id),
-            user=current_user,
-        )
-    else:
-        paper = paper_crud.get(db, id=paper_id, user=current_user)
-
-    if not paper:
-        raise ValueError("Paper not found or access denied")
+    paper = _load_paper(paper_id, current_user, db, project_id, restrict_to_paper_ids)
 
     file_content = paper.raw_content
     if not file_content:
@@ -295,20 +333,7 @@ def view_file(
     """
     View a specific range of lines from the file content of a paper.
     """
-    _ensure_paper_in_scope(paper_id, restrict_to_paper_ids)
-    paper: Optional[Paper] = None
-    if project_id:
-        paper = project_paper_crud.get_paper_by_project(
-            db,
-            paper_id=uuid.UUID(paper_id),
-            project_id=uuid.UUID(project_id),
-            user=current_user,
-        )
-    else:
-        paper = paper_crud.get(db, id=paper_id, user=current_user)
-
-    if not paper:
-        raise ValueError("Paper not found or access denied")
+    paper = _load_paper(paper_id, current_user, db, project_id, restrict_to_paper_ids)
 
     file_content = paper.raw_content
     if not file_content:
@@ -346,26 +371,62 @@ def read_abstract(
     """
     Read the abstract of a paper.
     """
-    _ensure_paper_in_scope(paper_id, restrict_to_paper_ids)
-    paper: Optional[Paper] = None
-    if project_id:
-        paper = project_paper_crud.get_paper_by_project(
-            db,
-            paper_id=uuid.UUID(paper_id),
-            project_id=uuid.UUID(project_id),
-            user=current_user,
-        )
-    else:
-        paper = paper_crud.get(db, id=paper_id, user=current_user)
-
-    if not paper:
-        raise ValueError("Paper not found or access denied")
+    paper = _load_paper(paper_id, current_user, db, project_id, restrict_to_paper_ids)
 
     abstract = paper.abstract
     if not abstract:
         return f"Abstract for {paper.title} not found"
 
     return f"Abstract:\n\n{abstract.strip()}\n\n"
+
+
+def page_images(
+    pdf: bytes,
+    paper_id: str,
+    title: str,
+    pages: Optional[Sequence[int]] = None,
+    find: Optional[str] = None,
+) -> ToolResult:
+    """The pages asked for, each as an image after a label naming its paper
+    and page, or a note of why there are none."""
+    texts = page_texts(pdf)
+    wanted = list(dict.fromkeys(pages or [])) or pages_showing(texts, find or "")
+    images = render_pages(pdf, wanted[:PAGES_PER_VIEW])
+    if not images:
+        asked = f"pages {list(pages)}" if pages else f"a page showing {find!r}"
+        return f'"{title}" has {len(texts)} pages, and none of them is {asked}.'
+    parts: List[Union[TextContent, FileContent]] = []
+    for number, image in images.items():
+        parts.append(
+            TextContent(
+                text=f'Page {number} of {len(texts)} of "{title}" [{paper_id}]:'
+            )
+        )
+        parts.append(FileContent(data=image, mime_type="image/jpeg", detail="high"))
+    if len(wanted) > len(images):
+        parts.append(
+            TextContent(
+                text=f"Showing {len(images)} of the {len(wanted)} pages; ask for the rest by number."
+            )
+        )
+    return parts
+
+
+def view_pages(
+    paper_id: str,
+    current_user: CurrentUser,
+    db: Session,
+    pages: Optional[List[int]] = None,
+    find: Optional[str] = None,
+    project_id: Optional[str] = None,
+    restrict_to_paper_ids: Optional[List[str]] = None,
+) -> ToolResult:
+    """Pages of a paper as images (see page_images)."""
+    paper = _load_paper(paper_id, current_user, db, project_id, restrict_to_paper_ids)
+    if not paper.s3_object_key:
+        raise ValueError("This paper's PDF is not available")
+    pdf = s3_service.download_bytes(str(paper.s3_object_key))
+    return page_images(pdf, paper_id, str(paper.title or "Untitled"), pages, find)
 
 
 # How many matching lines a search shows an agent: from any one paper, and in

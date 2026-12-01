@@ -14,7 +14,7 @@ from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.models import Paper
 from app.database.telemetry import track_event
-from app.llm.agent_loop import AgentLoop, AgentTool
+from app.llm.agent_loop import AgentLoop, AgentTool, is_content
 from app.llm.base import BaseLLMClient
 from app.llm.chart_agent import (
     ChartRequest,
@@ -34,7 +34,13 @@ from app.llm.prompts import (
     format_scope,
 )
 from app.llm.provider import TextContent
-from app.llm.tools.file_tools import SearchMatches, paper_tools, search_all_matches
+from app.llm.tools.file_tools import (
+    SearchMatches,
+    paper_tools,
+    search_all_matches,
+    view_pages,
+    view_pages_function,
+)
 from app.schemas.citation import CitationResult
 from app.schemas.message import (
     EvidenceCollection,
@@ -138,12 +144,17 @@ def _summarize_citation(result: CitationResult) -> str:
     )
 
 
+# The tools whose text result is a passage of the paper they read.
+TEXT_TOOLS = {"read_file", "view_file", "read_abstract"}
+
+
 def _collecting(
     tool: AgentTool, collection: EvidenceCollection, roster: Mapping[str, Any]
 ) -> AgentTool:
     """The tool, recording what it finds in the turn's evidence. A citation
     and a queued chart are outcomes rather than evidence: they are kept aside
-    for the user, and the model is told what happened."""
+    for the user, and the model is told what happened. Pages it viewed go on
+    to the answer as the images they are."""
 
     def run(**args: Any) -> Any:
         paper_id = args.get("paper_id")
@@ -160,7 +171,9 @@ def _collecting(
         if isinstance(result, SearchMatches):
             for found_in, lines in result.shown.items():
                 collection.add_evidence(found_in, lines, preserve_line_numbers=True)
-        elif paper_id and isinstance(result, str):
+        elif is_content(result):
+            collection.viewed_pages.extend(result)
+        elif paper_id and isinstance(result, str) and tool.name in TEXT_TOOLS:
             collection.add_evidence(paper_id, result)
         return result
 
@@ -262,7 +275,10 @@ class EvidenceOperations(BaseLLMClient):
         # the actions the request asks for.
         full_text = sum(len(paper.raw_content or "") for paper in all_papers)
         papers_in_context = 0 < full_text <= FULL_TEXT_CHARS
-        tools = [AgentTool.bind(find_citation_function, run_find_citation, **context)]
+        tools = [
+            AgentTool.bind(view_pages_function, view_pages, **context),
+            AgentTool.bind(find_citation_function, run_find_citation, **context),
+        ]
         if not papers_in_context:
             tools = [*paper_tools(**context), *tools]
         # Charts are offered only inside a project, because a generation job is

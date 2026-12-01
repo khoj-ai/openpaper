@@ -144,6 +144,12 @@ class MultiPaperOperations(EvidenceOperations):
                 )
             )
 
+        if evidence_gathered.viewed_pages:
+            message_content.append(
+                TextContent(text="Pages of the papers viewed for this question:")
+            )
+            message_content.extend(evidence_gathered.viewed_pages)
+
         # What the turn actually did. Gathering replays its tool results to
         # itself and they stop there, so anything whose outcome is not evidence
         # — a queued chart above all — reaches this model only if it is stated.

@@ -327,7 +327,7 @@ A visual question's gold names its paper and page. Render the page and look:
 
 ```bash
 cd server
-uv run --group evals python -c "
+uv run python -c "
 from evals.corpus_qa.paths import DATASET_PATH
 from evals.corpus_qa.schema import Dataset
 from evals.corpus_qa import pages
@@ -356,9 +356,7 @@ lean on earlier ones.
 ## Rebuilding or extending the dataset
 
 Three commands, run from `server/`. They are only needed when curating — a
-normal benchmark run touches none of them. Drafting and verifying render PDF
-pages for visual questions, which needs pymupdf from the `evals` dependency
-group.
+normal benchmark run touches none of them.
 
 ```bash
 # 1. Curate: search sources, download + parse-validate PDFs, classify each
@@ -370,10 +368,10 @@ uv run python -m evals.corpus_qa.build_corpus --tier 30 [--persona biology]
 #    --pool NAME drafts only that pool;
 #    --top-up needle|multi_hop|visual|conversation
 #    --round N appends candidates to one pool.
-uv run --group evals python -m evals.corpus_qa.generate_questions [--persona biology]
+uv run python -m evals.corpus_qa.generate_questions [--persona biology]
 
 # 3. Verify against fresh PDF evidence; drop or repair whatever fails.
-uv run --group evals python -m evals.corpus_qa.verify_questions [--persona biology]
+uv run python -m evals.corpus_qa.verify_questions [--persona biology]
 ```
 
 The corpus plan — personas, cluster criteria, per-tier targets, and the search

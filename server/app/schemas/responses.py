@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional, Self
+from typing import Any, Dict, List, Literal, Optional, Self, Union
 
 from app.database.models import HighlightType
 from pydantic import BaseModel, Field
@@ -204,28 +204,6 @@ class ToolCall(BaseModel):
     args: Dict[str, Any] = Field(default_factory=dict)
 
 
-class ToolTurn(BaseModel):
-    """One model turn of a tool loop: what the model said, the calls it made,
-    and the result of each, which the next request appends to the last.
-
-    `replay` is the turn as the provider returned it, carrying the state the
-    model needs to continue its reasoning: Claude's signed thinking blocks,
-    Gemini's thought signatures, the Responses API's encrypted reasoning. Only
-    the model that made the turn can read it, so another model gets the text,
-    calls and results alone (see without_replay).
-    """
-
-    provider: str
-    model: str
-    text: str = ""
-    calls: List[ToolCall]
-    results: List[str]
-    replay: Any = None
-
-    def without_replay(self) -> Self:
-        return self.model_copy(update={"replay": None})
-
-
 class TextContent(BaseModel):
     text: str
     type: Literal["text"] = "text"
@@ -256,3 +234,30 @@ class SupplementaryContent(BaseModel):
     content: str
     label: str = "collected_evidence"
     type: Literal["supplementary"] = "supplementary"
+
+
+# What a tool hands back to the model: text, or text and images, such as the
+# pages of a paper it was asked to show.
+ToolResult = Union[str, List[Union[TextContent, FileContent]]]
+
+
+class ToolTurn(BaseModel):
+    """One model turn of a tool loop: what the model said, the calls it made,
+    and the result of each, which the next request appends to the last.
+
+    `replay` is the turn as the provider returned it, carrying the state the
+    model needs to continue its reasoning: Claude's signed thinking blocks,
+    Gemini's thought signatures, the Responses API's encrypted reasoning. Only
+    the model that made the turn can read it, so another model gets the text,
+    calls and results alone (see without_replay).
+    """
+
+    provider: str
+    model: str
+    text: str = ""
+    calls: List[ToolCall]
+    results: List[ToolResult]
+    replay: Any = None
+
+    def without_replay(self) -> Self:
+        return self.model_copy(update={"replay": None})

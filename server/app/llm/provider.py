@@ -27,6 +27,7 @@ from app.schemas.responses import (
     SupplementaryContent,
     TextContent,
     ToolCall,
+    ToolResult,
     ToolTurn,
 )
 from google import genai
@@ -39,10 +40,14 @@ from google.genai.types import (
     FunctionCallingConfigMode,
     FunctionDeclaration,
     FunctionResponse,
+    FunctionResponseBlob,
+    FunctionResponsePart,
     GenerateContentConfig,
     GenerateContentResponse,
     HttpOptions,
     Part,
+    PartMediaResolution,
+    PartMediaResolutionLevel,
     ThinkingConfig,
     Tool,
     ToolConfig,
@@ -624,12 +629,8 @@ class GeminiProvider(BaseLLMProvider):
                 Content(
                     role="user",
                     parts=[
-                        Part(
-                            function_response=FunctionResponse(
-                                id=call.id if own else None,
-                                name=call.name,
-                                response={"result": result},
-                            )
+                        self._function_response(
+                            call.id if own else None, call.name, result
                         )
                         for call, result in zip(turn.calls, turn.results)
                     ],
@@ -637,6 +638,41 @@ class GeminiProvider(BaseLLMProvider):
             )
 
         return messages  # type: ignore
+
+    @staticmethod
+    def _function_response(id: Optional[str], name: str, result: ToolResult) -> Part:
+        """A call's result, its images attached to it as parts in order."""
+        if isinstance(result, str):
+            text, images = result, []
+        else:
+            text = "\n".join(p.text for p in result if isinstance(p, TextContent))
+            images = [p for p in result if isinstance(p, FileContent)]
+        return Part(
+            function_response=FunctionResponse(
+                id=id,
+                name=name,
+                response={"result": text},
+                parts=[
+                    FunctionResponsePart(
+                        inline_data=FunctionResponseBlob(
+                            mime_type=image.mime_type, data=image.data
+                        ),
+                        media_resolution=GeminiProvider._media_resolution(image),
+                    )
+                    for image in images
+                ]
+                or None,
+            )
+        )
+
+    @staticmethod
+    def _media_resolution(file: FileContent) -> Optional[PartMediaResolution]:
+        """High resolution for an image the caller needs read closely."""
+        if file.detail == "high" and file.mime_type.startswith("image/"):
+            return PartMediaResolution(
+                level=PartMediaResolutionLevel.MEDIA_RESOLUTION_HIGH
+            )
+        return None
 
     @staticmethod
     def _model_turn(turn: ToolTurn) -> Content:
@@ -687,9 +723,9 @@ class GeminiProvider(BaseLLMProvider):
                 if isinstance(item, TextContent):
                     parts.append(Part.from_text(text=item.text))
                 elif isinstance(item, FileContent):
-                    parts.append(
-                        Part.from_bytes(data=item.data, mime_type=item.mime_type)
-                    )
+                    part = Part.from_bytes(data=item.data, mime_type=item.mime_type)
+                    part.media_resolution = self._media_resolution(item)
+                    parts.append(part)
                 elif isinstance(item, SupplementaryContent):
                     # Format supplementary content with XML tags to clearly delineate it
                     formatted = f"<{item.label}>\n{item.content}\n</{item.label}>"
@@ -1171,7 +1207,15 @@ class ResponsesProvider(BaseLLMProvider):
                 for call_id, call in zip(ids, turn.calls)
             )
             items.extend(
-                {"type": "function_call_output", "call_id": call_id, "output": result}
+                {
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": (
+                        result
+                        if isinstance(result, str)
+                        else self._convert_message_content(result)
+                    ),
+                }
                 for call_id, result in zip(ids, turn.results)
             )
 
@@ -1473,8 +1517,9 @@ class AnthropicProvider(BaseLLMProvider):
     def _file_content_to_block(self, file: FileContent) -> Dict[str, Any]:
         """Wrap FileContent as an Anthropic document or image content block.
 
-        Paper PDFs dominate the prefix and repeat across turns, so caching
-        them is the highest-leverage win for this app.
+        Paper PDFs dominate the prefix and repeat across turns, so a PDF is a
+        cache breakpoint; images, such as pages a tool showed, are not, as
+        Claude allows only four.
         """
         base64_data = base64.b64encode(file.data).decode("utf-8")
         source = {
@@ -1482,12 +1527,13 @@ class AnthropicProvider(BaseLLMProvider):
             "media_type": file.mime_type,
             "data": base64_data,
         }
-        outer_type = "document" if file.mime_type == "application/pdf" else "image"
-        return {
-            "type": outer_type,
-            "source": source,
-            "cache_control": CACHE_BREAKPOINT,
-        }
+        if file.mime_type == "application/pdf":
+            return {
+                "type": "document",
+                "source": source,
+                "cache_control": CACHE_BREAKPOINT,
+            }
+        return {"type": "image", "source": source}
 
     def _convert_chat_history_to_api_format(
         self, messages: List[Message]
@@ -1604,7 +1650,15 @@ class AnthropicProvider(BaseLLMProvider):
                 {
                     "role": "user",
                     "content": [
-                        {"type": "tool_result", "tool_use_id": id, "content": result}
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": id,
+                            "content": (
+                                result
+                                if isinstance(result, str)
+                                else self._convert_message_content(result)
+                            ),
+                        }
                         for id, result in zip(ids, turn.results)
                     ],
                 }

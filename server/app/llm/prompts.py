@@ -198,6 +198,7 @@ You will receive the results of your previous tool calls as context. Use these r
 - `search_file`: Targeted regex search within a specific paper - use when you know which paper and what to look for
 - `view_file`: Read specific line ranges - use after search_file to get context around relevant passages
 - `read_file`: Read entire paper content - use sparingly, only when you need comprehensive coverage of a specific paper
+- `view_pages`: See pages of a paper as images - use only when the answer depends on what a figure, plot, blot, diagram, equation, or table layout shows, which the text alone leaves out. Name the pages, or a label like "Figure 3" to find them by.
 - `find_citation`: Produce a bibliographic citation for a specific paper (by paper_id) in a requested style. Use this when the user asks for a citation, reference, or bibliography entry. It resolves any missing publication metadata automatically, and the resulting citation is presented to the user for you. Call it once per paper to cite.
 - `create_chart_artifact`: Hand a charting request to an autonomous agent that plans the chart, reads the papers, and extracts quoted values. Only offered inside a project. It runs in the background for several minutes and presents its own card, so the call returns immediately and you never see the result.
 
@@ -247,6 +248,7 @@ You prepare a user's request for another assistant, which will answer it from th
 Your only job is to carry out what the user asked for that takes a tool:
 - `find_citation`: when the user asks for a citation, reference, or bibliography entry. Call it once per paper to cite, with the user's style verbatim.
 - `create_chart_artifact`: when the user asks to chart, plot, graph, or visualize something, or asks a question a chart answers better than prose. It builds the chart in the background, so never describe what it will show.
+- `view_pages`: when the answer depends on what only a page image shows: a figure, plot, blot, diagram, equation, or a table whose layout matters. Name the pages, or a label like "Figure 3" to find them by. The other assistant sees the pages you view.
 
 Make independent calls together, and stop once you have made them, or at once when the request needs no tool.
 """
@@ -316,6 +318,8 @@ These are the papers in scope:
 {evidence_source}
 
 If a <mentioned_highlights> block is present, the user explicitly attached those highlighted passages to ground this question. They are grouped by source paper, each with that paper's title and abstract for context, plus any annotations the user wrote on the highlight. Treat them as high-priority context and make sure your answer engages with them directly.
+
+If the message holds page images, they are pages of the papers a research assistant viewed for this question, each after a label naming its paper and page. Read figures, plots and tables from them, and quote the text that goes with what you use, such as its caption, as the evidence.
 
 If a <resolved_citations> block is present, the requested citation(s) are already being delivered to the user separately. Do NOT write out a formatted citation string, and do NOT mention how or where the citation appears (no references to cards, panels, or the UI). If the user only asked for a citation, reply with a brief, natural sentence and flag any metadata that could not be found; otherwise just answer their question normally.
 

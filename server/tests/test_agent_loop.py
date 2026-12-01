@@ -5,9 +5,9 @@ the prefix a provider caches, and the conversation Claude's thinking is bound
 to — with each model's own turns replayed as it made them and another model's
 rebuilt from their calls, parallel calls answered together, and the loop ending
 when the model replies. A result too long to read whole is cut, and the model
-is told so, and told when its tool calls are used up. Claude, which caches only
-where it is told to, caches a loop's every request and a conversation's
-history.
+is told so, and told when its tool calls are used up. A tool's images go back
+inside its result. Claude, which caches only where it is told to, caches a
+loop's every request and a conversation's history.
 """
 
 import json
@@ -285,6 +285,81 @@ class FallbackLoopTest(unittest.TestCase):
             ],
         )
         self.assertEqual(messages[2]["content"][0]["tool_use_id"], "toolu_0")
+
+
+class ImageResultTest(unittest.TestCase):
+    """A page a tool shows goes back to the model as an image inside the
+    call's result, at the resolution it was asked to be read at."""
+
+    PAGE = [
+        TextContent(text="Page 3 of 9:"),
+        FileContent(data=b"jpeg", mime_type="image/jpeg", detail="high"),
+    ]
+
+    def second_request(self, api: FakeAPI, provider: Any, entry: ModelEntry):
+        client = client_on(entry, **{entry.provider: provider})
+        run_loop_with(client, lambda query: self.PAGE)
+        return api.requests[1]
+
+    def test_on_claude_without_spending_a_cache_breakpoint(self):
+        api = FakeAPI(
+            claude(tool_use("toolu_a", "figure 3")),
+            claude({"type": "text", "text": "It rises."}),
+        )
+        sent = self.second_request(
+            api,
+            claude_provider(api),
+            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
+        )
+        (result,) = sent["messages"][2]["content"]
+        self.assertEqual(
+            result["content"],
+            [
+                {"type": "text", "text": "Page 3 of 9:"},
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/jpeg",
+                        "data": "anBlZw==",
+                    },
+                },
+            ],
+        )
+
+    def test_on_gemini_at_high_resolution(self):
+        api = FakeAPI(
+            gemini(gemini_call("figure 3", "c2ln")), gemini({"text": "It rises."})
+        )
+        sent = self.second_request(
+            api,
+            gemini_provider(api),
+            ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash"),
+        )
+        response = sent["contents"][2]["parts"][0]["functionResponse"]
+        self.assertEqual(response["response"], {"result": "Page 3 of 9:"})
+        self.assertEqual(
+            response["parts"],
+            [
+                {
+                    "inline_data": {"mime_type": "image/jpeg", "data": "anBlZw=="},
+                    "media_resolution": {"level": "MEDIA_RESOLUTION_HIGH"},
+                }
+            ],
+        )
+
+
+def run_loop_with(client: BaseLLMClient, search: Any) -> AgentLoop:
+    loop = AgentLoop(
+        client,
+        system_prompt="Answer from the figures.",
+        message="What does figure 3 show?",
+        tools=[AgentTool(SEARCH, search)],
+        max_turns=5,
+    )
+    with patch("app.llm.base.track_event"):
+        loop.run_to_completion()
+    return loop
 
 
 class LoopBoundsTest(unittest.TestCase):
