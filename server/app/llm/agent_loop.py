@@ -29,9 +29,8 @@ from typing import (
     Union,
 )
 
-from app.database.models import Message
 from app.llm.model_config import ModelType
-from app.llm.provider import LLMResponse, StreamChunk
+from app.llm.provider import ChatHistory, LLMResponse, StreamChunk
 from app.schemas.responses import (
     FileContent,
     TextContent,
@@ -126,7 +125,7 @@ class AgentLoop:
         tools: Sequence[AgentTool],
         max_turns: int,
         wants_reply: bool = True,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         model_type: ModelType = ModelType.FAST,
         enable_thinking: bool = False,
         result_chars: int = 30_000,

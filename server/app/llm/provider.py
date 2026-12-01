@@ -7,7 +7,17 @@ import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Sequence, Union
+from typing import (
+    Any,
+    AsyncIterator,
+    Dict,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+    Union,
+)
 
 import anthropic
 import openai
@@ -56,6 +66,10 @@ from langfuse.openai import AsyncOpenAI as LangfuseAsyncOpenAI
 from langfuse.openai import OpenAI as LangfuseOpenAI
 
 logger = logging.getLogger(__name__)
+
+# A conversation so far: its messages and, ahead of an answer that viewed or
+# looked anything up, the tool turns that led to it.
+ChatHistory = Sequence[Union[Message, ToolTurn]]
 
 # Gemini 4 takes the thinking level MAX, which the SDK's ThinkingLevel doesn't
 # list. It sends it as given, and warns.
@@ -149,7 +163,7 @@ class BaseLLMProvider(ABC):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -189,7 +203,7 @@ class BaseLLMProvider(ABC):
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
@@ -324,7 +338,7 @@ class GeminiProvider(BaseLLMProvider):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -504,7 +518,7 @@ class GeminiProvider(BaseLLMProvider):
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
@@ -636,14 +650,13 @@ class GeminiProvider(BaseLLMProvider):
 
     def _prepare_gemini_messages(
         self,
-        history: List[Message],
+        history: ChatHistory,
         new_message: MessageParam,
         file: FileContent | None = None,
         tool_turns: Optional[List[ToolTurn]] = None,
     ) -> ContentListUnion:
-        """The file, the history, the new message, then each tool turn: the
-        model's content, and a user turn answering each of its calls. The file
-        leads so the longest stable prefix is cached."""
+        """The file, the history, the new message, then each tool turn. The
+        file leads so the longest stable prefix is cached."""
         messages: List[Content] = []
 
         if file:
@@ -652,21 +665,23 @@ class GeminiProvider(BaseLLMProvider):
         messages.append(self._convert_message_content(new_message))
 
         for turn in tool_turns or []:
-            own = turn.replay is not None
-            messages.append(turn.replay if own else self._model_turn(turn))
-            messages.append(
-                Content(
-                    role="user",
-                    parts=[
-                        self._function_response(
-                            call.id if own else None, call.name, result
-                        )
-                        for call, result in zip(turn.calls, turn.results)
-                    ],
-                )
-            )
+            messages.extend(self._tool_turn_contents(turn))
 
         return messages  # type: ignore
+
+    def _tool_turn_contents(self, turn: ToolTurn) -> List[Content]:
+        """The model's content, and a user turn answering each of its calls."""
+        own = turn.replay is not None
+        return [
+            turn.replay if own else self._model_turn(turn),
+            Content(
+                role="user",
+                parts=[
+                    self._function_response(call.id if own else None, call.name, result)
+                    for call, result in zip(turn.calls, turn.results)
+                ],
+            ),
+        ]
 
     @staticmethod
     def _function_response(id: Optional[str], name: str, result: ToolResult) -> Part:
@@ -717,13 +732,16 @@ class GeminiProvider(BaseLLMProvider):
 
     def _convert_chat_history_to_api_format(
         self,
-        messages: List[Message],
+        messages: ChatHistory,
     ) -> list[Content]:
         """
         Convert chat history to Chat API format
         """
         api_format = []
         for message in messages:
+            if isinstance(message, ToolTurn):
+                api_format.extend(self._tool_turn_contents(message))
+                continue
             references = CitationHandler.format_citations(message.references["citations"]) if message.references else None  # type: ignore
 
             f_message = (
@@ -869,7 +887,7 @@ class ResponsesProvider(BaseLLMProvider):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -1041,7 +1059,7 @@ class ResponsesProvider(BaseLLMProvider):
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
@@ -1207,7 +1225,7 @@ class ResponsesProvider(BaseLLMProvider):
 
     def _prepare_input(
         self,
-        history: List[Message],
+        history: ChatHistory,
         new_message: MessageParam,
         file: FileContent | None = None,
         tool_turns: Optional[List[ToolTurn]] = None,
@@ -1225,12 +1243,26 @@ class ResponsesProvider(BaseLLMProvider):
                 {"role": "user", "content": [self._cached(self._file_part(file))]}
             )
 
-        turns = [m for m in history if m.role in ("user", "assistant")]
+        # Call ids are numbered across the request: some models recycle a call
+        # id across turns, and duplicate ids in one request are rejected.
+        call_ids = (f"call_{n}" for n in itertools.count())
+        turns = [
+            m
+            for m in history
+            if isinstance(m, ToolTurn) or m.role in ("user", "assistant")
+        ]
         last_user = max(
-            (i for i, m in enumerate(turns) if m.role == "user"), default=None
+            (
+                i
+                for i, m in enumerate(turns)
+                if not isinstance(m, ToolTurn) and m.role == "user"
+            ),
+            default=None,
         )
         for i, hist_msg in enumerate(turns):
-            if i == last_user and self.cache_breakpoints:
+            if isinstance(hist_msg, ToolTurn):
+                items.extend(self._tool_turn_items(hist_msg, call_ids))
+            elif i == last_user and self.cache_breakpoints:
                 text = {"type": "input_text", "text": str(hist_msg.content)}
                 items.append({"role": "user", "content": [self._cached(text)]})
             else:
@@ -1242,15 +1274,20 @@ class ResponsesProvider(BaseLLMProvider):
             {"role": "user", "content": self._convert_message_content(new_message)}
         )
 
-        # Call ids are numbered across the loop: some models recycle a call id
-        # across turns, and duplicate ids in one request are rejected.
-        call_ids = (f"call_{n}" for n in itertools.count())
         for turn in tool_turns or []:
-            ids = [next(call_ids) for _ in turn.calls]
-            items.extend(turn.replay or [])
-            if turn.text:
-                items.append({"role": "assistant", "content": turn.text})
-            items.extend(
+            items.extend(self._tool_turn_items(turn, call_ids))
+
+        return items
+
+    def _tool_turn_items(
+        self, turn: ToolTurn, call_ids: Iterator[str]
+    ) -> List[Dict[str, Any]]:
+        """The turn's reasoning, text and calls, then each call's output."""
+        ids = [next(call_ids) for _ in turn.calls]
+        return [
+            *(turn.replay or []),
+            *([{"role": "assistant", "content": turn.text}] if turn.text else []),
+            *(
                 {
                     "type": "function_call",
                     "call_id": call_id,
@@ -1258,8 +1295,8 @@ class ResponsesProvider(BaseLLMProvider):
                     "arguments": json.dumps(call.args),
                 }
                 for call_id, call in zip(ids, turn.calls)
-            )
-            items.extend(
+            ),
+            *(
                 {
                     "type": "function_call_output",
                     "call_id": call_id,
@@ -1270,9 +1307,8 @@ class ResponsesProvider(BaseLLMProvider):
                     ),
                 }
                 for call_id, result in zip(ids, turn.results)
-            )
-
-        return items
+            ),
+        ]
 
 
 class OpenAIProvider(ResponsesProvider):
@@ -1326,7 +1362,7 @@ class AnthropicProvider(BaseLLMProvider):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -1412,7 +1448,7 @@ class AnthropicProvider(BaseLLMProvider):
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
@@ -1614,11 +1650,14 @@ class AnthropicProvider(BaseLLMProvider):
         return {"type": "image", "source": source}
 
     def _convert_chat_history_to_api_format(
-        self, messages: List[Message]
+        self, messages: ChatHistory, call_ids: Iterator[str]
     ) -> List[Dict[str, Any]]:
         """Convert our DB Message rows to Anthropic message dicts."""
         api_format: List[Dict[str, Any]] = []
         for message in messages:
+            if isinstance(message, ToolTurn):
+                api_format.extend(self._tool_turn_messages(message, call_ids))
+                continue
             references = (
                 CitationHandler.format_citations(message.references["citations"])  # type: ignore
                 if message.references
@@ -1648,7 +1687,7 @@ class AnthropicProvider(BaseLLMProvider):
 
     def _prepare_anthropic_messages(
         self,
-        history: List[Message],
+        history: ChatHistory,
         new_message: MessageParam,
         file: FileContent | None = None,
         tool_turns: Optional[List[ToolTurn]] = None,
@@ -1663,8 +1702,11 @@ class AnthropicProvider(BaseLLMProvider):
         a standalone file message with a synthetic assistant ack.
         """
         messages: List[Dict[str, Any]] = []
+        # Another model's calls get ids unique across the request, as Claude's
+        # own are.
+        call_ids = (f"toolu_{n}" for n in itertools.count())
 
-        history_msgs = self._convert_chat_history_to_api_format(history)
+        history_msgs = self._convert_chat_history_to_api_format(history, call_ids)
 
         file_block = self._file_content_to_block(file) if file else None
 
@@ -1703,46 +1745,51 @@ class AnthropicProvider(BaseLLMProvider):
         else:
             messages.append({"role": "user", "content": converted})
 
-        # Another model's calls get ids unique across the loop, as Claude's own are.
-        call_ids = (f"toolu_{n}" for n in itertools.count())
         for turn in tool_turns or []:
-            if turn.replay is not None:
-                content = turn.replay
-                ids = [block["id"] for block in content if block["type"] == "tool_use"]
-            else:
-                ids = [next(call_ids) for _ in turn.calls]
-                content = [
-                    *([{"type": "text", "text": turn.text}] if turn.text else []),
-                    *(
-                        {
-                            "type": "tool_use",
-                            "id": id,
-                            "name": call.name,
-                            "input": call.args,
-                        }
-                        for id, call in zip(ids, turn.calls)
-                    ),
-                ]
-            messages.append({"role": "assistant", "content": content})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": id,
-                            "content": (
-                                result
-                                if isinstance(result, str)
-                                else self._convert_message_content(result)
-                            ),
-                        }
-                        for id, result in zip(ids, turn.results)
-                    ],
-                }
-            )
+            messages.extend(self._tool_turn_messages(turn, call_ids))
 
         return messages
+
+    def _tool_turn_messages(
+        self, turn: ToolTurn, call_ids: Iterator[str]
+    ) -> List[Dict[str, Any]]:
+        """The turn as the assistant's content, and a user turn holding a
+        result for each of its calls."""
+        if turn.replay is not None:
+            content = turn.replay
+            ids = [block["id"] for block in content if block["type"] == "tool_use"]
+        else:
+            ids = [next(call_ids) for _ in turn.calls]
+            content = [
+                *([{"type": "text", "text": turn.text}] if turn.text else []),
+                *(
+                    {
+                        "type": "tool_use",
+                        "id": id,
+                        "name": call.name,
+                        "input": call.args,
+                    }
+                    for id, call in zip(ids, turn.calls)
+                ),
+            ]
+        return [
+            {"role": "assistant", "content": content},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": id,
+                        "content": (
+                            result
+                            if isinstance(result, str)
+                            else self._convert_message_content(result)
+                        ),
+                    }
+                    for id, result in zip(ids, turn.results)
+                ],
+            },
+        ]
 
 
 NATIVE_PROVIDERS: Dict[str, type[BaseLLMProvider]] = {

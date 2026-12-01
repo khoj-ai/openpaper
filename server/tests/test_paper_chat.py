@@ -7,6 +7,7 @@ A scan, whose PDF holds no text, is read as the PDF, as is a PDF the reader
 fails on or can't finish in time.
 """
 
+import json
 import random
 import unittest
 from types import SimpleNamespace
@@ -14,7 +15,9 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pymupdf
+from app.database.models import Message
 from app.helpers import pdf_pages
+from app.llm import paper_operations
 from app.llm.model_config import ModelEntry, ModelType
 from app.llm.paper_operations import PaperOperations
 from app.llm.provider import FileContent, StreamChunk
@@ -38,7 +41,9 @@ class ScriptedProvider:
     async def send_message_stream(
         self, model, message, history, system_prompt, file=None, **kwargs
     ):
-        self.streams.append({"system_prompt": system_prompt, "file": file, **kwargs})
+        self.streams.append(
+            {"history": history, "system_prompt": system_prompt, "file": file, **kwargs}
+        )
         text, calls = self.turns.pop(0)
         for line in text.splitlines(keepends=True):
             yield StreamChunk(text=line, model=model, provider="gemini")
@@ -69,7 +74,9 @@ def answer(chunks: list[dict]) -> str:
     return "".join(c["content"] for c in chunks if c["type"] == "content")
 
 
-async def chat(provider: ScriptedProvider, paper_pdf: bytes) -> list[dict]:
+async def chat(
+    provider: ScriptedProvider, paper_pdf: bytes, history: list[Message] = []
+) -> list[dict]:
     operations = PaperOperations(models={})
     operations.models = {role: [ModelEntry("gemini", "m")] for role in ModelType}
     operations._providers = {"gemini": provider}  # type: ignore[dict-item]
@@ -78,7 +85,7 @@ async def chat(provider: ScriptedProvider, paper_pdf: bytes) -> list[dict]:
     )
     with patch("app.llm.paper_operations.paper_crud.get", return_value=paper), patch(
         "app.llm.paper_operations.message_crud.get_conversation_messages",
-        return_value=[],
+        return_value=history,
     ), patch(
         "app.llm.paper_operations.s3_service.download_bytes", return_value=paper_pdf
     ), patch(
@@ -127,12 +134,13 @@ class TextFirstTest(unittest.IsolatedAsyncioTestCase):
             [(c["type"], c["content"]) for c in chunks if c["type"] == "status"],
             [("status", "Viewing page 2")],
         )
+        *_, references, trace = [c for c in chunks if c["type"] != "content"]
         self.assertEqual(
             [c["type"] for c in chunks if c["type"] != "content"],
-            ["status", "references"],
+            ["status", "references", "trace"],
         )
         self.assertEqual(
-            chunks[-1]["content"]["citations"][0]["reference"],
+            references["content"]["citations"][0]["reference"],
             '"Figure 2: Accuracy by model size"',
         )
 
@@ -155,6 +163,34 @@ class TextFirstTest(unittest.IsolatedAsyncioTestCase):
         reset = lengthy.index({"type": "reset", "content": ""})
         self.assertIn(prose(3)[:20], answer(lengthy[:reset]))
         self.assertEqual(answer(lengthy[reset:]), ANSWER.split("---")[0])
+
+    async def test_the_next_turn_remembers_the_pages_this_one_viewed(self):
+        paper = pdf(prose(1), "Figure 2: Accuracy by model size", prose(2))
+        view = ToolCall(name="view_pages", args={"pages": [1, 2]})
+        first = ScriptedProvider(("I'll check the figure.", [view]), (ANSWER, []))
+        chunks = await chat(first, paper)
+        (trace,) = [c["content"] for c in chunks if c["type"] == "trace"]
+        history = [
+            Message(role="user", content="How does accuracy change with size?"),
+            Message(role="assistant", content=answer(chunks), trace=trace),
+        ]
+
+        then = ScriptedProvider((ANSWER, []))
+        with patch.object(paper_operations, "HISTORY_PAGE_IMAGES", 1):
+            await chat(then, paper, history)
+
+        # The trace keeps the pages by number, not their images.
+        self.assertNotIn("data", json.dumps(trace))
+        question, turn, reply = then.streams[0]["history"]
+        self.assertEqual((question, reply), tuple(history))
+        self.assertEqual((turn.text, turn.calls), ("I'll check the figure.", [view]))
+        # Past the budget, the earlier page is a note; the later one is the
+        # image the model saw, rendered again.
+        (viewed,) = first.streams[1]["tool_turns"]
+        note, kept = turn.results[0][1], turn.results[0][3]
+        self.assertIn("page 1 is no longer attached", note.text)
+        self.assertEqual(kept.data, viewed.results[0][3].data)
+        self.assertEqual(turn.results[0][2], viewed.results[0][2])
 
     async def test_a_scan_is_read_as_its_pdf(self):
         provider = ScriptedProvider((ANSWER, []))

@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import openai
+from app.database.models import Message
 from app.llm import utils
 from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
@@ -33,6 +34,7 @@ from app.llm.provider import (
     ResponsesProvider,
     TextContent,
 )
+from app.schemas.responses import ToolCall, ToolTurn
 
 TOOLS = [
     {
@@ -229,6 +231,47 @@ class ToolLoopTest(unittest.TestCase):
         # Each request extends the one before it unchanged.
         self.assertEqual(
             items[: len(api.requests[1]["input"])], api.requests[1]["input"]
+        )
+
+    def test_an_answers_tool_turns_come_back_ahead_of_it(self):
+        api = FakeResponsesAPI(
+            response(call("a", "memory")), response(message("All found."))
+        )
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"),
+            openai=openai_provider(api),
+        )
+        history = [
+            Message(role="user", content="How accurate is it?", references=None),
+            ToolTurn(
+                provider="anthropic",
+                model="claude-haiku-5-5",
+                text="I'll search.",
+                calls=[ToolCall(name="search", args={"query": "accuracy"})],
+                results=["91%"],
+            ),
+            Message(role="assistant", content="It is 91%.", references=None),
+        ]
+        with patch("app.llm.base.track_event"):
+            search_loop(client, history=history).run_to_completion()
+
+        # The earlier answer's turn comes back before it, and this loop's
+        # call ids carry on from its.
+        self.assertEqual(
+            [
+                (i.get("type", "message"), i.get("role") or i["call_id"])
+                for i in api.requests[1]["input"][1:]
+            ],
+            [
+                ("message", "user"),
+                ("message", "assistant"),
+                ("function_call", "call_0"),
+                ("function_call_output", "call_0"),
+                ("message", "assistant"),
+                ("message", "user"),
+                ("function_call", "call_1"),
+                ("function_call_output", "call_1"),
+            ],
         )
 
     def test_replay_state_only_reaches_the_model_that_made_it(self):

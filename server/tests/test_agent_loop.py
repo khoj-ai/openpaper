@@ -28,6 +28,7 @@ from app.llm.provider import (
     LLMProvider,
     TextContent,
 )
+from app.schemas.responses import ToolCall, ToolTurn
 from google import genai
 from google.genai.types import HttpOptions
 
@@ -220,6 +221,58 @@ class ClaudeCacheTest(unittest.TestCase):
         # The system prompt, the paper, the history and the whole request:
         # within the four breakpoints Claude allows.
         self.assertEqual(breakpoints(sent), 4)
+
+    def test_an_answers_tool_turns_come_back_ahead_of_it(self):
+        """An earlier answer viewed a page, under another model. Claude gets
+        that turn rebuilt where it happened, before the answer it led to."""
+        api = FakeAPI(claude({"type": "text", "text": "It plateaus."}))
+        history = [
+            Message(role="user", content="What does figure 3 show?", references=None),
+            ToolTurn(
+                provider="gemini",
+                model="gemini-3.8-flash",
+                text="I'll look at it.",
+                calls=[ToolCall(name="search", args={"query": "figure 3"})],
+                results=[[TextContent(text="Page 3 of 9:"), *ImageResultTest.PAGE[1:]]],
+            ),
+            Message(role="assistant", content="Accuracy by size.", references=None),
+        ]
+        client = client_on(
+            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
+            anthropic=claude_provider(api),
+        )
+        with patch("app.llm.base.track_event"):
+            client.generate_content(
+                "And at the largest size?",
+                history=history,
+                function_declarations=[SEARCH],
+            )
+
+        (sent,) = api.requests
+        question, call, result, answer, follow_up = sent["messages"]
+        self.assertEqual(
+            [m["role"] for m in sent["messages"]],
+            ["user", "assistant", "user", "assistant", "user"],
+        )
+        self.assertEqual(
+            call["content"],
+            [
+                {"type": "text", "text": "I'll look at it."},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_0",
+                    "name": "search",
+                    "input": {"query": "figure 3"},
+                },
+            ],
+        )
+        (page,) = result["content"]
+        self.assertEqual(
+            (page["tool_use_id"], [part["type"] for part in page["content"]]),
+            ("toolu_0", ["text", "image"]),
+        )
+        # The history, the answer last, is still cached apart.
+        self.assertIn("cache_control", answer["content"][-1])
 
 
 def gemini_call(query: str, signature: str) -> Dict[str, Any]:

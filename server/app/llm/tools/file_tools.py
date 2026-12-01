@@ -380,6 +380,10 @@ def read_abstract(
     return f"Abstract:\n\n{abstract.strip()}\n\n"
 
 
+def page_image_name(page: int) -> str:
+    return f"page-{page}.jpg"
+
+
 def page_images(
     pdf: bytes,
     paper_id: str,
@@ -402,7 +406,14 @@ def page_images(
                 text=f'Page {number} of {len(texts)} of "{title}" [{paper_id}]:'
             )
         )
-        parts.append(FileContent(data=image, mime_type="image/jpeg", detail="high"))
+        parts.append(
+            FileContent(
+                data=image,
+                mime_type="image/jpeg",
+                filename=page_image_name(number),
+                detail="high",
+            )
+        )
     if len(wanted) > len(images):
         parts.append(
             TextContent(

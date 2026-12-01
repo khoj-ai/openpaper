@@ -217,6 +217,10 @@ async def _stream_chat_chunks(
         elif chunk_type == "status":
             _append_status(status_messages, chunk_content)
             yield f"{json.dumps({'type': 'status', 'content': chunk_content})}{END_DELIMITER}"
+        elif chunk_type == "trace":
+            # Saved with the answer, for the conversation's next turn; not
+            # something the client shows.
+            evidence_container["trace"] = chunk_content
         elif chunk_type == "error":
             # The answer stream failed. Forwarding this is what turns a blank
             # message into something the user can act on — the client renders
@@ -871,6 +875,7 @@ async def chat_message_stream(
                         role="assistant",
                         content=full_content,
                         references=evidence if evidence else None,
+                        trace=evidence_container.get("trace"),
                     ),
                     user=current_user,
                 )

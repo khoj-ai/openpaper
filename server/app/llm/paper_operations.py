@@ -1,12 +1,13 @@
 import asyncio
+import itertools
 import logging
 import re
 import uuid
-from typing import AsyncGenerator, List, Literal, Optional, Sequence, Union
+from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Sequence, Union
 
 from app.database.crud.paper_crud import paper_crud
 from app.database.models import Message, Paper
-from app.helpers.pdf_pages import PdfReadError, has_text, page_texts
+from app.helpers.pdf_pages import PdfReadError, has_text, page_texts, render_pages
 from app.llm.agent_loop import AgentLoop
 from app.llm.base import BaseLLMClient
 from app.llm.citation_handler import CitationHandler
@@ -21,10 +22,10 @@ from app.llm.prompts import (
     NORMAL_MODE_INSTRUCTIONS,
     PAPER_TEXT_PROMPT,
 )
-from app.llm.provider import FileContent, StreamChunk, TextContent
-from app.llm.tools.file_tools import view_pages_of
+from app.llm.provider import ChatHistory, FileContent, StreamChunk, TextContent
+from app.llm.tools.file_tools import page_image_name, view_pages_of
 from app.schemas.message import ResponseStyle
-from app.schemas.responses import AudioOverviewForLLM
+from app.schemas.responses import AudioOverviewForLLM, ToolCall, ToolTurn
 from app.schemas.user import CurrentUser
 from fastapi import Depends
 from sqlalchemy.orm import Session
@@ -40,6 +41,105 @@ from app.helpers.s3 import s3_service
 PAPER_CHAT_MAX_TURNS = 4
 # Longer than the line a model says before a tool call, if it says one.
 NARRATION_CHARS = 200
+# Page images from earlier answers that go back to the model with the
+# conversation, the latest kept: enough to talk on about the pages it viewed
+# last, without a long conversation resending every page it ever viewed.
+HISTORY_PAGE_IMAGES = 4
+
+
+def record_tool_turn(turn: ToolTurn) -> Dict[str, Any]:
+    """A tool turn as its answer's trace keeps it: each page image by its
+    page number, not its bytes, and without the provider's replay state."""
+    return {
+        "provider": turn.provider,
+        "model": turn.model,
+        "text": turn.text,
+        "calls": [{"name": call.name, "args": call.args} for call in turn.calls],
+        "results": [
+            (
+                result
+                if isinstance(result, str)
+                else [
+                    (
+                        {"page": int(re.sub(r"\D", "", part.filename or ""))}
+                        if isinstance(part, FileContent)
+                        else {"text": part.text}
+                    )
+                    for part in result
+                ]
+            )
+            for result in turn.results
+        ],
+    }
+
+
+async def with_tool_turns(history: List[Message], pdf: bytes) -> ChatHistory:
+    """The conversation with the tool turns each answer took ahead of it,
+    rebuilt from their records. The last HISTORY_PAGE_IMAGES page images are
+    rendered again, the same bytes as before; an earlier one is a note that
+    the page was viewed."""
+    recorded = [
+        (message, (message.trace or {}).get("tool_turns") or []) for message in history
+    ]
+    pages = [
+        part["page"]
+        for _, turns in recorded
+        for turn in turns
+        for result in turn["results"]
+        if not isinstance(result, str)
+        for part in result
+        if "page" in part
+    ]
+    first_shown = max(len(pages) - HISTORY_PAGE_IMAGES, 0)
+    images: Dict[int, bytes] = {}
+    if pages[first_shown:]:
+        try:
+            images = await asyncio.to_thread(
+                render_pages, pdf, sorted(set(pages[first_shown:]))
+            )
+        except PdfReadError:
+            pass
+
+    shown = itertools.count()
+
+    def part(record: Dict[str, Any]) -> Union[TextContent, FileContent]:
+        if "text" in record:
+            return TextContent(text=record["text"])
+        page = record["page"]
+        image = images.get(page) if next(shown) >= first_shown else None
+        if image is None:
+            return TextContent(
+                text=f"(The image of page {page} is no longer attached. "
+                "View the page again to see it.)"
+            )
+        return FileContent(
+            data=image,
+            mime_type="image/jpeg",
+            filename=page_image_name(page),
+            detail="high",
+        )
+
+    transcript: List[Union[Message, ToolTurn]] = []
+    for message, turns in recorded:
+        transcript.extend(
+            ToolTurn(
+                provider=turn["provider"],
+                model=turn["model"],
+                text=turn["text"],
+                calls=[ToolCall(**call) for call in turn["calls"]],
+                results=[
+                    (
+                        result
+                        if isinstance(result, str)
+                        else [part(record) for record in result]
+                    )
+                    for result in turn["results"]
+                ],
+            )
+            for turn in turns
+        )
+        transcript.append(message)
+    return transcript
 
 
 class PaperNotFoundError(ValueError):
@@ -303,7 +403,8 @@ class PaperOperations(BaseLLMClient):
         """Stream an answer from the paper's text, which sits in the system
         prompt, page by page, where every turn of the conversation reads it
         from the cache. When the question needs a page seen, the model views
-        it, and the answer goes on once it has."""
+        it, and the answer goes on once it has. The pages earlier answers
+        viewed come back with the conversation (see with_tool_turns)."""
         title = str(paper.title or "Untitled")
         pages = "\n".join(
             f'<page number="{number}">\n{text.strip()}\n</page>'
@@ -315,7 +416,7 @@ class PaperOperations(BaseLLMClient):
             + PAPER_TEXT_PROMPT.format(title=title, pages=pages),
             message=message,
             tools=[view_pages_of(pdf, str(paper.id), title)],
-            history=history,
+            history=await with_tool_turns(history, pdf),
             model_type=model_type,
             max_turns=PAPER_CHAT_MAX_TURNS,
         )
@@ -364,3 +465,12 @@ class PaperOperations(BaseLLMClient):
                     }
                 results.append(await asyncio.to_thread(loop.run, call))
             loop.record(results)
+        # Kept with the answer, so the next turn of the conversation sees what
+        # this one viewed, and how.
+        if loop.turns:
+            yield {
+                "type": "trace",
+                "content": {
+                    "tool_turns": [record_tool_turn(turn) for turn in loop.turns]
+                },
+            }

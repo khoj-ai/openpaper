@@ -2,7 +2,6 @@ import logging
 import time
 from typing import Any, AsyncIterator, Dict, List, Optional, Union
 
-from app.database.models import Message
 from app.database.telemetry import track_event
 from app.llm.model_config import (
     ModelEntry,
@@ -12,6 +11,7 @@ from app.llm.model_config import (
 )
 from app.llm.provider import (
     BaseLLMProvider,
+    ChatHistory,
     FileContent,
     LLMResponse,
     MessageParam,
@@ -75,7 +75,7 @@ class BaseLLMClient:
         self,
         contents: Any,
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -147,7 +147,7 @@ class BaseLLMClient:
         entry: ModelEntry,
         contents: Any,
         system_prompt: Optional[str],
-        history: Optional[List[Message]],
+        history: Optional[ChatHistory],
         function_declarations: Optional[List[Dict]],
         tool_turns: Optional[List[ToolTurn]],
         tool_choice: ToolChoice,
@@ -251,7 +251,7 @@ class BaseLLMClient:
     async def send_message_stream(
         self,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         model_type: ModelType = ModelType.DEFAULT,
@@ -363,7 +363,7 @@ class BaseLLMClient:
         self,
         entry: ModelEntry,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None,
         reasoning_effort: Optional[ReasoningEffort],
