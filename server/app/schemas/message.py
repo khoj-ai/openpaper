@@ -3,7 +3,7 @@ from enum import Enum
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from app.schemas.citation import CitationResult
-from app.schemas.responses import ToolCall
+from app.schemas.responses import FileContent, TextContent, ToolCall
 from pydantic import BaseModel, Field
 
 
@@ -94,6 +94,14 @@ class EvidenceCollection(BaseModel):
     is_compacted: bool = Field(
         default=False,
         description="Whether evidence has been compacted (citations need resolution)",
+    )
+    papers_in_context: bool = Field(
+        default=False,
+        description="Whether the evidence is the full text of every paper in scope",
+    )
+    viewed_pages: List[Union[TextContent, FileContent]] = Field(
+        default_factory=list,
+        description="Page images gathering viewed, each after a label naming its paper and page",
     )
     artifacts: List[CitationResult] = Field(
         default_factory=list,

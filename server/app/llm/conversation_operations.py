@@ -20,7 +20,7 @@ from app.llm.prompts import (
     RENAME_CONVERSATION_USER_MESSAGE,
 )
 from app.llm.provider import TextContent
-from app.llm.tools.file_tools import paper_tools
+from app.llm.tools.file_tools import SearchMatches, paper_tools
 from app.schemas.user import CurrentUser
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -218,25 +218,26 @@ class DataTableOperations(BaseLLMClient):
                 except Exception as exc:
                     steps.append(f"{tool.name} failed: {exc}")
                     raise
-                if tool.name == "search_all_files" and isinstance(raw, dict):
-                    hits = 0
-                    for paper_id, lines in raw.items():
-                        evidence.setdefault(str(paper_id), []).extend(map(str, lines))
-                        hits += len(lines)
-                    steps.append(
-                        f'Searched every paper for "{args.get("query", "")}" — '
-                        f"{hits} matching line{'s' if hits != 1 else ''} in {len(raw)} paper{'s' if len(raw) != 1 else ''}"
-                    )
-                elif args.get("paper_id") and isinstance(raw, (str, list)):
-                    lines = [raw] if isinstance(raw, str) else [str(x) for x in raw]
-                    evidence.setdefault(str(args["paper_id"]), []).extend(lines)
-                    target = title_of(args["paper_id"])
-                    if tool.name == "search_file":
+                if isinstance(raw, SearchMatches):
+                    for paper_id, lines in raw.shown.items():
+                        evidence.setdefault(str(paper_id), []).extend(lines)
+                    hits = sum(raw.counts.values())
+                    found = f"{hits} matching line{'s' if hits != 1 else ''}"
+                    query = args.get("query", "")
+                    if tool.name == "search_all_files":
+                        papers = len(raw.counts)
                         steps.append(
-                            f'Searched "{target}" for "{args.get("query", "")}" — '
-                            f"{len(lines)} matching line{'s' if len(lines) != 1 else ''}"
+                            f'Searched every paper for "{query}" — {found} in '
+                            f"{papers} paper{'s' if papers != 1 else ''}"
                         )
-                    elif tool.name == "view_file":
+                    else:
+                        steps.append(
+                            f'Searched "{title_of(args["paper_id"])}" for "{query}" — {found}'
+                        )
+                elif args.get("paper_id") and isinstance(raw, str):
+                    evidence.setdefault(str(args["paper_id"]), []).append(raw)
+                    target = title_of(args["paper_id"])
+                    if tool.name == "view_file":
                         steps.append(
                             f'Read "{target}" lines {args.get("range_start")}–{args.get("range_end")}'
                         )

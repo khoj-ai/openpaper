@@ -17,17 +17,37 @@ import json
 import logging
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    AsyncIterator,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Sequence,
+    Union,
+)
 
-from app.database.models import Message
 from app.llm.model_config import ModelType
-from app.schemas.responses import ToolCall, ToolTurn
+from app.llm.provider import ChatHistory, LLMResponse, StreamChunk
+from app.schemas.responses import (
+    FileContent,
+    TextContent,
+    ToolCall,
+    ToolResult,
+    ToolTurn,
+)
 
 if TYPE_CHECKING:
     from app.llm.base import BaseLLMClient
-    from app.llm.provider import LLMResponse, MessageParam
+    from app.llm.provider import MessageParam
 
 logger = logging.getLogger(__name__)
+
+# What an image counts for against a loop's budget of result characters:
+# about as many tokens as a page of text.
+IMAGE_CHARS = 4_000
 
 LAST_TURN_NOTICE = (
     "\n\n[That was your last turn of tool calls. Reply now with what you found.]"
@@ -55,6 +75,21 @@ class AgentTool:
         return cls(declaration, partial(fn, **context))
 
 
+def is_content(value: Any) -> bool:
+    """Whether a tool handed back text and images, as a list of parts."""
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(part, (TextContent, FileContent)) for part in value)
+    )
+
+
+def with_notice(result: ToolResult, notice: str) -> ToolResult:
+    if isinstance(result, str):
+        return result + notice
+    return [*result, TextContent(text=notice.strip())]
+
+
 def tool_result_text(value: Any) -> str:
     if isinstance(value, (dict, list)):
         return json.dumps(value)
@@ -67,9 +102,10 @@ class AgentLoop:
 
     `next` asks the model for its turn and returns the calls it made, `run`
     runs one of them, and `record` appends the turn and its results for the
-    next request. Callers that just want the reply use `run_to_completion`;
-    those that report progress or collect what the tools found drive the
-    steps themselves.
+    next request. `stream` is `next` for a caller showing the reply as it is
+    written. Callers that just want the reply use `run_to_completion`; those
+    that report progress or collect what the tools found drive the steps
+    themselves.
 
     The loop makes at most `max_turns` model calls, a ceiling the system
     prompt states. A result longer than `result_chars` is cut, and the cut is
@@ -89,7 +125,7 @@ class AgentLoop:
         tools: Sequence[AgentTool],
         max_turns: int,
         wants_reply: bool = True,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         model_type: ModelType = ModelType.FAST,
         enable_thinking: bool = False,
         result_chars: int = 30_000,
@@ -117,7 +153,8 @@ class AgentLoop:
 
         self.turns: List[ToolTurn] = []
         self.reply = ""
-        self.response: Optional["LLMResponse"] = None
+        self.response: Optional[LLMResponse] = None
+        self.calls: List[ToolCall] = []
         self.done = False
         # Whether the next call is the last, which may not call tools.
         self._final = wants_reply and max_turns <= 1
@@ -131,21 +168,54 @@ class AgentLoop:
             return []
         self.response = self.client.generate_content(
             contents=self.message,
+            enable_thinking=self.enable_thinking,
+            **self._request(),
+        )
+        return self._calls()
+
+    async def stream(self) -> AsyncIterator[StreamChunk]:
+        """Stream the model's next turn as it is written. Once it ends, the
+        turn is in `response`, and the calls to run in `calls`."""
+        if self.done:
+            return
+        text, last = "", None
+        async for chunk in self.client.send_message_stream(
+            message=self.message, **self._request()
+        ):
+            text = "" if chunk.is_restart else text + chunk.text
+            last = chunk
+            yield chunk
+        assert last is not None
+        self.response = LLMResponse(
+            text=text,
+            model=last.model,
+            provider=last.provider,
+            tool_calls=last.tool_calls,
+            replay=last.replay,
+        )
+        self._calls()
+
+    def _request(self) -> Dict[str, Any]:
+        return dict(
             system_prompt=self.system_prompt,
             history=self.history,
             function_declarations=[tool.declaration for tool in self.tools.values()],
             tool_turns=self.turns,
             tool_choice="none" if self._final else "auto",
             model_type=self.model_type,
-            enable_thinking=self.enable_thinking,
         )
-        if self._final or not self.response.tool_calls:
+
+    def _calls(self) -> List[ToolCall]:
+        """The calls the turn made, or none if it replied, which ends the
+        loop, as does the last turn, on which it may only reply."""
+        assert self.response is not None
+        self.calls = [] if self._final else self.response.tool_calls
+        if not self.calls:
             self.reply = self.response.text.strip()
             self.done = True
-            return []
-        return self.response.tool_calls
+        return self.calls
 
-    def run(self, call: ToolCall) -> str:
+    def run(self, call: ToolCall) -> ToolResult:
         """Run one of the turn's calls, and return what the model is told."""
         tool = self.tools.get(call.name)
         if tool is None:
@@ -157,10 +227,18 @@ class AgentLoop:
         if self._spent >= self.budget_chars:
             return "Not run: there is no room left for more results."
         try:
-            text = tool_result_text(tool.run(**call.args))
+            result = tool.run(**call.args)
         except Exception as e:
             logger.warning(f"Tool {call.name} failed: {e}")
             return f"Error: {e}"
+        if is_content(result):
+            parts: List[Union[TextContent, FileContent]] = result
+            self._spent += sum(
+                IMAGE_CHARS if isinstance(part, FileContent) else len(part.text)
+                for part in parts
+            )
+            return parts
+        text = tool_result_text(result)
         if len(text) > self.result_chars:
             text = (
                 f"{text[: self.result_chars]}\n\n[Truncated: this shows the first "
@@ -170,12 +248,12 @@ class AgentLoop:
         self._spent += len(text)
         return text
 
-    def record(self, results: List[str]) -> None:
+    def record(self, results: List[ToolResult]) -> None:
         """Append the turn and its results, one per call, to the transcript."""
         assert self.response is not None
         out_of_room = self._spent >= self.budget_chars
         if self.wants_reply and (len(self.turns) + 2 >= self.max_turns or out_of_room):
-            results = [*results[:-1], results[-1] + LAST_TURN_NOTICE]
+            results = [*results[:-1], with_notice(results[-1], LAST_TURN_NOTICE)]
             self._final = True
         elif not self.wants_reply and (
             len(self.turns) + 1 >= self.max_turns or out_of_room

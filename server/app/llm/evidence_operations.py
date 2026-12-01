@@ -14,7 +14,7 @@ from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.models import Paper
 from app.database.telemetry import track_event
-from app.llm.agent_loop import AgentLoop, AgentTool
+from app.llm.agent_loop import AgentLoop, AgentTool, is_content
 from app.llm.base import BaseLLMClient
 from app.llm.chart_agent import (
     ChartRequest,
@@ -25,6 +25,8 @@ from app.llm.citation_agent import find_citation_function, run_find_citation
 from app.llm.json_parser import JSONParser
 from app.llm.model_config import ModelType
 from app.llm.prompts import (
+    EVIDENCE_ACTIONS_MESSAGE,
+    EVIDENCE_ACTIONS_SYSTEM_PROMPT,
     EVIDENCE_COMPACTION_PROMPT,
     EVIDENCE_GATHERING_MESSAGE,
     EVIDENCE_GATHERING_SYSTEM_PROMPT,
@@ -32,7 +34,13 @@ from app.llm.prompts import (
     format_scope,
 )
 from app.llm.provider import TextContent
-from app.llm.tools.file_tools import paper_tools, search_all_files
+from app.llm.tools.file_tools import (
+    SearchMatches,
+    paper_tools,
+    search_all_matches,
+    view_pages,
+    view_pages_function,
+)
 from app.schemas.citation import CitationResult
 from app.schemas.message import (
     EvidenceCollection,
@@ -53,11 +61,19 @@ HEARTBEAT_INTERVAL_SECONDS = (
     15  # Keep streaming connections alive during long operations
 )
 
+# How much of a multi-paper conversation each turn sees: its last 20 turns.
+MULTI_PAPER_HISTORY_MESSAGES = 40
+
+# Papers whose full text adds up to no more than this (~50k tokens) are read
+# whole by the answer, rather than searched.
+FULL_TEXT_CHARS = 200_000
+
 # The gathering loop's turns of tool calls, the most it reads of any one
-# result, and the most it reads in all (~37k tokens).
-EVIDENCE_MAX_TURNS = 5
+# result, and the most it reads in all (~50k tokens). A multi-hop question
+# takes a turn of calls per hop.
+EVIDENCE_MAX_TURNS = 10
 EVIDENCE_RESULT_CHARS = 50_000
-EVIDENCE_BUDGET_CHARS = 150_000
+EVIDENCE_BUDGET_CHARS = 200_000
 
 _tool_executor = ThreadPoolExecutor(max_workers=4)
 
@@ -83,10 +99,31 @@ KEYWORD_EXTRACTION_SCHEMA = {
 
 
 def in_roster_order(papers: Sequence[Paper]) -> List[Paper]:
-    """Papers in the order a prompt lists them. The roster is part of a
-    system prompt each turn of a conversation shares, so it must not reorder
-    when a paper is edited, or the cached prompt is lost."""
+    """Papers in the order a prompt lists them: the order they were added.
+    Papers are part of a system prompt each turn of a conversation shares, so
+    editing one must not reorder them, or the cached prompt is lost."""
     return sorted(papers, key=lambda paper: (paper.created_at, str(paper.id)))
+
+
+def format_roster(papers: Sequence[Paper], line_counts: bool = False) -> str:
+    """The papers in scope, one line each: id, title, first author and year,
+    and for a model that reads papers by line number, how many lines each
+    has, so it stops asking for ranges past the end."""
+    lines = []
+    for paper in in_roster_order(papers):
+        authors = list(paper.authors or [])
+        byline = (
+            f"{authors[0]}{' et al.' if len(authors) > 1 else ''}" if authors else ""
+        )
+        year = paper.publish_date.year if paper.publish_date else None
+        details = ", ".join(str(part) for part in (byline, year) if part)
+        line = f"- [{paper.id}] {paper.title or 'Untitled'}"
+        if details:
+            line += f" ({details})"
+        if line_counts:
+            line += f" — {len((paper.raw_content or '').splitlines())} lines"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _summarize_citation(result: CitationResult) -> str:
@@ -107,12 +144,17 @@ def _summarize_citation(result: CitationResult) -> str:
     )
 
 
+# The tools whose text result is a passage of the paper they read.
+TEXT_TOOLS = {"read_file", "view_file", "read_abstract"}
+
+
 def _collecting(
     tool: AgentTool, collection: EvidenceCollection, roster: Mapping[str, Any]
 ) -> AgentTool:
     """The tool, recording what it finds in the turn's evidence. A citation
     and a queued chart are outcomes rather than evidence: they are kept aside
-    for the user, and the model is told what happened."""
+    for the user, and the model is told what happened. Pages it viewed go on
+    to the answer as the images they are."""
 
     def run(**args: Any) -> Any:
         paper_id = args.get("paper_id")
@@ -126,15 +168,13 @@ def _collecting(
         if isinstance(result, CitationResult):
             collection.add_artifact(result)
             return _summarize_citation(result)
-        if isinstance(result, dict):
-            for found_in, lines in result.items():
+        if isinstance(result, SearchMatches):
+            for found_in, lines in result.shown.items():
                 collection.add_evidence(found_in, lines, preserve_line_numbers=True)
-        elif paper_id and isinstance(result, (str, list)):
-            collection.add_evidence(
-                paper_id,
-                result,
-                preserve_line_numbers=tool.name == "search_file",
-            )
+        elif is_content(result):
+            collection.viewed_pages.extend(result)
+        elif paper_id and isinstance(result, str) and tool.name in TEXT_TOOLS:
+            collection.add_evidence(paper_id, result)
         return result
 
     return AgentTool(tool.declaration, run)
@@ -180,6 +220,7 @@ class EvidenceOperations(BaseLLMClient):
                 db,
                 conversation_id=uuid.UUID(conversation_id),
                 current_user=current_user,
+                page_size=MULTI_PAPER_HISTORY_MESSAGES,
             )
             if conversation_id
             else []
@@ -204,9 +245,9 @@ class EvidenceOperations(BaseLLMClient):
             )
 
         # @-mention scoping: hard-limit the available papers to the mentioned
-        # set. Withholding out-of-scope papers from formatted_paper_options
-        # means the model is never offered them, and the per-paper tools reject
-        # any id that isn't listed here (see _collecting).
+        # set. Withholding out-of-scope papers from the roster means the model
+        # is never offered them, and the per-paper tools reject any id that
+        # isn't listed here (see _collecting).
         if restrict_to_paper_ids is not None:
             allowed_ids = set(restrict_to_paper_ids)
             all_papers = [paper for paper in all_papers if str(paper.id) in allowed_ids]
@@ -220,20 +261,7 @@ class EvidenceOperations(BaseLLMClient):
             is_mention_scoped=restrict_to_paper_ids is not None,
         )
 
-        formatted_paper_options = {
-            str(paper.id): {
-                "title": paper.title,
-                "length": len(str(paper.raw_content)),
-                # view_file takes line numbers, so the roster advertises the
-                # line count too: a model that knows where a paper ends stops
-                # asking for ranges past it.
-                "lines": len(str(paper.raw_content).splitlines()),
-                "keywords": [tag.name for tag in paper.tags if tag.name],  # type: ignore
-                "authors": paper.authors,
-                "published": paper.publish_date,
-            }
-            for paper in in_roster_order(all_papers)
-        }
+        titles = {str(paper.id): str(paper.title or "Untitled") for paper in all_papers}
 
         context: Dict[str, Any] = dict(
             current_user=current_user,
@@ -241,10 +269,18 @@ class EvidenceOperations(BaseLLMClient):
             project_id=project_id,
             restrict_to_paper_ids=restrict_to_paper_ids,
         )
+        # A set of papers small enough to read whole goes to the answer as it
+        # is, so nothing a search could miss is missing, which matters most
+        # for a question about the set as a whole. Gathering then only takes
+        # the actions the request asks for.
+        full_text = sum(len(paper.raw_content or "") for paper in all_papers)
+        papers_in_context = 0 < full_text <= FULL_TEXT_CHARS
         tools = [
-            *paper_tools(**context),
+            AgentTool.bind(view_pages_function, view_pages, **context),
             AgentTool.bind(find_citation_function, run_find_citation, **context),
         ]
+        if not papers_in_context:
+            tools = [*paper_tools(**context), *tools]
         # Charts are offered only inside a project, because a generation job is
         # a row against one. Withholding the declaration rather than refusing
         # the call keeps a library-wide thread from spending a turn on a tool
@@ -257,27 +293,26 @@ class EvidenceOperations(BaseLLMClient):
                     create_chart_function,
                     run_create_chart_artifact,
                     conversation_id=conversation_id,
-                    roster=[
-                        (paper_id, str(options.get("title") or "Untitled"))
-                        for paper_id, options in formatted_paper_options.items()
-                    ],
+                    roster=list(titles.items()),
                     **context,
                 )
             )
 
+        system_prompt, message = (
+            (EVIDENCE_ACTIONS_SYSTEM_PROMPT, EVIDENCE_ACTIONS_MESSAGE)
+            if papers_in_context
+            else (EVIDENCE_GATHERING_SYSTEM_PROMPT, EVIDENCE_GATHERING_MESSAGE)
+        )
         loop = AgentLoop(
             self,
-            system_prompt=EVIDENCE_GATHERING_SYSTEM_PROMPT.format(
+            system_prompt=system_prompt.format(
                 scope=scope,
-                available_papers=formatted_paper_options,
+                available_papers=format_roster(
+                    all_papers, line_counts=not papers_in_context
+                ),
             ),
-            message=[
-                TextContent(text=EVIDENCE_GATHERING_MESSAGE.format(question=question))
-            ],
-            tools=[
-                _collecting(tool, evidence_collection, formatted_paper_options)
-                for tool in tools
-            ],
+            message=[TextContent(text=message.format(question=question))],
+            tools=[_collecting(tool, evidence_collection, titles) for tool in tools],
             history=conversation_history,
             model_type=ModelType.FAST,
             enable_thinking=True,
@@ -292,11 +327,7 @@ class EvidenceOperations(BaseLLMClient):
             if call.name == "create_chart_artifact":
                 return f"Initiated chart creation for - {corpus_name}"
             paper_id = call.args.get("paper_id")
-            target = (
-                formatted_paper_options.get(str(paper_id), {}).get("title", corpus_name)
-                if paper_id
-                else corpus_name
-            )
+            target = titles.get(str(paper_id), corpus_name) if paper_id else corpus_name
             query = call.args.get("query")
             display_query = f" '{query}'" if query else ""
             return f"{call.name.replace('_', ' ').title()} - {target}{display_query}"
@@ -305,7 +336,9 @@ class EvidenceOperations(BaseLLMClient):
             yield {
                 "type": "status",
                 "content": (
-                    "Reviewing collected evidence "
+                    "Reading the papers in scope..."
+                    if papers_in_context
+                    else "Reviewing collected evidence "
                     f"(iteration {len(loop.turns) + 1}/{EVIDENCE_MAX_TURNS})..."
                 ),
             }
@@ -337,6 +370,14 @@ class EvidenceOperations(BaseLLMClient):
             if calls:
                 loop.record(results)
 
+        if papers_in_context:
+            for paper in all_papers:
+                if paper.raw_content:
+                    evidence_collection.add_evidence(
+                        str(paper.id), str(paper.raw_content)
+                    )
+            evidence_collection.papers_in_context = True
+
         # Fallback: if no evidence was gathered AND no artifacts (e.g. a pure
         # citation request that produced a card but no excerpt), try keyword-
         # based search. Artifacts count as a real outcome — don't waste a call.
@@ -360,19 +401,17 @@ class EvidenceOperations(BaseLLMClient):
                     logger.info(f"Fallback search with keywords: {keywords}")
 
                     for keyword in keywords:
-                        search_results = search_all_files(
+                        search_results = search_all_matches(
                             query=keyword,
                             current_user=current_user,
                             db=db,
                             project_id=project_id,
                             restrict_to_paper_ids=restrict_to_paper_ids,
                         )
-
-                        if search_results:
-                            for paper_id, lines in search_results.items():
-                                evidence_collection.add_evidence(
-                                    paper_id, lines, preserve_line_numbers=True
-                                )
+                        for paper_id, lines in search_results.shown.items():
+                            evidence_collection.add_evidence(
+                                paper_id, lines, preserve_line_numbers=True
+                            )
 
                     if evidence_collection.has_evidence():
                         logger.info(

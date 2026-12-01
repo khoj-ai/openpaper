@@ -41,6 +41,7 @@ dependencies = [
     "celery>=5.5.3",
     "stripe>=12.3.0",
     "pypdf>=6.21.2",
+    "pymupdf>=1.25.5,<2",
     "exa-py>=1.0.0",
     "e2b-code-interpreter>=1.0.0",
     "langfuse>=4.7.0",
@@ -51,11 +52,6 @@ dependencies = [
 [project.scripts]
 # openpaper = "app.main"
 start = "app:start"
-
-[dependency-groups]
-evals = [
-    "pymupdf>=1.25.5,<2",
-]
 
 [tool.uv]
 constraint-dependencies = [

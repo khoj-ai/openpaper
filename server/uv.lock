@@ -1545,6 +1545,7 @@ dependencies = [
     { name = "psycopg2-binary" },
     { name = "pydantic", extra = ["email"] },
     { name = "pydantic-settings" },
+    { name = "pymupdf" },
     { name = "pypdf" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
@@ -1559,11 +1560,6 @@ dependencies = [
     { name = "types-psycopg2" },
     { name = "types-requests" },
     { name = "uvicorn" },
-]
-
-[package.dev-dependencies]
-evals = [
-    { name = "pymupdf" },
 ]
 
 [package.metadata]
@@ -1588,6 +1584,7 @@ requires-dist = [
     { name = "psycopg2-binary", specifier = ">=2.9.10" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.10" },
     { name = "pydantic-settings", specifier = ">=2.8.1" },
+    { name = "pymupdf", specifier = ">=1.25.5,<2" },
     { name = "pypdf", specifier = ">=6.21.2" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "python-multipart", specifier = ">=0.0.31" },
@@ -1603,9 +1600,6 @@ requires-dist = [
     { name = "types-requests", specifier = ">=2.32.0.20250306" },
     { name = "uvicorn", specifier = ">=0.34" },
 ]
-
-[package.metadata.requires-dev]
-evals = [{ name = "pymupdf", specifier = ">=1.25.5,<2" }]
 
 [[package]]
 name = "openai"

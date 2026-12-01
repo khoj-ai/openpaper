@@ -114,6 +114,9 @@ export function SidePanelContent({
     const [displayedText, setDisplayedText] = useState('');
     const [isTyping, setIsTyping] = useState(false);
     const [currentLoadingMessageIndex, setCurrentLoadingMessageIndex] = useState(0);
+    // What the server says the answer is doing, such as viewing a page. Shown
+    // in place of the canned loading messages once there is one.
+    const [statusMessage, setStatusMessage] = useState<string | null>(null);
     const [errorState, setErrorState] = useState<{ failedUserMessage: string } | null>(null);
     const [isFetchingHistory, setIsFetchingHistory] = useState(true);
 
@@ -309,7 +312,7 @@ export function SidePanelContent({
             return;
         }
 
-        const currentMessage = chatLoadingMessages[currentLoadingMessageIndex];
+        const currentMessage = statusMessage ?? chatLoadingMessages[currentLoadingMessageIndex];
         let charIndex = 0;
         setDisplayedText('');
         setIsTyping(true);
@@ -325,7 +328,7 @@ export function SidePanelContent({
         }, 50); // 50ms per character for smooth typing
 
         return () => clearInterval(typingInterval);
-    }, [isStreaming, currentLoadingMessageIndex]);
+    }, [isStreaming, currentLoadingMessageIndex, statusMessage]);
 
     // Cycle through loading messages every 11 seconds
     useEffect(() => {
@@ -344,6 +347,7 @@ export function SidePanelContent({
     useEffect(() => {
         if (isStreaming) {
             setCurrentLoadingMessageIndex(0);
+            setStatusMessage(null);
         }
     }, [isStreaming]);
 
@@ -511,6 +515,8 @@ export function SidePanelContent({
 
                             // Update the message with the references
                             setStreamingReferences(chunkContent);
+                        } else if (chunkType === 'status') {
+                            setStatusMessage(chunkContent);
                         } else if (chunkType === 'error') {
                             console.error('Server error in stream:', chunkContent);
                             throw new Error(`Server error: ${chunkContent}`);

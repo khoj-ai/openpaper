@@ -7,7 +7,17 @@ import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Sequence, Union
+from typing import (
+    Any,
+    AsyncIterator,
+    Dict,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+    Union,
+)
 
 import anthropic
 import openai
@@ -27,6 +37,7 @@ from app.schemas.responses import (
     SupplementaryContent,
     TextContent,
     ToolCall,
+    ToolResult,
     ToolTurn,
 )
 from google import genai
@@ -39,10 +50,14 @@ from google.genai.types import (
     FunctionCallingConfigMode,
     FunctionDeclaration,
     FunctionResponse,
+    FunctionResponseBlob,
+    FunctionResponsePart,
     GenerateContentConfig,
     GenerateContentResponse,
     HttpOptions,
     Part,
+    PartMediaResolution,
+    PartMediaResolutionLevel,
     ThinkingConfig,
     Tool,
     ToolConfig,
@@ -51,6 +66,10 @@ from langfuse.openai import AsyncOpenAI as LangfuseAsyncOpenAI
 from langfuse.openai import OpenAI as LangfuseOpenAI
 
 logger = logging.getLogger(__name__)
+
+# A conversation so far: its messages and, ahead of an answer that viewed or
+# looked anything up, the tool turns that led to it.
+ChatHistory = Sequence[Union[Message, ToolTurn]]
 
 # Gemini 4 takes the thinking level MAX, which the SDK's ThinkingLevel doesn't
 # list. It sends it as given, and warns.
@@ -101,6 +120,8 @@ class StreamChunk:
         is_done: bool = False,
         is_restart: bool = False,
         usage: Optional[LLMUsage] = None,
+        tool_calls: Optional[List[ToolCall]] = None,
+        replay: Any = None,
     ):
         self.text = text
         self.model = model
@@ -110,9 +131,13 @@ class StreamChunk:
         # Everything streamed before this chunk belongs to the abandoned
         # attempt and must be discarded; a full replacement answer follows.
         self.is_restart = is_restart
-        # Set on the empty chunk that closes a completed stream, when the
-        # provider reported its usage: that of every attempt the stream made.
+        # Set on the empty chunk that closes a completed stream: the usage of
+        # every attempt the stream made, as far as the provider reported it,
+        # and the tool calls the turn ended on, with its state to replay
+        # them to the same model (see LLMResponse).
         self.usage = usage
+        self.tool_calls = tool_calls or []
+        self.replay = replay
 
 
 # Whether a model may call the tools it is shown.
@@ -138,7 +163,7 @@ class BaseLLMProvider(ABC):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -178,13 +203,18 @@ class BaseLLMProvider(ABC):
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
+        function_declarations: Optional[List[Dict]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
-        """Send a streaming message"""
+        """Send a streaming message. With function declarations, the stream
+        may end on tool calls instead of an answer, carried by its last chunk,
+        as generate_content returns them."""
         pass
 
     @abstractmethod
@@ -308,7 +338,7 @@ class GeminiProvider(BaseLLMProvider):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -327,22 +357,6 @@ class GeminiProvider(BaseLLMProvider):
                         thoughts += str(part.text) + "\n"
             return thoughts.strip()
 
-        # Gemini takes the parameters as JSON Schema, as the other providers do.
-        tools = (
-            Tool(
-                function_declarations=[
-                    FunctionDeclaration(
-                        name=func["name"],
-                        description=func.get("description"),
-                        parameters_json_schema=func.get("parameters"),
-                    )
-                    for func in function_declarations
-                ]
-            )
-            if function_declarations
-            else None
-        )
-
         config = GenerateContentConfig(
             http_options=HttpOptions(timeout=int(timeout * 1000)) if timeout else None
         )
@@ -352,20 +366,7 @@ class GeminiProvider(BaseLLMProvider):
             config.response_mime_type = "application/json"
             config.response_json_schema = schema
 
-        if tools:
-            # The model decides whether to call a tool, so a tool loop ends
-            # when it replies without one.
-            config.tools = [tools]
-            config.automatic_function_calling = AutomaticFunctionCallingConfig(
-                disable=True
-            )
-            if tool_choice == "none":
-                config.tool_config = ToolConfig(
-                    function_calling_config=FunctionCallingConfig(
-                        mode=FunctionCallingConfigMode.NONE
-                    )
-                )
-
+        self._offer_tools(config, function_declarations, tool_choice)
         config.thinking_config = self._thinking_config(
             reasoning_effort, include_thoughts=enable_thinking
         )
@@ -393,15 +394,7 @@ class GeminiProvider(BaseLLMProvider):
             self._raise_for_empty_response(response, model)
 
         content = response.candidates[0].content if response.candidates else None
-        tool_calls = [
-            ToolCall(
-                id=part.function_call.id,
-                name=part.function_call.name,
-                args=dict(part.function_call.args or {}),
-            )
-            for part in (content.parts or [] if content else [])
-            if part.function_call and part.function_call.name
-        ]
+        tool_calls = self._tool_calls(content.parts or [] if content else [])
 
         thinking = get_thought(response)
 
@@ -416,6 +409,49 @@ class GeminiProvider(BaseLLMProvider):
             # carry to continue from them.
             replay=content,
         )
+
+    @staticmethod
+    def _offer_tools(
+        config: GenerateContentConfig,
+        function_declarations: Optional[List[Dict]],
+        tool_choice: ToolChoice,
+    ) -> None:
+        """Offer the tools, taking their parameters as JSON Schema, as the
+        other providers do. The model decides whether to call one, so a tool
+        loop ends when it replies without one."""
+        if not function_declarations:
+            return
+        config.tools = [
+            Tool(
+                function_declarations=[
+                    FunctionDeclaration(
+                        name=func["name"],
+                        description=func.get("description"),
+                        parameters_json_schema=func.get("parameters"),
+                    )
+                    for func in function_declarations
+                ]
+            )
+        ]
+        config.automatic_function_calling = AutomaticFunctionCallingConfig(disable=True)
+        if tool_choice == "none":
+            config.tool_config = ToolConfig(
+                function_calling_config=FunctionCallingConfig(
+                    mode=FunctionCallingConfigMode.NONE
+                )
+            )
+
+    @staticmethod
+    def _tool_calls(parts: Sequence[Part]) -> List[ToolCall]:
+        return [
+            ToolCall(
+                id=part.function_call.id,
+                name=part.function_call.name,
+                args=dict(part.function_call.args or {}),
+            )
+            for part in parts
+            if part.function_call and part.function_call.name
+        ]
 
     @staticmethod
     def _thinking_config(
@@ -482,10 +518,13 @@ class GeminiProvider(BaseLLMProvider):
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
+        function_declarations: Optional[List[Dict]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         """Send streaming message to Gemini.
@@ -499,18 +538,20 @@ class GeminiProvider(BaseLLMProvider):
             system_instruction=system_prompt,
             thinking_config=self._thinking_config(reasoning_effort),
         )
+        self._offer_tools(config, function_declarations, tool_choice)
 
         # Start with file content for caching if present
         contents = self._prepare_gemini_messages(
-            history=history, new_message=message, file=file
+            history=history, new_message=message, file=file, tool_turns=tool_turns
         )
 
         # `chunk.text` skips thought parts and function-call parts, so a stream
         # can run to completion and hand the caller nothing at all. Without
         # this tally the caller cannot tell that apart from a model that
         # answered with silence, and the user gets a blank message with no
-        # error raised anywhere.
-        state: Dict[str, Any] = {"saw_text": False, "finish_reason": None}
+        # error raised anywhere. The parts are kept whole, thought signatures
+        # and all, to replay a turn that ends on tool calls.
+        state: Dict[str, Any] = {"saw_text": False, "finish_reason": None, "parts": []}
         # The usage each attempt last reported. A retry re-sends the request,
         # and the attempt it replaces was billed all the same.
         attempt_usage: List[Any] = []
@@ -518,7 +559,7 @@ class GeminiProvider(BaseLLMProvider):
         async def open_stream():
             # A retry re-opens the stream, so the previous attempt's text and
             # finish reason stop counting.
-            state.update(saw_text=False, finish_reason=None)
+            state.update(saw_text=False, finish_reason=None, parts=[])
             attempt_usage.append(None)
             return await self.client.aio.models.generate_content_stream(
                 model=model,
@@ -529,9 +570,8 @@ class GeminiProvider(BaseLLMProvider):
 
         def raise_if_no_answer() -> None:
             # A block that cut the answer off midway leaves it unfinished.
-            if (
-                state["finish_reason"] in BLOCKED_FINISH_REASONS
-                or not state["saw_text"]
+            if state["finish_reason"] in BLOCKED_FINISH_REASONS or not (
+                state["saw_text"] or self._tool_calls(state["parts"])
             ):
                 self._raise_for_empty_stream(state["finish_reason"], model)
 
@@ -553,6 +593,9 @@ class GeminiProvider(BaseLLMProvider):
                 finish_reason = getattr(candidate, "finish_reason", None)
                 if finish_reason:
                     state["finish_reason"] = finish_reason
+                content = getattr(candidate, "content", None)
+                if content:
+                    state["parts"].extend(content.parts or [])
 
             text = chunk.text if chunk.text else ""
             if text:
@@ -569,13 +612,18 @@ class GeminiProvider(BaseLLMProvider):
                 attempt_usage[-1] = chunk.usage_metadata
 
         usage = LLMUsage.total(LLMUsage.from_gemini(u) for u in attempt_usage)
-        if usage is not None:
+        tool_calls = self._tool_calls(state["parts"])
+        if usage is not None or tool_calls:
             yield StreamChunk(
                 text="",
                 model=model,
                 provider=LLMProvider.GEMINI,
                 is_done=True,
                 usage=usage,
+                tool_calls=tool_calls,
+                replay=(
+                    Content(role="model", parts=state["parts"]) if tool_calls else None
+                ),
             )
 
     @staticmethod
@@ -602,14 +650,13 @@ class GeminiProvider(BaseLLMProvider):
 
     def _prepare_gemini_messages(
         self,
-        history: List[Message],
+        history: ChatHistory,
         new_message: MessageParam,
         file: FileContent | None = None,
         tool_turns: Optional[List[ToolTurn]] = None,
     ) -> ContentListUnion:
-        """The file, the history, the new message, then each tool turn: the
-        model's content, and a user turn answering each of its calls. The file
-        leads so the longest stable prefix is cached."""
+        """The file, the history, the new message, then each tool turn. The
+        file leads so the longest stable prefix is cached."""
         messages: List[Content] = []
 
         if file:
@@ -618,25 +665,58 @@ class GeminiProvider(BaseLLMProvider):
         messages.append(self._convert_message_content(new_message))
 
         for turn in tool_turns or []:
-            own = turn.replay is not None
-            messages.append(turn.replay if own else self._model_turn(turn))
-            messages.append(
-                Content(
-                    role="user",
-                    parts=[
-                        Part(
-                            function_response=FunctionResponse(
-                                id=call.id if own else None,
-                                name=call.name,
-                                response={"result": result},
-                            )
-                        )
-                        for call, result in zip(turn.calls, turn.results)
-                    ],
-                )
-            )
+            messages.extend(self._tool_turn_contents(turn))
 
         return messages  # type: ignore
+
+    def _tool_turn_contents(self, turn: ToolTurn) -> List[Content]:
+        """The model's content, and a user turn answering each of its calls."""
+        own = turn.replay is not None
+        return [
+            turn.replay if own else self._model_turn(turn),
+            Content(
+                role="user",
+                parts=[
+                    self._function_response(call.id if own else None, call.name, result)
+                    for call, result in zip(turn.calls, turn.results)
+                ],
+            ),
+        ]
+
+    @staticmethod
+    def _function_response(id: Optional[str], name: str, result: ToolResult) -> Part:
+        """A call's result, its images attached to it as parts in order."""
+        if isinstance(result, str):
+            text, images = result, []
+        else:
+            text = "\n".join(p.text for p in result if isinstance(p, TextContent))
+            images = [p for p in result if isinstance(p, FileContent)]
+        return Part(
+            function_response=FunctionResponse(
+                id=id,
+                name=name,
+                response={"result": text},
+                parts=[
+                    FunctionResponsePart(
+                        inline_data=FunctionResponseBlob(
+                            mime_type=image.mime_type, data=image.data
+                        ),
+                        media_resolution=GeminiProvider._media_resolution(image),
+                    )
+                    for image in images
+                ]
+                or None,
+            )
+        )
+
+    @staticmethod
+    def _media_resolution(file: FileContent) -> Optional[PartMediaResolution]:
+        """High resolution for an image the caller needs read closely."""
+        if file.detail == "high" and file.mime_type.startswith("image/"):
+            return PartMediaResolution(
+                level=PartMediaResolutionLevel.MEDIA_RESOLUTION_HIGH
+            )
+        return None
 
     @staticmethod
     def _model_turn(turn: ToolTurn) -> Content:
@@ -652,13 +732,16 @@ class GeminiProvider(BaseLLMProvider):
 
     def _convert_chat_history_to_api_format(
         self,
-        messages: List[Message],
+        messages: ChatHistory,
     ) -> list[Content]:
         """
         Convert chat history to Chat API format
         """
         api_format = []
         for message in messages:
+            if isinstance(message, ToolTurn):
+                api_format.extend(self._tool_turn_contents(message))
+                continue
             references = CitationHandler.format_citations(message.references["citations"]) if message.references else None  # type: ignore
 
             f_message = (
@@ -687,9 +770,9 @@ class GeminiProvider(BaseLLMProvider):
                 if isinstance(item, TextContent):
                     parts.append(Part.from_text(text=item.text))
                 elif isinstance(item, FileContent):
-                    parts.append(
-                        Part.from_bytes(data=item.data, mime_type=item.mime_type)
-                    )
+                    part = Part.from_bytes(data=item.data, mime_type=item.mime_type)
+                    part.media_resolution = self._media_resolution(item)
+                    parts.append(part)
                 elif isinstance(item, SupplementaryContent):
                     # Format supplementary content with XML tags to clearly delineate it
                     formatted = f"<{item.label}>\n{item.content}\n</{item.label}>"
@@ -804,7 +887,7 @@ class ResponsesProvider(BaseLLMProvider):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -825,10 +908,7 @@ class ResponsesProvider(BaseLLMProvider):
             reasoning_effort,
             enable_thinking,
         )
-        if function_declarations:
-            params["tools"] = [self._tool(fd) for fd in function_declarations]
-            params["tool_choice"] = tool_choice
-            params["include"] = ["reasoning.encrypted_content"]
+        self._offer_tools(params, function_declarations, tool_choice)
         if schema:
             params["text"] = {
                 "format": {
@@ -855,15 +935,7 @@ class ResponsesProvider(BaseLLMProvider):
             if item.type == "reasoning"
             for part in item.summary or []
         ]
-        tool_calls = [
-            ToolCall(
-                id=item.call_id,
-                name=item.name,
-                args=self._call_arguments(item, model),
-            )
-            for item in output
-            if item.type == "function_call"
-        ]
+        tool_calls = self._tool_calls(output, model)
 
         text = response.output_text or ""
         self._raise_for_block(response, model)
@@ -877,14 +949,39 @@ class ResponsesProvider(BaseLLMProvider):
             thinking="\n".join(thinking) or None,
             tool_calls=tool_calls,
             usage=LLMUsage.from_responses(response.usage),
-            # A turn's reasoning, replayed ahead of its calls.
-            replay=[
-                item.model_dump(exclude_none=True)
-                for item in output
-                if item.type == "reasoning"
-            ]
-            or None,
+            replay=self._replay(output),
         )
+
+    def _offer_tools(
+        self,
+        params: Dict[str, Any],
+        function_declarations: Optional[List[Dict]],
+        tool_choice: ToolChoice,
+    ) -> None:
+        if function_declarations:
+            params["tools"] = [self._tool(fd) for fd in function_declarations]
+            params["tool_choice"] = tool_choice
+            params["include"] = ["reasoning.encrypted_content"]
+
+    def _tool_calls(self, output: Sequence[Any], model: str) -> List[ToolCall]:
+        return [
+            ToolCall(
+                id=item.call_id,
+                name=item.name,
+                args=self._call_arguments(item, model),
+            )
+            for item in output
+            if item.type == "function_call"
+        ]
+
+    @staticmethod
+    def _replay(output: Sequence[Any]) -> Optional[List[Dict[str, Any]]]:
+        """A turn's reasoning, replayed ahead of its calls."""
+        return [
+            item.model_dump(exclude_none=True)
+            for item in output
+            if item.type == "reasoning"
+        ] or None
 
     def _call_arguments(self, call: Any, model: str) -> Dict[str, Any]:
         """A function call's arguments. Arguments that are not a JSON object
@@ -962,30 +1059,34 @@ class ResponsesProvider(BaseLLMProvider):
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
+        function_declarations: Optional[List[Dict]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         params = self._params(
             model,
-            self._prepare_input(history, message, file=file),
+            self._prepare_input(history, message, file=file, tool_turns=tool_turns),
             system_prompt,
             reasoning_effort,
         )
+        self._offer_tools(params, function_declarations, tool_choice)
         params.update(kwargs)
 
         # Same tally the Gemini path keeps: a stream that ends having produced
-        # no text is a failure, and returning it quietly hands the user a blank
-        # message with nothing raised anywhere.
-        state = {"saw_text": False}
+        # no text, nor tool calls, is a failure, and returning it quietly hands
+        # the user a blank message with nothing raised anywhere.
+        state: Dict[str, Any] = {"saw_text": False, "output": []}
         # The usage each attempt last reported. A retry re-sends the request,
         # and the attempt it replaces was billed all the same.
         attempt_usage: List[Any] = []
 
         async def open_stream():
-            state["saw_text"] = False
+            state.update(saw_text=False, output=[])
             attempt_usage.append(None)
             try:
                 stream = await self._async_client.responses.create(
@@ -1013,7 +1114,10 @@ class ResponsesProvider(BaseLLMProvider):
                         ):
                             attempt_usage[-1] = event.response.usage
                             self._raise_for_block(event.response, model)
-                            if not state["saw_text"]:
+                            state["output"] = event.response.output or []
+                            if not state["saw_text"] and not self._tool_calls(
+                                state["output"], model
+                            ):
                                 self._raise_for_no_answer(event.response, model)
                         elif event.type == "error":
                             self._raise_for_failure(event, model)
@@ -1027,7 +1131,7 @@ class ResponsesProvider(BaseLLMProvider):
             return text_deltas()
 
         def raise_if_no_answer() -> None:
-            if not state["saw_text"]:
+            if not state["saw_text"] and not self._tool_calls(state["output"], model):
                 raise EmptyResponseError(
                     f"{self.provider} stream produced no answer text ({model})"
                 )
@@ -1045,13 +1149,16 @@ class ResponsesProvider(BaseLLMProvider):
             yield StreamChunk(text=text, model=model, provider=self.provider)
 
         usage = LLMUsage.total(LLMUsage.from_responses(u) for u in attempt_usage)
-        if usage is not None:
+        tool_calls = self._tool_calls(state["output"], model)
+        if usage is not None or tool_calls:
             yield StreamChunk(
                 text="",
                 model=model,
                 provider=self.provider,
                 is_done=True,
                 usage=usage,
+                tool_calls=tool_calls,
+                replay=self._replay(state["output"]),
             )
 
     @staticmethod
@@ -1118,7 +1225,7 @@ class ResponsesProvider(BaseLLMProvider):
 
     def _prepare_input(
         self,
-        history: List[Message],
+        history: ChatHistory,
         new_message: MessageParam,
         file: FileContent | None = None,
         tool_turns: Optional[List[ToolTurn]] = None,
@@ -1136,12 +1243,26 @@ class ResponsesProvider(BaseLLMProvider):
                 {"role": "user", "content": [self._cached(self._file_part(file))]}
             )
 
-        turns = [m for m in history if m.role in ("user", "assistant")]
+        # Call ids are numbered across the request: some models recycle a call
+        # id across turns, and duplicate ids in one request are rejected.
+        call_ids = (f"call_{n}" for n in itertools.count())
+        turns = [
+            m
+            for m in history
+            if isinstance(m, ToolTurn) or m.role in ("user", "assistant")
+        ]
         last_user = max(
-            (i for i, m in enumerate(turns) if m.role == "user"), default=None
+            (
+                i
+                for i, m in enumerate(turns)
+                if not isinstance(m, ToolTurn) and m.role == "user"
+            ),
+            default=None,
         )
         for i, hist_msg in enumerate(turns):
-            if i == last_user and self.cache_breakpoints:
+            if isinstance(hist_msg, ToolTurn):
+                items.extend(self._tool_turn_items(hist_msg, call_ids))
+            elif i == last_user and self.cache_breakpoints:
                 text = {"type": "input_text", "text": str(hist_msg.content)}
                 items.append({"role": "user", "content": [self._cached(text)]})
             else:
@@ -1153,15 +1274,20 @@ class ResponsesProvider(BaseLLMProvider):
             {"role": "user", "content": self._convert_message_content(new_message)}
         )
 
-        # Call ids are numbered across the loop: some models recycle a call id
-        # across turns, and duplicate ids in one request are rejected.
-        call_ids = (f"call_{n}" for n in itertools.count())
         for turn in tool_turns or []:
-            ids = [next(call_ids) for _ in turn.calls]
-            items.extend(turn.replay or [])
-            if turn.text:
-                items.append({"role": "assistant", "content": turn.text})
-            items.extend(
+            items.extend(self._tool_turn_items(turn, call_ids))
+
+        return items
+
+    def _tool_turn_items(
+        self, turn: ToolTurn, call_ids: Iterator[str]
+    ) -> List[Dict[str, Any]]:
+        """The turn's reasoning, text and calls, then each call's output."""
+        ids = [next(call_ids) for _ in turn.calls]
+        return [
+            *(turn.replay or []),
+            *([{"role": "assistant", "content": turn.text}] if turn.text else []),
+            *(
                 {
                     "type": "function_call",
                     "call_id": call_id,
@@ -1169,13 +1295,20 @@ class ResponsesProvider(BaseLLMProvider):
                     "arguments": json.dumps(call.args),
                 }
                 for call_id, call in zip(ids, turn.calls)
-            )
-            items.extend(
-                {"type": "function_call_output", "call_id": call_id, "output": result}
+            ),
+            *(
+                {
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": (
+                        result
+                        if isinstance(result, str)
+                        else self._convert_message_content(result)
+                    ),
+                }
                 for call_id, result in zip(ids, turn.results)
-            )
-
-        return items
+            ),
+        ]
 
 
 class OpenAIProvider(ResponsesProvider):
@@ -1229,7 +1362,7 @@ class AnthropicProvider(BaseLLMProvider):
         model: str,
         contents: Union[str, MessageParam],
         system_prompt: Optional[str] = None,
-        history: Optional[List[Message]] = None,
+        history: Optional[ChatHistory] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
@@ -1272,17 +1405,7 @@ class AnthropicProvider(BaseLLMProvider):
         if effort:
             output_config["effort"] = effort
 
-        if function_declarations:
-            # Newer Claude models reject a forced tool_choice, so the model
-            # decides whether to call a tool, unless it may not call any.
-            # Callers end their tool loop on a reply without tool calls.
-            params["tools"] = [
-                self._convert_tool_declaration(fd) for fd in function_declarations
-            ]
-            params["tool_choice"] = {"type": tool_choice}
-            # A tool loop's next request is this one with a turn appended, so
-            # caching all of it lets that request read it back.
-            params["cache_control"] = CACHE_BREAKPOINT
+        self._offer_tools(params, function_declarations, tool_choice)
 
         if schema:
             output_config["format"] = {"type": "json_schema", "schema": schema}
@@ -1297,8 +1420,6 @@ class AnthropicProvider(BaseLLMProvider):
 
         text_parts: List[str] = []
         thinking_parts: List[str] = []
-        tool_calls: List[ToolCall] = []
-
         for block in response.content:
             btype = getattr(block, "type", None)
             if btype == "text":
@@ -1307,14 +1428,7 @@ class AnthropicProvider(BaseLLMProvider):
                 thinking_text = getattr(block, "thinking", "") or ""
                 if thinking_text:
                     thinking_parts.append(thinking_text)
-            elif btype == "tool_use":
-                tool_calls.append(
-                    ToolCall(
-                        id=block.id,
-                        name=block.name,
-                        args=tool_arguments(dict(block.input or {})),
-                    )
-                )
+        tool_calls = self._tool_calls(response.content)
 
         self._raise_for_refusal(response, model)
         if not text_parts and not tool_calls:
@@ -1327,20 +1441,20 @@ class AnthropicProvider(BaseLLMProvider):
             thinking="\n".join(thinking_parts) if thinking_parts else None,
             tool_calls=tool_calls,
             usage=LLMUsage.from_anthropic(response.usage),
-            # Replayed verbatim: Claude continues from its signed thinking
-            # blocks only while the conversation before them is unchanged,
-            # which a tool loop that only appends keeps true.
-            replay=[block.model_dump(exclude_none=True) for block in response.content],
+            replay=self._replay(response.content),
         )
 
     async def send_message_stream(
         self,
         model: str,
         message: MessageParam,
-        history: List[Message],
+        history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
         reasoning_effort: Optional[str] = None,
+        function_declarations: Optional[List[Dict]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         params: Dict[str, Any] = {
@@ -1363,17 +1477,19 @@ class AnthropicProvider(BaseLLMProvider):
             history=history,
             new_message=message,
             file=file,
+            tool_turns=tool_turns,
         )
+        self._offer_tools(params, function_declarations, tool_choice)
 
         params.update(kwargs)
 
-        state = {"saw_text": False}
+        state: Dict[str, Any] = {"saw_text": False, "content": []}
         # The usage each attempt last reported. A retry re-sends the request,
         # and the attempt it replaces was billed all the same.
         attempt_usage: List[Any] = []
 
         async def open_stream():
-            state["saw_text"] = False
+            state.update(saw_text=False, content=[])
             attempt_usage.append(None)
 
             async def text_chunks():
@@ -1383,11 +1499,12 @@ class AnthropicProvider(BaseLLMProvider):
                     final = await stream.get_final_message()
                     attempt_usage[-1] = final.usage
                     self._raise_for_refusal(final, model)
+                    state["content"] = final.content
 
             return text_chunks()
 
         def raise_if_no_answer() -> None:
-            if not state["saw_text"]:
+            if not state["saw_text"] and not self._tool_calls(state["content"]):
                 raise EmptyResponseError(
                     f"Anthropic stream produced no answer text ({model})"
                 )
@@ -1417,14 +1534,55 @@ class AnthropicProvider(BaseLLMProvider):
             )
 
         usage = LLMUsage.total(LLMUsage.from_anthropic(u) for u in attempt_usage)
-        if usage is not None:
+        tool_calls = self._tool_calls(state["content"])
+        if usage is not None or tool_calls:
             yield StreamChunk(
                 text="",
                 model=model,
                 provider=LLMProvider.ANTHROPIC,
                 is_done=True,
                 usage=usage,
+                tool_calls=tool_calls,
+                replay=self._replay(state["content"]) if tool_calls else None,
             )
+
+    def _offer_tools(
+        self,
+        params: Dict[str, Any],
+        function_declarations: Optional[List[Dict]],
+        tool_choice: ToolChoice,
+    ) -> None:
+        """Newer Claude models reject a forced tool_choice, so the model
+        decides whether to call a tool, unless it may not call any. Callers
+        end their tool loop on a reply without tool calls."""
+        if not function_declarations:
+            return
+        params["tools"] = [
+            self._convert_tool_declaration(fd) for fd in function_declarations
+        ]
+        params["tool_choice"] = {"type": tool_choice}
+        # A tool loop's next request is this one with a turn appended, so
+        # caching all of it lets that request read it back.
+        params["cache_control"] = CACHE_BREAKPOINT
+
+    @staticmethod
+    def _tool_calls(content: Sequence[Any]) -> List[ToolCall]:
+        return [
+            ToolCall(
+                id=block.id,
+                name=block.name,
+                args=tool_arguments(dict(block.input or {})),
+            )
+            for block in content
+            if getattr(block, "type", None) == "tool_use"
+        ]
+
+    @staticmethod
+    def _replay(content: Sequence[Any]) -> List[Dict[str, Any]]:
+        """The turn verbatim: Claude continues from its signed thinking blocks
+        only while the conversation before them is unchanged, which a tool
+        loop that only appends keeps true."""
+        return [block.model_dump(exclude_none=True) for block in content]
 
     @staticmethod
     def _raise_for_refusal(message: Any, model: str) -> None:
@@ -1473,8 +1631,9 @@ class AnthropicProvider(BaseLLMProvider):
     def _file_content_to_block(self, file: FileContent) -> Dict[str, Any]:
         """Wrap FileContent as an Anthropic document or image content block.
 
-        Paper PDFs dominate the prefix and repeat across turns, so caching
-        them is the highest-leverage win for this app.
+        Paper PDFs dominate the prefix and repeat across turns, so a PDF is a
+        cache breakpoint; images, such as pages a tool showed, are not, as
+        Claude allows only four.
         """
         base64_data = base64.b64encode(file.data).decode("utf-8")
         source = {
@@ -1482,19 +1641,23 @@ class AnthropicProvider(BaseLLMProvider):
             "media_type": file.mime_type,
             "data": base64_data,
         }
-        outer_type = "document" if file.mime_type == "application/pdf" else "image"
-        return {
-            "type": outer_type,
-            "source": source,
-            "cache_control": CACHE_BREAKPOINT,
-        }
+        if file.mime_type == "application/pdf":
+            return {
+                "type": "document",
+                "source": source,
+                "cache_control": CACHE_BREAKPOINT,
+            }
+        return {"type": "image", "source": source}
 
     def _convert_chat_history_to_api_format(
-        self, messages: List[Message]
+        self, messages: ChatHistory, call_ids: Iterator[str]
     ) -> List[Dict[str, Any]]:
         """Convert our DB Message rows to Anthropic message dicts."""
         api_format: List[Dict[str, Any]] = []
         for message in messages:
+            if isinstance(message, ToolTurn):
+                api_format.extend(self._tool_turn_messages(message, call_ids))
+                continue
             references = (
                 CitationHandler.format_citations(message.references["citations"])  # type: ignore
                 if message.references
@@ -1524,7 +1687,7 @@ class AnthropicProvider(BaseLLMProvider):
 
     def _prepare_anthropic_messages(
         self,
-        history: List[Message],
+        history: ChatHistory,
         new_message: MessageParam,
         file: FileContent | None = None,
         tool_turns: Optional[List[ToolTurn]] = None,
@@ -1539,8 +1702,11 @@ class AnthropicProvider(BaseLLMProvider):
         a standalone file message with a synthetic assistant ack.
         """
         messages: List[Dict[str, Any]] = []
+        # Another model's calls get ids unique across the request, as Claude's
+        # own are.
+        call_ids = (f"toolu_{n}" for n in itertools.count())
 
-        history_msgs = self._convert_chat_history_to_api_format(history)
+        history_msgs = self._convert_chat_history_to_api_format(history, call_ids)
 
         file_block = self._file_content_to_block(file) if file else None
 
@@ -1579,38 +1745,51 @@ class AnthropicProvider(BaseLLMProvider):
         else:
             messages.append({"role": "user", "content": converted})
 
-        # Another model's calls get ids unique across the loop, as Claude's own are.
-        call_ids = (f"toolu_{n}" for n in itertools.count())
         for turn in tool_turns or []:
-            if turn.replay is not None:
-                content = turn.replay
-                ids = [block["id"] for block in content if block["type"] == "tool_use"]
-            else:
-                ids = [next(call_ids) for _ in turn.calls]
-                content = [
-                    *([{"type": "text", "text": turn.text}] if turn.text else []),
-                    *(
-                        {
-                            "type": "tool_use",
-                            "id": id,
-                            "name": call.name,
-                            "input": call.args,
-                        }
-                        for id, call in zip(ids, turn.calls)
-                    ),
-                ]
-            messages.append({"role": "assistant", "content": content})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "tool_result", "tool_use_id": id, "content": result}
-                        for id, result in zip(ids, turn.results)
-                    ],
-                }
-            )
+            messages.extend(self._tool_turn_messages(turn, call_ids))
 
         return messages
+
+    def _tool_turn_messages(
+        self, turn: ToolTurn, call_ids: Iterator[str]
+    ) -> List[Dict[str, Any]]:
+        """The turn as the assistant's content, and a user turn holding a
+        result for each of its calls."""
+        if turn.replay is not None:
+            content = turn.replay
+            ids = [block["id"] for block in content if block["type"] == "tool_use"]
+        else:
+            ids = [next(call_ids) for _ in turn.calls]
+            content = [
+                *([{"type": "text", "text": turn.text}] if turn.text else []),
+                *(
+                    {
+                        "type": "tool_use",
+                        "id": id,
+                        "name": call.name,
+                        "input": call.args,
+                    }
+                    for id, call in zip(ids, turn.calls)
+                ),
+            ]
+        return [
+            {"role": "assistant", "content": content},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": id,
+                        "content": (
+                            result
+                            if isinstance(result, str)
+                            else self._convert_message_content(result)
+                        ),
+                    }
+                    for id, result in zip(ids, turn.results)
+                ],
+            },
+        ]
 
 
 NATIVE_PROVIDERS: Dict[str, type[BaseLLMProvider]] = {

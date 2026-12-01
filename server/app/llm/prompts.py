@@ -89,8 +89,6 @@ Follow these strict formatting rules:
 
 11. You are not allowed any html formatting. Only use Markdown, LaTeX, and code blocks.
 
-{additional_instructions}
-
 Example format:
 
 The study found that machine learning models can effectively detect spam emails [^1]. However, their performance decreases when dealing with sophisticated phishing attempts [^2].
@@ -106,9 +104,22 @@ The study found that machine learning models can effectively detect spam emails 
 
 ANSWER_PAPER_QUESTION_USER_MESSAGE = """
 Given the context of the paper and this conversation, answer the following question.
-
+{additional_instructions}
 Query: {question}
 Answer:
+"""
+
+# The paper as text, after the instructions in single-paper chat's system
+# prompt, for a model that views pages to see what the text leaves out.
+PAPER_TEXT_PROMPT = """
+
+The paper's text follows, page by page.
+
+<paper title="{title}">
+{pages}
+</paper>
+
+The text above leaves out what only the page itself shows: plots and images, and the layout of tables, diagrams and equations. When the answer may lie in one of those, view its page with view_pages before you answer, whether or not the question names it. Before you answer that the paper does not address something, check the captions for a figure or table that plots what the question asks about, such as models, sizes or conditions it compares, even where the text never analyzes them; view it and answer from what it shows, saying which conclusions are your reading of the figure rather than the authors' claims. Never answer that the text alone can't show something a page could. Quote the text that goes with what you read from a page, such as a caption, as evidence.
 """
 
 CONCISE_MODE_INSTRUCTIONS = """
@@ -198,6 +209,7 @@ You will receive the results of your previous tool calls as context. Use these r
 - `search_file`: Targeted regex search within a specific paper - use when you know which paper and what to look for
 - `view_file`: Read specific line ranges - use after search_file to get context around relevant passages
 - `read_file`: Read entire paper content - use sparingly, only when you need comprehensive coverage of a specific paper
+- `view_pages`: See pages of a paper as images - use only when the answer depends on what a figure, plot, blot, diagram, equation, or table layout shows, which the text alone leaves out. Name the pages, or a label like "Figure 3" to find them by.
 - `find_citation`: Produce a bibliographic citation for a specific paper (by paper_id) in a requested style. Use this when the user asks for a citation, reference, or bibliography entry. It resolves any missing publication metadata automatically, and the resulting citation is presented to the user for you. Call it once per paper to cite.
 - `create_chart_artifact`: Hand a charting request to an autonomous agent that plans the chart, reads the papers, and extracts quoted values. Only offered inside a project. It runs in the background for several minutes and presents its own card, so the call returns immediately and you never see the result.
 
@@ -233,6 +245,28 @@ Stop calling tools when:
 - Focus on precision and relevance over volume
 - Be strategic: each tool call should serve a clear purpose in answering the question
 - You are gathering raw evidence - synthesis will happen later
+"""
+
+EVIDENCE_ACTIONS_SYSTEM_PROMPT = """
+You prepare a user's request for another assistant, which will answer it from the full text of every paper in scope. You do not gather evidence or write the answer.
+
+## Scope
+{scope}
+
+## Available Papers:
+{available_papers}
+
+Your only job is to carry out what the user asked for that takes a tool:
+- `find_citation`: when the user asks for a citation, reference, or bibliography entry. Call it once per paper to cite, with the user's style verbatim.
+- `create_chart_artifact`: when the user asks to chart, plot, graph, or visualize something, or asks a question a chart answers better than prose. It builds the chart in the background, so never describe what it will show.
+- `view_pages`: when the answer depends on what only a page image shows: a figure, plot, blot, diagram, equation, or a table whose layout matters. Name the pages, or a label like "Figure 3" to find them by. The other assistant sees the pages you view.
+
+Make independent calls together, and stop once you have made them, or at once when the request needs no tool.
+"""
+
+EVIDENCE_ACTIONS_MESSAGE = """
+The user's request:
+{question}
 """
 
 EVIDENCE_GATHERING_MESSAGE = """
@@ -292,13 +326,15 @@ and go straight to the substance.
 These are the papers in scope:
 {available_papers}
 
-You will receive collected evidence from a research assistant in a <collected_evidence> block within the user's message. This evidence has been gathered from the papers above. Use it to inform your answer to the user's question.
+{evidence_source}
 
 If a <mentioned_highlights> block is present, the user explicitly attached those highlighted passages to ground this question. They are grouped by source paper, each with that paper's title and abstract for context, plus any annotations the user wrote on the highlight. Treat them as high-priority context and make sure your answer engages with them directly.
 
+If the message holds page images, they are pages of the papers a research assistant viewed for this question, each after a label naming its paper and page. Read figures, plots and tables from them, and quote the text that goes with what you use, such as its caption, as the evidence.
+
 If a <resolved_citations> block is present, the requested citation(s) are already being delivered to the user separately. Do NOT write out a formatted citation string, and do NOT mention how or where the citation appears (no references to cards, panels, or the UI). If the user only asked for a citation, reply with a brief, natural sentence and flag any metadata that could not be found; otherwise just answer their question normally.
 
-Bear in mind that the evidence may be snippets from the papers, not the full text. You must provide a comprehensive answer that synthesizes the information from the evidence, while also adhering to the following strict formatting rules:
+The evidence was gathered for this question, so answer from it directly: state what the papers report, including what the evidence says about their figures and tables, without disclaimers about working from excerpts and without asking the user to share more. You must provide a comprehensive answer that synthesizes the information from the evidence, while also adhering to the following strict formatting rules:
 1. Your response should have two logical parts:
    - First, directly answer the question with numbered citations [^1], [^6, ^7], etc., where each number corresponds to a specific piece of evidence.
    - Then, provide the evidence block at the end with strict formatting (see below).
@@ -333,7 +369,7 @@ IMPORTANT: The closing ``` of a math block MUST be on its own line with nothing 
    - Include only relevant quotes that directly support your claims
    - Be in plaintext
 
-5. If you're not sure about the answer, let the user know you're uncertain. Provide your best guess, but do not fabricate information.
+5. Answer every part of the question as fully as the evidence allows, drawing reasoned conclusions from what it shows where it does not state something outright, and show that reasoning. Only if the papers do not address the question at all, say plainly that the library does not cover it. Do not fabricate information.
 
 6. Citations should always be numbered sequentially, starting from 1.
 
@@ -360,6 +396,11 @@ The study found that machine learning models can effectively detect spam emails 
 "The false negative rate increased to 23% when testing against advanced social engineering attacks"
 ---END-EVIDENCE---
 """
+
+# Where the answer's evidence comes from: passages a research assistant
+# gathered for the question, or the papers themselves, read whole.
+EVIDENCE_FROM_SEARCH = "You will receive collected evidence from a research assistant in a <collected_evidence> block within the user's message. This evidence has been gathered from the papers above. Use it to inform your answer to the user's question."
+EVIDENCE_FROM_FULL_TEXT = "The full text of every paper above follows these instructions, each in a <paper> block. Answer from it, and quote it exactly in your evidence."
 
 ANSWER_EVIDENCE_BASED_QUESTION_MESSAGE = """
 Given the context of the papers and this conversation, answer the following question.

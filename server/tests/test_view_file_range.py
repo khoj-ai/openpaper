@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.llm.tools.file_tools import _normalize_line_range, view_file
+from app.llm.tools.file_tools import _normalize_line_range, paper_tools, view_file
 
 PAPER_LINES = [f"line {i}" for i in range(1, 11)]
 
@@ -91,6 +91,36 @@ class TestViewFileRanges(unittest.TestCase):
                 db=None,
                 restrict_to_paper_ids=["paper-2"],
             )
+
+
+class TestSearchShowsAnAgentEnough(unittest.TestCase):
+    def test_a_broad_search_is_cut_down_and_says_so(self):
+        """A common term matches far more lines than an agent can use. It
+        sees how many there were, the papers with the most first, and that
+        it is seeing only some."""
+        matches = [
+            (paper_id, line, f"accuracy on task {line}")
+            for paper_id, count in (("p1", 30), ("p2", 5), ("p3", 100))
+            for line in range(1, count + 1)
+        ]
+        (search_all,) = [
+            tool
+            for tool in paper_tools(current_user=SimpleNamespace(id="u1"), db=None)
+            if tool.name == "search_all_files"
+        ]
+        with patch(
+            "app.llm.tools.file_tools.paper_crud.search_papers_and_get_matching_lines",
+            return_value=matches,
+        ):
+            result = search_all.run(query="accuracy")
+
+        text = str(result)
+        self.assertTrue(
+            text.startswith("135 matching lines in 3 papers. Showing 25 of them:")
+        )
+        self.assertEqual(list(result.shown), ["p3", "p1", "p2"])
+        self.assertIn("[p3] 100 matching lines:\n1: accuracy on task 1\n", text)
+        self.assertNotIn("11: accuracy", text)
 
 
 if __name__ == "__main__":

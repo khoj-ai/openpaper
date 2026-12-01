@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import openai
+from app.database.models import Message
 from app.llm import utils
 from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
@@ -33,6 +34,7 @@ from app.llm.provider import (
     ResponsesProvider,
     TextContent,
 )
+from app.schemas.responses import ToolCall, ToolTurn
 
 TOOLS = [
     {
@@ -231,6 +233,47 @@ class ToolLoopTest(unittest.TestCase):
             items[: len(api.requests[1]["input"])], api.requests[1]["input"]
         )
 
+    def test_an_answers_tool_turns_come_back_ahead_of_it(self):
+        api = FakeResponsesAPI(
+            response(call("a", "memory")), response(message("All found."))
+        )
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"),
+            openai=openai_provider(api),
+        )
+        history = [
+            Message(role="user", content="How accurate is it?", references=None),
+            ToolTurn(
+                provider="anthropic",
+                model="claude-haiku-5-5",
+                text="I'll search.",
+                calls=[ToolCall(name="search", args={"query": "accuracy"})],
+                results=["91%"],
+            ),
+            Message(role="assistant", content="It is 91%.", references=None),
+        ]
+        with patch("app.llm.base.track_event"):
+            search_loop(client, history=history).run_to_completion()
+
+        # The earlier answer's turn comes back before it, and this loop's
+        # call ids carry on from its.
+        self.assertEqual(
+            [
+                (i.get("type", "message"), i.get("role") or i["call_id"])
+                for i in api.requests[1]["input"][1:]
+            ],
+            [
+                ("message", "user"),
+                ("message", "assistant"),
+                ("function_call", "call_0"),
+                ("function_call_output", "call_0"),
+                ("message", "assistant"),
+                ("message", "user"),
+                ("function_call", "call_1"),
+                ("function_call_output", "call_1"),
+            ],
+        )
+
     def test_replay_state_only_reaches_the_model_that_made_it(self):
         """The loop started on Meta, which went down mid-loop. Its encrypted
         reasoning means nothing to OpenAI, which rejects it, but the calls and
@@ -259,6 +302,41 @@ class ToolLoopTest(unittest.TestCase):
         )
         # The loop's own copy is untouched, for when its model serves it again.
         self.assertEqual(loop.turns[0].replay[0]["id"], "rs_1")
+
+
+class ImageResultTest(unittest.TestCase):
+    def test_a_tools_images_go_back_inside_its_output(self):
+        api = FakeResponsesAPI(
+            response(call("a", "figure 3")), response(message("It rises."))
+        )
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"), openai=openai_provider(api)
+        )
+        page = [
+            TextContent(text="Page 3 of 9:"),
+            FileContent(data=b"jpeg", mime_type="image/jpeg", detail="high"),
+        ]
+        loop = search_loop(client)
+        loop.tools["web_search"] = AgentTool(TOOLS[0], lambda query: page)
+        with patch("app.llm.base.track_event"):
+            loop.run_to_completion()
+
+        (output,) = [
+            item
+            for item in api.requests[1]["input"]
+            if item.get("type") == "function_call_output"
+        ]
+        self.assertEqual(
+            output["output"],
+            [
+                {"type": "input_text", "text": "Page 3 of 9:"},
+                {
+                    "type": "input_image",
+                    "image_url": "data:image/jpeg;base64,anBlZw==",
+                    "detail": "high",
+                },
+            ],
+        )
 
 
 class MalformedCallTest(unittest.TestCase):
@@ -367,6 +445,46 @@ class ResponsesStreamTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (sent["stream"], sent["input"][0]["content"][0]["text"], sent["reasoning"]),
             (True, "s", {"effort": "high"}),
+        )
+
+    async def test_a_streamed_turn_can_end_on_tool_calls(self):
+        """A streamed answer that first views a page ends its turn on the call,
+        and the next stream replays the call, its reasoning and its output,
+        then writes the answer."""
+        api = FakeResponsesAPI(
+            sse(
+                {
+                    "type": "response.completed",
+                    "sequence_number": 1,
+                    "response": response(REASONING, call("a", "figure 3")),
+                }
+            ),
+            sse(
+                delta("It rises."),
+                {
+                    "type": "response.completed",
+                    "sequence_number": 2,
+                    "response": response(message("It rises.")),
+                },
+            ),
+        )
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"), openai=openai_provider(api)
+        )
+        loop = search_loop(client)
+        with patch("app.llm.base.track_event"):
+            while not loop.done:
+                text = "".join([chunk.text async for chunk in loop.stream()])
+                if loop.calls:
+                    loop.record([loop.run(call) for call in loop.calls])
+
+        self.assertEqual((text, loop.reply), ("It rises.", "It rises."))
+        self.assertEqual(
+            [i.get("type") for i in api.requests[1]["input"][2:]],
+            ["reasoning", "function_call", "function_call_output"],
+        )
+        self.assertEqual(
+            api.requests[1]["input"][2]["encrypted_content"], "opaque-reasoning"
         )
 
     async def test_openai_marks_the_prefix_the_next_turn_shares(self):
@@ -635,6 +753,7 @@ class StrictSchemaTest(unittest.TestCase):
             file_tools.view_file_function,
             file_tools.read_abstract_function,
             file_tools.search_all_files_function,
+            file_tools.view_pages_function,
             web_tools.web_search_function,
             web_tools.web_fetch_function,
             find_citation_function,
