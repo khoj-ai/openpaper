@@ -10,9 +10,13 @@ RUN pip install uv
 # dependency could break production with no change on our side. Upgrades are
 # now a deliberate `uv lock --upgrade`, reviewed and committed like any other
 # change. --frozen fails the build if the lock has drifted from pyproject.toml.
+#
+# uv installs without bytecode unless asked, which leaves every worker of every
+# new container to compile the dependencies as it imports them: seconds of
+# startup each, and compiler memory a worker keeps for its life.
 COPY pyproject.toml uv.lock ./
 RUN uv export --frozen --no-dev --no-emit-project -o requirements.txt \
-    && uv pip install --system -r requirements.txt
+    && uv pip install --system --compile-bytecode -r requirements.txt
 
 # App code is copied after the install so editing it doesn't rebuild the
 # dependency layer.
