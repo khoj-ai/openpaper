@@ -166,19 +166,7 @@ class BaseLLMClient:
             if not isinstance(schema, dict):
                 schema = schema.model_json_schema()
             schema = strict_json_schema(schema)
-        # A turn's replay state (signed thinking, thought signatures, encrypted
-        # reasoning) is only readable by the model that made it. Another model
-        # gets the turn's text, calls and results alone: another provider
-        # rejects the state, and another model of the same provider ignores it.
-        if tool_turns:
-            tool_turns = [
-                (
-                    turn
-                    if (turn.provider, turn.model) == (provider, model)
-                    else turn.without_replay()
-                )
-                for turn in tool_turns
-            ]
+        tool_turns = self._readable_by(entry, tool_turns)
         langfuse = get_client()
         langfuse.update_current_span(
             input={
@@ -268,6 +256,9 @@ class BaseLLMClient:
         file: FileContent | None = None,
         model_type: ModelType = ModelType.DEFAULT,
         reasoning_effort: Optional[ReasoningEffort] = None,
+        function_declarations: Optional[List[Dict]] = None,
+        tool_turns: Optional[List[ToolTurn]] = None,
+        tool_choice: ToolChoice = "auto",
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
         """Send a message and stream the response from the role's first model.
@@ -279,7 +270,9 @@ class BaseLLMClient:
         next model. A failure another model cannot fix — a malformed request,
         a bug — is raised as-is (see another_model_may_answer).
         `reasoning_effort` overrides each model's configured effort, as in
-        generate_content.
+        generate_content. With function declarations, the stream may end on
+        tool calls rather than an answer, on its last chunk, and tool turns
+        replay a tool loop, as in generate_content.
         """
         chain = self.models[model_type]
         for i, entry in enumerate(chain):
@@ -293,6 +286,9 @@ class BaseLLMClient:
                     system_prompt,
                     file,
                     reasoning_effort or entry.reasoning_effort,
+                    function_declarations=function_declarations,
+                    tool_turns=self._readable_by(entry, tool_turns),
+                    tool_choice=tool_choice,
                     **kwargs,
                 ):
                     emitted = True
@@ -316,6 +312,26 @@ class BaseLLMClient:
                         provider=fallback.provider,
                         is_restart=True,
                     )
+
+    @staticmethod
+    def _readable_by(
+        entry: ModelEntry, tool_turns: Optional[List[ToolTurn]]
+    ) -> Optional[List[ToolTurn]]:
+        """A turn's replay state (signed thinking, thought signatures,
+        encrypted reasoning) is only readable by the model that made it.
+        Another model gets the turn's text, calls and results alone: another
+        provider rejects the state, and another model of the same provider
+        ignores it."""
+        if not tool_turns:
+            return tool_turns
+        return [
+            (
+                turn
+                if (turn.provider, turn.model) == (entry.provider, entry.model)
+                else turn.without_replay()
+            )
+            for turn in tool_turns
+        ]
 
     @staticmethod
     def _log_fallback(

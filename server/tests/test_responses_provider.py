@@ -404,6 +404,46 @@ class ResponsesStreamTest(unittest.IsolatedAsyncioTestCase):
             (True, "s", {"effort": "high"}),
         )
 
+    async def test_a_streamed_turn_can_end_on_tool_calls(self):
+        """A streamed answer that first views a page ends its turn on the call,
+        and the next stream replays the call, its reasoning and its output,
+        then writes the answer."""
+        api = FakeResponsesAPI(
+            sse(
+                {
+                    "type": "response.completed",
+                    "sequence_number": 1,
+                    "response": response(REASONING, call("a", "figure 3")),
+                }
+            ),
+            sse(
+                delta("It rises."),
+                {
+                    "type": "response.completed",
+                    "sequence_number": 2,
+                    "response": response(message("It rises.")),
+                },
+            ),
+        )
+        client = client_on(
+            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"), openai=openai_provider(api)
+        )
+        loop = search_loop(client)
+        with patch("app.llm.base.track_event"):
+            while not loop.done:
+                text = "".join([chunk.text async for chunk in loop.stream()])
+                if loop.calls:
+                    loop.record([loop.run(call) for call in loop.calls])
+
+        self.assertEqual((text, loop.reply), ("It rises.", "It rises."))
+        self.assertEqual(
+            [i.get("type") for i in api.requests[1]["input"][2:]],
+            ["reasoning", "function_call", "function_call_output"],
+        )
+        self.assertEqual(
+            api.requests[1]["input"][2]["encrypted_content"], "opaque-reasoning"
+        )
+
     async def test_openai_marks_the_prefix_the_next_turn_shares(self):
         """OpenAI caches a prompt only up to a breakpoint in its input, so the
         system prompt, the paper and the history's last question each end
