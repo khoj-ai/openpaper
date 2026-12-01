@@ -13,10 +13,10 @@ class ResponseCitation(BaseModel):
     """
 
     text: str = Field(
-        description="The raw text of the citation as it appears in the paper. Ensure that this is a direct quote or paraphrase from the paper."
+        description="Exact verbatim quote from the paper."
     )
     index: int = Field(
-        description="The index of the citation in the paper's reference list. This is used to identify the citation in discussions or findings."
+        description="Sequential 1-based citation index matching the inline reference in the summary."
     )
 
 
@@ -35,7 +35,7 @@ class AIHighlight(BaseModel):
     """
 
     text: str = Field(
-        description="The raw text of the highlight as it appears in the paper. Ensure that this is a direct quote or paraphrase from the paper."
+        description="Exact verbatim quote from the paper."
     )
     annotation: str = Field(
         description="The context or annotation for the highlight, explaining its significance or relevance to the paper's content. Less than 350 characters."
@@ -48,7 +48,7 @@ class AIHighlight(BaseModel):
 
 class TitleAuthorsAbstract(BaseModel):
     """Schema for title, authors, and abstract extraction."""
-    title: str = Field(description="Title of the paper **in normal case**")
+    title: str = Field(description="Title of the paper in title case, preserving proper nouns and acronyms.")
     authors: List[str] = Field(default=[], description="List of authors")
     abstract: str = Field(default="", description="Abstract of the paper")
     publish_date: Optional[str] = Field(
@@ -77,7 +77,7 @@ class InstitutionsKeywords(BaseModel):
 class SummaryAndCitations(BaseModel):
     """Schema for summary and citations extraction."""
     summary_citations: List[ResponseCitation] = Field(
-        description="List of citations supporting the summary. Include direct quotes or paraphrases with the citation index. The index should match the inline citations used in the summary. Only include citations that are directly relevant to the summary content. Use sequential numbering starting from 1."
+        description="List of exact verbatim quotes from the paper supporting the summary, with sequential citation indices starting from 1 matching the inline citations."
     )
     summary: str = Field(
         description="""
