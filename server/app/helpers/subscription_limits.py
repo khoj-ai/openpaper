@@ -105,8 +105,13 @@ def limit_reached_message(
     plan: SubscriptionPlan, reached: str, *, upgrade: str, otherwise: str
 ) -> str:
     """Tell someone which plan's limit they reached and what they can do next,
-    suggesting an upgrade only when a higher plan exists."""
-    next_step = otherwise if PLAN_RANK[plan] == max(PLAN_RANK.values()) else upgrade
+    suggesting an upgrade only when a higher plan exists. `upgrade` may name
+    the plan one rank up as `{next_plan}`."""
+    higher = sorted(
+        (p for p in PLAN_RANK if PLAN_RANK[p] > PLAN_RANK[plan]),
+        key=PLAN_RANK.__getitem__,
+    )
+    next_step = upgrade.format(next_plan=PLAN_NAMES[higher[0]]) if higher else otherwise
     return f"{reached} for the {PLAN_NAMES[plan]} plan. {next_step}"
 
 
@@ -191,8 +196,8 @@ def can_user_upload_paper(db: Session, user: CurrentUser) -> tuple[bool, Optiona
             limit_reached_message(
                 plan,
                 f"You have reached your paper upload limit ({int(paper_limit)} papers)",
-                upgrade="Please upgrade your subscription to upload more papers, or delete existing papers to free up space.",
-                otherwise="Delete existing papers to free up space.",
+                upgrade="Delete papers from your Library, or upgrade to {next_plan} for higher limits.",
+                otherwise="Delete papers from your Library.",
             ),
         )
 
@@ -376,7 +381,7 @@ def can_user_access_knowledge_base(
                 plan,
                 f"You have reached your knowledge base size limit ({int(kb_limit)} MB)",
                 upgrade="Please upgrade your subscription to access more data.",
-                otherwise="Delete existing papers to free up space.",
+                otherwise="Delete papers from your Library.",
             ),
         )
 

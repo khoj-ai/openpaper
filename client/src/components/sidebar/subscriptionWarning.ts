@@ -34,7 +34,7 @@ export function getSubscriptionWarning(
             type: "error",
             key: "storage-limit",
             title: "Storage limit reached",
-            description: "Upgrade your plan or delete papers to continue.",
+            description: "Upgrade your plan or delete papers from your Library.",
         };
     }
 
@@ -43,7 +43,7 @@ export function getSubscriptionWarning(
             type: "error",
             key: "upload-limit",
             title: "Upload limit reached",
-            description: "Upgrade your plan to upload more.",
+            description: "Delete papers from your Library or upgrade your plan.",
         };
     }
 

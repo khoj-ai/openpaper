@@ -18,7 +18,7 @@ import Link from "next/link";
 import EnigmaticLoadingExperience from "@/components/EnigmaticLoadingExperience";
 import { PaperItem, JobStatus, PaperUploadJobStatusResponse } from "@/lib/schema";
 import { toast } from "sonner";
-import { useSubscription, isStorageAtLimit, isPaperUploadAtLimit, isPaperUploadNearLimit, isStorageNearLimit } from "@/hooks/useSubscription";
+import { useSubscription, isStorageAtLimit, isPaperUploadAtLimit, isPaperUploadNearLimit, isStorageNearLimit, libraryPaperLimitMessage, STORAGE_LIMIT_MESSAGE } from "@/hooks/useSubscription";
 import { uploadFiles, uploadFromUrlWithFallback } from "@/lib/uploadUtils";
 
 // New components for redesigned home
@@ -55,9 +55,9 @@ export default function Home() {
 	// Handler to show error when upload is blocked
 	const handleUploadBlocked = () => {
 		if (isPaperUploadAtLimit(subscription)) {
-			setErrorAlertMessage("You've reached your paper upload limit. Please upgrade your plan to upload more papers.");
+			setErrorAlertMessage(libraryPaperLimitMessage(subscription));
 		} else if (isStorageAtLimit(subscription)) {
-			setErrorAlertMessage("You've reached your storage limit. Please upgrade your plan or delete some papers to continue.");
+			setErrorAlertMessage(STORAGE_LIMIT_MESSAGE);
 		}
 		setShowPricingOnError(true);
 		setShowErrorAlert(true);
@@ -126,7 +126,7 @@ export default function Home() {
 
 			if (isStorageAtLimit(subscription)) {
 				toast.error("Storage limit reached", {
-					description: "You've used your available storage. Upgrade for more space, or free up room by removing papers.",
+					description: "You've used your available storage. Upgrade for more space, or free up room by deleting papers from your Library.",
 					action: {
 						label: "Upgrade",
 						onClick: () => window.location.href = "/pricing"
@@ -135,7 +135,7 @@ export default function Home() {
 				toastShown = true;
 			} else if (isPaperUploadAtLimit(subscription)) {
 				toast.error("Upload limit reached", {
-					description: "You've used your available paper uploads. Upgrade for more, or remove existing papers.",
+					description: "You've used your available paper uploads. Upgrade for more, or delete papers from your Library.",
 					action: {
 						label: "Upgrade",
 						onClick: () => window.location.href = "/pricing"
@@ -316,13 +316,13 @@ export default function Home() {
 		// Check subscription limits before attempting upload
 		if (isPaperUploadAtLimit(subscription)) {
 			setShowErrorAlert(true);
-			setErrorAlertMessage("You've reached your paper upload limit. Please upgrade your plan to upload more papers.");
+			setErrorAlertMessage(libraryPaperLimitMessage(subscription));
 			setShowPricingOnError(true);
 			return;
 		}
 		if (isStorageAtLimit(subscription)) {
 			setShowErrorAlert(true);
-			setErrorAlertMessage("You've reached your storage limit. Please upgrade your plan or delete some papers to continue.");
+			setErrorAlertMessage(STORAGE_LIMIT_MESSAGE);
 			setShowPricingOnError(true);
 			return;
 		}
@@ -365,13 +365,13 @@ export default function Home() {
 		// Check subscription limits before attempting upload
 		if (isPaperUploadAtLimit(subscription)) {
 			setShowErrorAlert(true);
-			setErrorAlertMessage("You've reached your paper upload limit. Please upgrade your plan to upload more papers.");
+			setErrorAlertMessage(libraryPaperLimitMessage(subscription));
 			setShowPricingOnError(true);
 			return;
 		}
 		if (isStorageAtLimit(subscription)) {
 			setShowErrorAlert(true);
-			setErrorAlertMessage("You've reached your storage limit. Please upgrade your plan or delete some papers to continue.");
+			setErrorAlertMessage(STORAGE_LIMIT_MESSAGE);
 			setShowPricingOnError(true);
 			return;
 		}

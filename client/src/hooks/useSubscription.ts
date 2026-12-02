@@ -40,6 +40,11 @@ export const PLAN_LABELS: Record<SubscriptionData['plan'], string> = {
     team: 'Team',
 };
 
+const NEXT_PLAN: Partial<Record<SubscriptionData['plan'], SubscriptionData['plan']>> = {
+    basic: 'researcher',
+    researcher: 'team',
+};
+
 export const isPaidPlan = (plan: SubscriptionData['plan'] | null | undefined): boolean => {
     return !!plan && plan !== 'basic';
 };
@@ -73,6 +78,14 @@ export const isPaperUploadNearLimit = (subscription: SubscriptionData | null, th
 export const isPaperUploadAtLimit = (subscription: SubscriptionData | null): boolean => {
     return getPaperUploadPercentage(subscription) >= 100;
 };
+
+export const libraryPaperLimitMessage = (subscription: SubscriptionData | null): string => {
+    const nextPlan = subscription ? NEXT_PLAN[subscription.plan] : undefined;
+    const upgrade = nextPlan ? `, or upgrade to ${PLAN_LABELS[nextPlan]} for higher limits` : '';
+    return `You've reached your paper upload limit. Delete papers from your Library${upgrade}.`;
+};
+
+export const STORAGE_LIMIT_MESSAGE = "You've reached your storage limit. Delete papers from your Library, or upgrade your plan.";
 
 export const formatFileSize = (sizeInKb: number): string => {
     if (sizeInKb < 1024) {

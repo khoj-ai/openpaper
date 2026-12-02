@@ -18,7 +18,7 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useAuth } from "@/lib/auth";
-import { useSubscription, getStorageUsagePercentage, isStorageNearLimit, isStorageAtLimit, formatFileSize, getPaperUploadPercentage, isPaperUploadNearLimit, isPaperUploadAtLimit, isProjectAtLimit } from "@/hooks/useSubscription";
+import { useSubscription, getStorageUsagePercentage, isStorageNearLimit, isStorageAtLimit, formatFileSize, getPaperUploadPercentage, isPaperUploadNearLimit, isPaperUploadAtLimit, isProjectAtLimit, libraryPaperLimitMessage, STORAGE_LIMIT_MESSAGE } from "@/hooks/useSubscription";
 import { Upload, Info, Highlighter, Quote, FolderKanban } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -127,9 +127,9 @@ function PapersPageContent() {
     const handleUploadClick = () => {
         if (isUploadBlocked) {
             if (isPaperUploadAtLimit(subscription)) {
-                setUploadLimitMessage("You've reached your paper upload limit. Please upgrade your plan to upload more papers.");
+                setUploadLimitMessage(libraryPaperLimitMessage(subscription));
             } else if (isStorageAtLimit(subscription)) {
-                setUploadLimitMessage("You've reached your storage limit. Please upgrade your plan or delete some papers to continue.");
+                setUploadLimitMessage(STORAGE_LIMIT_MESSAGE);
             }
             setUploadLimitDialogOpen(true);
         } else {
@@ -222,7 +222,7 @@ function PapersPageContent() {
         const atLimit = atStorageLimit || atPaperUploadLimit;
         const title = "Usage summary";
         const description = atLimit
-            ? "You've used your available quota. Upgrade for more space, or free up room by removing papers."
+            ? "You've used your available quota. Upgrade for more space, or free up room by deleting papers from your Library."
             : "You're getting close to your plan limits.";
 
         return (

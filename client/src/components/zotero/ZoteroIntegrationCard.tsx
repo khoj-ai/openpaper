@@ -443,7 +443,7 @@ export function ZoteroIntegrationCard() {
 					{paperUploadsRemaining !== null && paperUploadsTotal !== null && paperUploadsUsed !== null && (
 						<p className="text-xs text-muted-foreground">
 							{atPaperLimit
-								? `Paper limit reached (${paperUploadsUsed}/${paperUploadsTotal}). Delete papers or upgrade to import more.`
+								? `Paper limit reached (${paperUploadsUsed}/${paperUploadsTotal}). Delete papers from your Library or upgrade to import more.`
 								: `You can import up to ${paperUploadsRemaining} more paper${paperUploadsRemaining === 1 ? "" : "s"} (${paperUploadsUsed}/${paperUploadsTotal} used).`}
 						</p>
 					)}

@@ -13,7 +13,7 @@ import {
     UploadCloud,
 } from "lucide-react";
 import { toast } from "sonner";
-import { fetchFromApi } from "@/lib/api";
+import { ApiError, fetchFromApi } from "@/lib/api";
 import { MinimalJob } from "@/lib/schema";
 import { uploadFromUrlWithFallbackForProject } from "@/lib/uploadUtils";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -40,9 +40,13 @@ import {
     isPaperUploadAtLimit,
     isProjectPaperAtLimit,
     isProjectPaperNearLimit,
+    libraryPaperLimitMessage,
     useSubscription,
 } from "@/hooks/useSubscription";
 import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvider";
+
+const refusalMessage = (err: unknown): string | null =>
+    err instanceof ApiError && err.status === 403 ? err.message : null;
 
 // The full "add papers to project" flow: choose upload vs. library, drop PDFs,
 // import from URL — with per-project and per-plan limit handling. Opened from
@@ -97,7 +101,7 @@ export function AddPapersSheet() {
             return;
         }
         if (isPaperUploadAtLimit(subscription)) {
-            setUploadError("You have reached your paper upload limit. Please upgrade your plan to upload more papers.");
+            setUploadError(libraryPaperLimitMessage(subscription));
             return;
         }
         if (remainingPaperSlots !== null && files.length > remainingPaperSlots) {
@@ -120,8 +124,10 @@ export function AddPapersSheet() {
                 });
                 newJobs.push({ jobId: response.job_id, fileName: file.name });
             } catch (err) {
-                setUploadError(`Failed to upload file: ${file.name}. Please try again.`);
                 console.error(err);
+                const refusal = refusalMessage(err);
+                toast.error(refusal ?? `Couldn't upload ${file.name}. Try again.`);
+                if (refusal) break;
             }
         }
         addUploadJobs(newJobs);
@@ -134,7 +140,7 @@ export function AddPapersSheet() {
             return;
         }
         if (isPaperUploadAtLimit(subscription)) {
-            setUploadError("You have reached your paper upload limit. Please upgrade your plan to upload more papers.");
+            setUploadError(libraryPaperLimitMessage(subscription));
             setIsUrlDialogOpen(false);
             return;
         }
@@ -145,7 +151,7 @@ export function AddPapersSheet() {
             setAddPapersOpen(false);
         } catch (serverError) {
             console.error("Both client and server-side fetches failed:", serverError);
-            setUploadError(`Failed to upload file from url: ${url}. Please try again.`);
+            setUploadError(refusalMessage(serverError) ?? `Failed to upload file from url: ${url}. Please try again.`);
         } finally {
             setIsUploading(false);
             setIsUrlDialogOpen(false);
@@ -206,7 +212,7 @@ export function AddPapersSheet() {
                                     <p>You&apos;ve reached the maximum of {paperHardLimit} papers. Remove papers to add more.</p>
                                 ) : (
                                     <p>
-                                        {remainingPaperSlots} slot{remainingPaperSlots === 1 ? "" : "s"} left. Large paper counts may impact response quality — for higher limits, contact <a href="mailto:saba@openpaper.ai" className="font-medium underline">saba@openpaper.ai</a>
+                                        {remainingPaperSlots} slot{remainingPaperSlots === 1 ? "" : "s"} left. Large paper counts may impact response quality. <Link href="/pricing" className="font-medium underline">See plans</Link> for higher limits.
                                     </p>
                                 )}
                             </div>
@@ -262,11 +268,12 @@ export function AddPapersSheet() {
                                         <AlertCircle className="h-4 w-4" />
                                         <AlertTitle>Upload Limit Reached</AlertTitle>
                                         <AlertDescription>
-                                            You have reached your paper upload limit. Please{" "}
-                                            <Link href="/pricing" className="font-bold underline">
-                                                upgrade your plan
-                                            </Link>{" "}
-                                            to upload more papers.
+                                            {libraryPaperLimitMessage(subscription)}{" "}
+                                            {subscription?.plan !== "team" && (
+                                                <Link href="/pricing" className="font-bold underline">
+                                                    See plans
+                                                </Link>
+                                            )}
                                         </AlertDescription>
                                     </Alert>
                                 )}
