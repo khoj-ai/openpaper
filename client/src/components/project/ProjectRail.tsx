@@ -253,7 +253,7 @@ export function ProjectRail({ onNavigate }: ProjectRailProps) {
                             </span>
                         </Link>
                     )}
-                    {isConversationsLoading ? (
+                    {isConversationsLoading && conversations.length === 0 ? (
                         <div className="space-y-2 px-2 pt-1">
                             {[1, 2, 3].map((i) => (
                                 <Skeleton key={i} className="h-6 w-full" />

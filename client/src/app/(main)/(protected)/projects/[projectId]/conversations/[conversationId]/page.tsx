@@ -53,6 +53,7 @@ function ProjectConversationPageContent() {
         papers: projectPapers,
         isPapersLoading,
         conversations,
+        refetchConversations,
         openPaper,
         openPaperIds,
         refreshPaperUrl,
@@ -89,6 +90,11 @@ function ProjectConversationPageContent() {
     const [isSessionLoading, setIsSessionLoading] = useState(true);
 
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    // Each conversation loads once: by sending the query carried over from the
+    // project page, or by fetching its history. Strict Mode re-runs the effect
+    // below with this render's state, and a history fetch then would replace
+    // the just-sent first question with the still-empty conversation.
+    const loadedConversationRef = useRef<string | null>(null);
 
     const END_DELIMITER = "END_OF_STREAM";
 
@@ -179,6 +185,7 @@ function ProjectConversationPageContent() {
         }
 
         if (user) {
+            if (loadedConversationRef.current === conversationIdFromUrl) return;
             const pendingQuery = localStorage.getItem(`pending-query-${conversationIdFromUrl}`);
             if (pendingQuery) {
                 // Apply any @-mention scope carried over from the project page.
@@ -190,6 +197,7 @@ function ProjectConversationPageContent() {
                 if (pendingMentionsRaw && isPapersLoading) {
                     return;
                 }
+                loadedConversationRef.current = conversationIdFromUrl;
                 setIsSessionLoading(false);
                 localStorage.removeItem(`pending-query-${conversationIdFromUrl}`);
                 localStorage.removeItem(`pending-mentions-${conversationIdFromUrl}`);
@@ -205,7 +213,8 @@ function ProjectConversationPageContent() {
                     }
                 }
                 handleSubmit(null, pendingQuery, pendingMentions);
-            } else if (messages.length === 0 && isSessionLoading && !isStreaming) {
+            } else {
+                loadedConversationRef.current = conversationIdFromUrl;
                 fetchMessages(conversationIdFromUrl);
             }
         } else if (!authLoading) {
@@ -215,7 +224,7 @@ function ProjectConversationPageContent() {
             setIsCentered(true);
             setIsSessionLoading(false);
         }
-    }, [conversationIdFromUrl, user, fetchMessages, router, projectId, authLoading, isSessionLoading, isPapersLoading]);
+    }, [conversationIdFromUrl, user, fetchMessages, router, projectId, authLoading, isPapersLoading]);
 
     useEffect(() => {
         if (isStreaming) {
@@ -524,8 +533,10 @@ function ProjectConversationPageContent() {
             setStreamingChartJobs([]);
             setStatusMessage('');
             refetchSubscription();
+            // A turn renames the conversation and reorders the rail's list.
+            refetchConversations();
         }
-    }, [currentMessage, isStreaming, conversationId, projectId, router, refetchSubscription, mentionSelection, papers, openPaperIds, collapseArtifacts]);
+    }, [currentMessage, isStreaming, conversationId, projectId, router, refetchSubscription, refetchConversations, mentionSelection, papers, openPaperIds, collapseArtifacts]);
 
     const [error, setError] = useState<string | null>(null);
 

@@ -30,6 +30,7 @@ export default function ProjectPage() {
         isPapersLoading,
         conversations,
         isConversationsLoading,
+        refetchConversations,
         openAddPapers,
         openPaperIds,
     } = useProjectWorkspace();
@@ -92,6 +93,7 @@ export default function ProjectPage() {
                     JSON.stringify(mentionSelection.paperIds),
                 );
             }
+            refetchConversations();
             router.push(`/projects/${projectId}/conversations/${newConversation.id}`);
         } catch (err) {
             setError("Failed to create a new conversation. Please try again.");
