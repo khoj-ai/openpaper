@@ -168,8 +168,8 @@ component. Use `fetchFromApi` for JSON, `fetchStreamFromApi` for SSE/streaming.
 - Auth is cookie-based: the wrapper sets `credentials: 'include'`. Don't pass tokens manually.
 - `Content-Type: application/json` is set automatically unless the body is `FormData`.
 - **API error contract:** the backend returns an error under one of `message`, `error`, or
-  `detail`. The wrapper normalizes these into a thrown `Error`. Server code should keep using
-  these keys.
+  `detail`. The wrapper normalizes these into a thrown `ApiError` that also carries the HTTP
+  `status`. Server code should keep using these keys.
 - A `204` resolves to `null` — handle the empty case.
 
 **Mutations & optimistic updates.** Mutate via `fetchFromApi(..., { method })`, then either

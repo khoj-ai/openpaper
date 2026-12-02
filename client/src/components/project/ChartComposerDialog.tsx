@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { BarChart3, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { fetchFromApi } from "@/lib/api";
+import { ApiError, fetchFromApi } from "@/lib/api";
 import { ChartPlan, PaperItem } from "@/lib/schema";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,6 +25,7 @@ export function ChartComposerDialog({ open, onOpenChange, projectId, papers, onC
     const [paperIds, setPaperIds] = useState<string[]>([]);
     const [plan, setPlan] = useState<ChartPlan | null>(null);
     const [loading, setLoading] = useState(false);
+    const [proposalError, setProposalError] = useState<string | null>(null);
     const [generationError, setGenerationError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -33,6 +34,7 @@ export function ChartComposerDialog({ open, onOpenChange, projectId, papers, onC
 
     const propose = async () => {
         if (!prompt.trim() || paperIds.length === 0) return;
+        setProposalError(null);
         setLoading(true);
         try {
             const response = await fetchFromApi("/api/projects/charts/propose", {
@@ -42,8 +44,13 @@ export function ChartComposerDialog({ open, onOpenChange, projectId, papers, onC
             setPlan(response.plan);
             setGenerationError(null);
         } catch (error) {
-            console.error("Failed to propose chart", error);
-            toast.error("Could not design a chart from that request.");
+            // A 400 explains what to change in the request, e.g. why the planner declined.
+            if (error instanceof ApiError && error.status === 400) {
+                setProposalError(error.message);
+            } else {
+                console.error("Failed to propose chart", error);
+                toast.error("Could not design a chart from that request.");
+            }
         } finally { setLoading(false); }
     };
 
@@ -132,6 +139,7 @@ export function ChartComposerDialog({ open, onOpenChange, projectId, papers, onC
                             ))}
                         </div>
                     </div>
+                    {proposalError && <Notice>{proposalError}</Notice>}
                     <div className="flex justify-end gap-2">
                         <Button variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
                         <Button onClick={propose} disabled={loading || !prompt.trim() || paperIds.length === 0}>
@@ -214,14 +222,7 @@ export function ChartComposerDialog({ open, onOpenChange, projectId, papers, onC
                             Calculated y: {plan.calculation.spec}
                         </p>
                     )}
-                    {generationError && (
-                        <p
-                            role="alert"
-                            className="rounded border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-                        >
-                            {generationError}
-                        </p>
-                    )}
+                    {generationError && <Notice>{generationError}</Notice>}
                     <div className="flex justify-between gap-2">
                         <Button variant="ghost" onClick={() => setPlan(null)}>Back</Button>
                         <Button onClick={generate} disabled={loading || !plan.title.trim()}>
@@ -235,4 +236,13 @@ export function ChartComposerDialog({ open, onOpenChange, projectId, papers, onC
             )}
         </DialogContent>
     </Dialog>;
+}
+
+function Notice({ children }: { children: string }) {
+    return <p
+        role="alert"
+        className="rounded border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+    >
+        {children}
+    </p>;
 }
