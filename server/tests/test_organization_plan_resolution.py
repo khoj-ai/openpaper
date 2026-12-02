@@ -28,6 +28,7 @@ try:
         SubscriptionStatus,
         User,
     )
+    from app.database.telemetry import _subscription_properties
     from app.helpers.subscription_limits import get_user_subscription_plan
 
     with engine.connect() as probe:
@@ -158,6 +159,32 @@ class TestOrganizationPlanResolution(unittest.TestCase):
         self._join(org, member)
 
         self.assertEqual(self._plan(member), SubscriptionPlan.RESEARCHER)
+
+    def test_analytics_report_team_over_lapsed_personal_plan(self) -> None:
+        member = self._user()
+        self.db.add(
+            Subscription(
+                user_id=member.id,
+                plan=SubscriptionPlan.RESEARCHER.value,
+                status=SubscriptionStatus.CANCELED.value,
+                current_period_end=datetime.now(timezone.utc) - timedelta(days=1),
+            )
+        )
+        self.db.commit()
+        org = self._org(
+            self._user(),
+            status=SubscriptionStatus.ACTIVE.value,
+            period_end=self._future(),
+        )
+        self._join(org, member)
+
+        self.assertEqual(
+            _subscription_properties(str(member.id)),
+            {
+                "subscription_plan": SubscriptionPlan.TEAM.value,
+                "subscription_status": SubscriptionStatus.ACTIVE.value,
+            },
+        )
 
 
 @unittest.skipUnless(DB_AVAILABLE, "requires a migrated Postgres")

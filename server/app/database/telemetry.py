@@ -4,8 +4,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
+from app.database.crud.organization_crud import organization_crud
 from app.database.crud.subscription_crud import subscription_crud
 from app.database.database import SessionLocal
+from app.database.models import Organization, Subscription
 from posthog import Posthog
 
 logger = logging.getLogger(__name__)
@@ -29,11 +31,16 @@ _sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="telemetry")
 
 
 def _subscription_properties(user_id: str) -> dict[str, Any]:
-    subscription = None
+    """The plan covering the user: a paid-up team's, which outranks any
+    personal plan, else their personal subscription's."""
+    subscription: Optional[Organization | Subscription] = None
     try:
         user_uuid = uuid.UUID(user_id)
         with SessionLocal() as db:
-            subscription = subscription_crud.get_by_user_id(db, user_id=user_uuid)
+            teams = organization_crud.get_paid_for_user(db, user_uuid)
+            subscription = (
+                teams[0] if teams else subscription_crud.get_by_user_id(db, user_uuid)
+            )
     except ValueError:
         pass
     except Exception as e:
