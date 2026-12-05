@@ -8,13 +8,14 @@ model is replaced by canned structured output.
 
 import json
 import unittest
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.helpers.compute_agent import ComputeAgentError
+from app.helpers.compute_agent import OUTPUT_PATH, TABLE_PATH
 from app.helpers.unit_conversion import (
+    HARNESS,
     ConversionError,
-    ConversionResult,
     is_identity,
     shape_error,
 )
@@ -24,7 +25,8 @@ from app.llm.chart_operations.quantities import parse_quantity
 from app.llm.conversation_operations import DataTableOperations
 from app.llm.provider import LLMResponse
 from app.schemas.chart import ChartCalculation, ChartField, ChartPlan
-from app.schemas.responses import DataTableCellValue, ToolCall
+from app.schemas.responses import ToolCall
+from tests.sandbox import local_sandbox, script_writer
 
 
 class StubChartOperations(ChartOperations):
@@ -131,6 +133,22 @@ def record(paper_id: str, title: str, **values: tuple[str, ...]) -> dict:
             for key, stated in values.items()
         },
     }
+
+
+# Stands for the script the model writes for "hits / total": the sandbox runs
+# it against the table of extracted inputs, one row per chart point.
+RATIO = f"""import json
+
+table = json.load(open("{TABLE_PATH}"))
+ratios = {{
+    row["paper_id"]: float(row["cells"]["hits"]["value"])
+    / float(row["cells"]["total"]["value"])
+    for row in table["rows"]
+}}
+json.dump(
+    {{"columns": {{"hit_ratio": ratios}}, "warnings": ["totals are task counts"]}},
+    open("{OUTPUT_PATH}", "w"),
+)"""
 
 
 class TestChartRecords(unittest.TestCase):
@@ -289,26 +307,6 @@ class TestValuesAreParsedOnce(unittest.TestCase):
         self.assertIn("no plottable value", reason)
 
 
-def fake_sandbox(requests):
-    """Stand-in for the E2B run, honouring the same contract.
-
-    The lambdas are evaluated here rather than remotely, which is what makes
-    these tests about the chart's half of the arrangement: which values are
-    sent, what happens to the ones that come back, and what happens to the
-    ones that do not. Nothing in the application evaluates a conversion — that
-    is the property TestAConversionIsNeverRunHere pins down.
-    """
-    results = {}
-    for request in requests:
-        try:
-            results[request.key] = ConversionResult(
-                number=float(eval(request.conversion)(request.number))  # noqa: S307
-            )
-        except Exception as exc:
-            results[request.key] = ConversionResult(error=str(exc))
-    return results, {"version": 1, "inputs": [r._asdict() for r in requests]}
-
-
 class TestAConversionIsShapeChecked(unittest.TestCase):
     """A conversion is model-authored code, so its shape is a contract.
 
@@ -359,13 +357,21 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
     declares the unit the chart is drawn in; the extractor, holding the paper,
     proposes the arithmetic that gets that paper's number there; the sandbox
     runs it. No table of known conversions limits what a corpus may measure.
+
+    The sandbox here runs the application's harness for real (see
+    tests/sandbox.py), so each lambda is evaluated the way it is in production.
     """
 
-    def _artifact(self, plan, *values, sandbox=fake_sandbox):
-        with patch(
-            "app.llm.chart_operations.extraction.run_unit_conversions",
-            side_effect=sandbox,
-        ) as run:
+    def _artifact(self, plan, *values, convert=None):
+        """The chart of one study per stated value, and the sandboxes it took."""
+        with local_sandbox() as sandboxes, (
+            patch(
+                "app.llm.chart_operations.extraction.run_unit_conversions",
+                side_effect=convert,
+            )
+            if convert
+            else nullcontext()
+        ):
             artifact = StubChartOperations(
                 records_json(
                     *(
@@ -388,79 +394,68 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
                 **DB,
             )
         assert artifact is not None
-        return artifact, run
+        return artifact, sandboxes
 
     @staticmethod
-    def _seconds_plan():
+    def _plan(label: str, unit: str) -> ChartPlan:
         plan = simple_plan()
-        plan.y = ChartField(key="score", label="Latency", unit="s")
+        plan.y = ChartField(key="score", label=label, unit=unit)
         plan.fields = [plan.x, plan.y]
         return plan
 
+    @staticmethod
+    def _plotted(artifact) -> dict[str, float]:
+        return {
+            r.paper_title: r.values["score"].number
+            for r in artifact.records
+            if not r.exclusion_reason
+        }
+
     def test_a_paper_in_another_unit_is_converted_to_the_plans(self):
-        artifact, _ = self._artifact(
-            self._seconds_plan(),
+        artifact, (sandbox,) = self._artifact(
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
         )
 
-        plotted = {
-            r.paper_title: r.values["score"]
-            for r in artifact.records
-            if not r.exclusion_reason
-        }
-        self.assertEqual(plotted["Study 0"].number, 4.9)
-        self.assertEqual(plotted["Study 1"].number, 4.9)
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9, "Study 1": 4.9})
         # The quote has to keep matching what the paper printed, so the value
         # is the paper's and only the number moved.
-        self.assertEqual(plotted["Study 1"].value, "4900")
-        self.assertTrue(
-            any("converted from ms to s" in w for w in artifact.warnings),
-            artifact.warnings,
-        )
+        converted = artifact.records[1].values["score"]
+        self.assertEqual((converted.value, converted.unit), ("4900", "ms"))
+        self.assertIn("1 value converted from ms to s", artifact.warnings)
+        self.assertTrue(sandbox.killed)
 
-    def test_the_conversion_need_not_be_a_scale_factor(self):
-        """A conversion is arithmetic the extractor proposes, so one with an
-        offset works as a scale factor does."""
-        plan = simple_plan()
-        plan.y = ChartField(key="score", label="Temperature", unit="°F")
-        plan.fields = [plan.x, plan.y]
+    def test_the_conversion_is_whatever_arithmetic_the_extractor_proposes(self):
+        """An offset, or a function from `math`, works as a scale factor does."""
         artifact, _ = self._artifact(
-            plan,
+            self._plan("Temperature", "°F"),
             ("100", "at 100 °C", "°C", "lambda v: v * 9 / 5 + 32"),
             ("50", "at 50 °F", "°F", "lambda v: v"),
+            ("4", "at 10^4 °F", "log10 °F", "lambda v: math.pow(10, v)"),
         )
 
-        plotted = sorted(
-            r.values["score"].number or 0.0
-            for r in artifact.records
-            if not r.exclusion_reason
+        self.assertEqual(
+            self._plotted(artifact),
+            {"Study 0": 212.0, "Study 1": 50.0, "Study 2": 10000.0},
         )
-        self.assertEqual(plotted, [50.0, 212.0])
 
-    def test_a_chart_with_nothing_to_convert_never_reaches_the_sandbox(self):
-        artifact, run = self._artifact(
-            self._seconds_plan(),
+    def test_a_chart_with_nothing_to_convert_starts_no_sandbox(self):
+        artifact, sandboxes = self._artifact(
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             ("3.2", "took 3.2 s", "s", "lambda v: v"),
         )
 
-        run.assert_not_called()
+        self.assertEqual(sandboxes, [])
         self.assertIsNone(artifact.conversions)
-        self.assertEqual(
-            sorted(
-                r.values["score"].number or 0.0
-                for r in artifact.records
-                if not r.exclusion_reason
-            ),
-            [3.2, 4.9],
-        )
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9, "Study 1": 3.2})
 
     def test_a_withheld_conversion_excludes_the_point_in_the_extractors_words(self):
-        """Refusing is the right answer when a number cannot be expressed in
-        the plan's unit, and the reason belongs to whoever read the paper."""
+        """Withholding is how the extractor says a number cannot be expressed
+        in the plan's unit, and its note is the reader's explanation."""
         artifact, _ = self._artifact(
-            self._seconds_plan(),
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             (
                 "8.4",
@@ -471,70 +466,72 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
             ),
         )
 
-        excluded = [r for r in artifact.records if r.exclusion_reason]
-        self.assertEqual(len(excluded), 1)
-        self.assertEqual(excluded[0].paper_title, "Study 1")
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
         self.assertEqual(
-            excluded[0].exclusion_reason, "A concentration is not a latency"
+            artifact.coverage.excluded["paper-1"], "A concentration is not a latency"
         )
 
-    def test_a_malformed_conversion_costs_its_own_point_and_no_other(self):
+    def test_a_conversion_that_cannot_be_applied_costs_its_own_point_only(self):
         artifact, _ = self._artifact(
-            self._seconds_plan(),
-            ("4.9", "took 4.9 s", "s", "lambda v: v"),
+            self._plan("Latency", "s"),
+            ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
+            # Not a lambda, so it is never sent.
             ("4900", "took 4900 ms", "ms", "divide it by a thousand"),
-        )
-
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual([r.paper_title for r in plotted], ["Study 0"])
-        reason = next(
-            r.exclusion_reason for r in artifact.records if r.exclusion_reason
-        )
-        self.assertIn("ms", reason or "")
-        self.assertIn("s", reason or "")
-
-    def test_a_conversion_that_fails_in_the_sandbox_costs_its_own_point(self):
-        artifact, _ = self._artifact(
-            self._seconds_plan(),
-            ("4.9", "took 4.9 s", "s", "lambda v: v"),
+            # Sent, and fails or misbehaves inside the harness.
             ("4900", "took 4900 ms", "ms", "lambda v: v / 0"),
+            ("4900", "took 4900 ms", "ms", "lambda v: v * float('inf')"),
+            ("4900", "took 4900 ms", "ms", "lambda v: open('/etc/hosts') and v"),
         )
 
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual([r.paper_title for r in plotted], ["Study 0"])
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
+        for paper_id in ("paper-1", "paper-2", "paper-3", "paper-4"):
+            self.assertIn("ms", artifact.coverage.excluded[paper_id])
+        self.assertEqual(
+            [
+                bool(result["error"])
+                for result in artifact.conversions["results"].values()
+            ],
+            [False, True, True, True],
+        )
 
     def test_no_sandbox_excludes_the_points_rather_than_plotting_them_raw(self):
-        """The failure that matters: 4900 kept on an axis of seconds is a bar
-        a thousand times too long, and it looks like data."""
+        """A value left in milliseconds on an axis of seconds would be a bar
+        a thousand times too long."""
 
         def unavailable(_requests):
             raise ConversionError("no E2B key")
 
         artifact, _ = self._artifact(
-            self._seconds_plan(),
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
-            sandbox=unavailable,
+            convert=unavailable,
         )
 
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual([r.paper_title for r in plotted], ["Study 0"])
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
         self.assertTrue(
             any("could not be" in w for w in artifact.warnings), artifact.warnings
         )
 
     def test_what_ran_is_kept_for_review(self):
         artifact, _ = self._artifact(
-            self._seconds_plan(),
+            self._plan("Latency", "s"),
             ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
         )
 
-        assert artifact.conversions is not None
+        (key,) = artifact.conversions["results"]
         self.assertEqual(
-            [entry["conversion"] for entry in artifact.conversions["inputs"]],
-            ["lambda v: v / 1000"],
+            artifact.conversions,
+            {
+                "version": 1,
+                "harness": HARNESS,
+                "inputs": [
+                    {"key": key, "number": 4900.0, "conversion": "lambda v: v / 1000"}
+                ],
+                "results": {key: {"number": 4.9, "error": ""}},
+                "stdout": f"{key} 4900.0 -> 4.9 lambda v: v / 1000\n",
+            },
         )
-        self.assertEqual(artifact.conversions["inputs"][0]["number"], 4900.0)
 
 
 class TestAbsenceIsExplained(unittest.TestCase):
@@ -620,17 +617,15 @@ class TestChartFailureReporting(unittest.TestCase):
         self.assertIn("Score", message)
         self.assertIn("0 of 2 papers", message)
 
-    def test_compute_failure_excludes_every_point_and_warns(self):
+    def test_a_calculation_that_cannot_be_run_excludes_every_point_and_says_so(self):
         plan = simple_plan(
             y_key="ratio",
             calculation=ChartCalculation(
                 label="ratio", spec="hits / total", inputs=["hits", "total"]
             ),
         )
-        with patch(
-            "app.llm.chart_operations.extraction.run_computed_columns",
-            side_effect=ComputeAgentError("sandbox unavailable"),
-        ):
+        crashes = 'raise RuntimeError("cannot divide these")'
+        with local_sandbox(), script_writer(crashes, crashes, crashes):
             artifact = StubChartOperations(
                 records_json(
                     record(
@@ -651,7 +646,9 @@ class TestChartFailureReporting(unittest.TestCase):
 
         assert artifact is not None
         self.assertEqual(artifact.coverage.included_paper_ids, [])
-        self.assertIn("sandbox unavailable", artifact.warnings)
+        self.assertFalse(StubChartOperations.is_chart_ready(artifact))
+        (warning,) = artifact.warnings
+        self.assertIn("cannot divide these", warning)
 
 
 class TestChartPlanHygiene(unittest.TestCase):
@@ -953,28 +950,15 @@ class TestRecordIdentity(unittest.TestCase):
         )
 
     def test_each_entity_from_one_paper_gets_its_own_derived_value(self):
+        """The script's output maps a row to a value, so each point is a row
+        of its own; rows keyed by paper would overwrite one another."""
         plan = simple_plan(
             y_key="hit_ratio",
             calculation=ChartCalculation(
                 label="hit_ratio", spec="hits / total", inputs=["hits", "total"]
             ),
         )
-        seen_rows = []
-
-        def fake_compute(rows, specs, paper_titles):
-            seen_rows.extend(rows)
-            for row in rows:
-                ratio = float(row.values["hits"].value) / float(
-                    row.values["total"].value
-                )
-                row.values[specs[0].label] = DataTableCellValue(
-                    value=f"{ratio:.2f}", citations=[]
-                )
-            return {"version": 1, "script": "…", "warnings": []}
-
-        with patch(
-            "app.llm.chart_operations.extraction.run_computed_columns", fake_compute
-        ):
+        with local_sandbox(), script_writer(RATIO):
             artifact = StubChartOperations(
                 records_json(
                     record(
@@ -1004,64 +988,60 @@ class TestRecordIdentity(unittest.TestCase):
 
         assert artifact is not None
         self.assertEqual(
-            len({row.paper_id for row in seen_rows}),
-            len(seen_rows),
-            "rows handed to the compute agent must be uniquely keyed; its output "
-            "map is paper_id -> value, so same-paper rows overwrite each other",
-        )
-        self.assertEqual(
-            sorted(
-                r.values["hit_ratio"].value
+            [
+                (r.values["benchmark"].value, r.values["hit_ratio"].value)
                 for r in artifact.records
-                if not r.exclusion_reason
-            ),
-            ["0.36", "0.50"],
+            ],
+            [("AssistantBench", "0.363636"), ("TAU-bench", "0.5")],
         )
+        self.assertEqual(artifact.records[0].values["hit_ratio"].number, 0.363636)
+        # What the script did and what it warned of are kept with the chart.
+        self.assertEqual(artifact.computation["script"], RATIO)
+        self.assertEqual(artifact.warnings, ["totals are task counts"])
 
-    def test_compute_agent_warnings_reach_the_chart(self):
-        """A silently imputed input is exactly what the scratchpad exists to
-        surface; provenance keeps it but the artifact never shows it."""
-        plan = simple_plan(
-            y_key="hit_ratio",
+    def test_a_derived_value_is_computed_from_inputs_in_the_plans_units(self):
+        """Conversion comes first: a calculation over numbers still in each
+        paper's own unit is arithmetic over incomparable inputs."""
+        plan = ChartPlan(
+            title="Throughput by benchmark",
+            chart_type="bar",
+            x=ChartField(key="benchmark", label="Benchmark"),
+            y=ChartField(key="hit_ratio", label="Tasks per second"),
+            fields=[
+                ChartField(key="benchmark", label="Benchmark"),
+                ChartField(key="hits", label="Tasks"),
+                ChartField(key="total", label="Duration", unit="s"),
+            ],
             calculation=ChartCalculation(
                 label="hit_ratio", spec="hits / total", inputs=["hits", "total"]
             ),
         )
-
-        def fake_compute(rows, specs, paper_titles):
-            for row in rows:
-                row.values[specs[0].label] = DataTableCellValue(
-                    value="0.36", citations=[]
-                )
-            return {
-                "version": 1,
-                "script": "…",
-                "warnings": ["paper-1: total imputed from reported SE"],
-            }
-
-        with patch(
-            "app.llm.chart_operations.extraction.run_computed_columns", fake_compute
-        ):
+        with local_sandbox(), script_writer(RATIO):
             artifact = StubChartOperations(
                 records_json(
                     record(
                         "paper-1",
                         "CoT",
-                        benchmark=("AssistantBench", "AssistantBench: 12 of 33"),
-                        hits=("12", "AssistantBench: 12 of 33"),
-                        total=("33", "AssistantBench: 12 of 33"),
+                        benchmark=("AssistantBench", "33 tasks in 6600 ms"),
+                        hits=("33", "33 tasks in 6600 ms"),
+                        total=(
+                            "6600",
+                            "33 tasks in 6600 ms",
+                            "ms",
+                            "lambda v: v / 1000",
+                        ),
                     ),
                 )
             ).build_chart_artifact(
-                prompt="chart hit ratio",
+                prompt="chart throughput by benchmark",
                 plan=plan,
-                evidence={"paper-1": ["AssistantBench: 12 of 33"]},
+                evidence={"paper-1": ["33 tasks in 6600 ms"]},
                 papers=[("paper-1", "Chain of Thought")],
                 **DB,
             )
 
         assert artifact is not None
-        self.assertIn("paper-1: total imputed from reported SE", artifact.warnings)
+        self.assertEqual(artifact.records[0].values["hit_ratio"].number, 5.0)
 
 
 class TestExtractionIsPerPaper(unittest.TestCase):

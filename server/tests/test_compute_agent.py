@@ -1,10 +1,19 @@
-import json
+"""Computed data-table columns: a model writes a script, the sandbox runs it
+against a snapshot of the extracted table, and its output becomes cells.
+
+The model provider and the sandbox service are the fakes. The scripts here
+stand for what the model writes, and they run for real (see tests/sandbox.py),
+so what the application reads back is what a script actually printed, wrote or
+raised.
+"""
+
 import unittest
 from unittest import mock
 
-import e2b
+from app.helpers import compute_agent
 from app.helpers.compute_agent import (
     OUTPUT_PATH,
+    TABLE_PATH,
     ComputeAgentError,
     run_computed_columns,
     serialize_table,
@@ -16,104 +25,65 @@ from app.schemas.responses import (
     DataTableRow,
     ResponseCitation,
 )
+from tests.sandbox import local_sandbox, script_writer
+
+COLUMN = "Accuracy fraction"
 
 
-def make_row(paper_id: str, values: dict[str, str]) -> DataTableRow:
-    return DataTableRow(
-        paper_id=paper_id,
-        values={
-            col: DataTableCellValue(
-                value=val,
-                citations=[ResponseCitation(text=f"quote for {col}", index=1)],
-            )
-            for col, val in values.items()
-        },
+def writes(columns: str, warnings: str = "[]") -> str:
+    """A script that writes this output, given as Python source."""
+    return (
+        "import json\n"
+        f'json.dump({{"columns": {columns}, "warnings": {warnings}}}, '
+        f'open("{OUTPUT_PATH}", "w"))'
     )
 
 
-def make_list_row(
-    paper_id: str, column: str, values: list[str], keys: list | None = None
-) -> DataTableRow:
-    keys = keys or [None] * len(values)
-    entries = [
-        CellEntry(
-            value=v,
-            key=k,
-            citations=[ResponseCitation(text=f"quote {v}", index=1)],
-        )
-        for v, k in zip(values, keys)
-    ]
-    return DataTableRow(
-        paper_id=paper_id,
-        values={
-            column: DataTableCellValue(
-                value=", ".join(values), citations=[], entries=entries
-            )
-        },
+# Reads each paper's accuracy off the table and reports it as a fraction.
+FRACTION = f"""import json, re
+
+table = json.load(open("{TABLE_PATH}"))
+column, warnings = {{}}, []
+for row in table["rows"]:
+    stated = re.search(r"[\\d.]+", row["cells"]["Accuracy"]["value"])
+    column[row["paper_id"]] = float(stated.group()) / 100 if stated else None
+    if not stated:
+        warnings.append(row["paper_title"] + ": accuracy not reported")
+print("computed", sum(v is not None for v in column.values()), "of", len(column))
+json.dump(
+    {{"columns": {{"{COLUMN}": column}}, "warnings": warnings}},
+    open("{OUTPUT_PATH}", "w"),
+)"""
+
+
+def cell(value: str) -> DataTableCellValue:
+    return DataTableCellValue(
+        value=value, citations=[ResponseCitation(text=f"quote for {value}", index=1)]
     )
-
-
-class FakeExecution:
-    def __init__(self, stdout="", error=None):
-        self.error = error
-        self.logs = mock.Mock(stdout=[stdout] if stdout else [])
-
-
-class FakeError:
-    def __init__(self, name, value, traceback=""):
-        self.name = name
-        self.value = value
-        self.traceback = traceback
-
-
-class FakeSandbox:
-    """Sandbox whose run_code plays back a queue of (execution, output_json).
-    Its files persist, so a script that writes no output leaves the last one
-    there. An execution that is an exception is raised instead."""
-
-    def __init__(self, runs):
-        self.runs = list(runs)
-        self.written: dict[str, str] = {}
-        self.killed = False
-        self.files = mock.Mock()
-        self.files.write.side_effect = self.written.__setitem__
-        self.files.read.side_effect = self._read
-        self.files.exists.side_effect = lambda path: path in self.written
-        self.files.remove.side_effect = self.written.pop
-
-    def run_code(self, script, timeout=None):
-        execution, output = self.runs.pop(0)
-        if isinstance(execution, Exception):
-            raise execution
-        if output is not None:
-            self.written[OUTPUT_PATH] = output
-        return execution
-
-    def _read(self, path):
-        if path not in self.written:
-            raise FileNotFoundError(path)
-        return self.written[path]
-
-    def kill(self):
-        self.killed = True
-
-
-def patch_sandbox(fake):
-    sandbox_cls = mock.Mock()
-    sandbox_cls.create.return_value = fake
-    return mock.patch.dict(
-        "sys.modules",
-        {"e2b_code_interpreter": mock.Mock(Sandbox=sandbox_cls)},
-    )
-
-
-ENV = {"E2B_API_KEY": "test-key"}
 
 
 class TestSerializeTable(unittest.TestCase):
-    def test_restricts_to_input_columns_and_drops_citations(self):
-        row = make_row("p1", {"Accuracy": "56.9%", "Year": "2021"})
-        snapshot = serialize_table([row], ["Accuracy"], {"p1": "Paper One"})
+    def test_the_script_is_given_the_declared_inputs_and_not_their_citations(self):
+        scores = [
+            CellEntry(value="80.65", key="GPT-4", citations=[]),
+            CellEntry(value="41.94", key="GPT-3.5", citations=[]),
+        ]
+        row = DataTableRow(
+            paper_id="p1",
+            values={
+                "Accuracy": cell("56.9%"),
+                "Year": cell("2021"),
+                "Scores": DataTableCellValue(
+                    value="80.65, 41.94", citations=[], entries=scores
+                ),
+            },
+        )
+
+        # F1 is a declared input this paper has no cell for.
+        snapshot = serialize_table(
+            [row], ["Accuracy", "F1", "Scores"], {"p1": "Paper One"}
+        )
+
         self.assertEqual(
             snapshot,
             {
@@ -121,209 +91,146 @@ class TestSerializeTable(unittest.TestCase):
                     {
                         "paper_id": "p1",
                         "paper_title": "Paper One",
-                        "cells": {"Accuracy": {"value": "56.9%"}},
+                        "cells": {
+                            "Accuracy": {"value": "56.9%"},
+                            "Scores": {
+                                "value": "80.65, 41.94",
+                                "entries": [
+                                    {"key": "GPT-4", "value": "80.65"},
+                                    {"key": "GPT-3.5", "value": "41.94"},
+                                ],
+                            },
+                        },
                     }
                 ]
             },
         )
 
-    def test_list_cells_carry_keyed_entries(self):
-        row = make_list_row("p1", "Scores", ["80.65", "41.94"], ["GPT-4", "GPT-3.5"])
-        snapshot = serialize_table([row], ["Scores"])
-        self.assertEqual(
-            snapshot["rows"][0]["cells"]["Scores"]["entries"],
-            [
-                {"key": "GPT-4", "value": "80.65"},
-                {"key": "GPT-3.5", "value": "41.94"},
-            ],
-        )
-
-    def test_missing_cell_omitted(self):
-        row = make_row("p1", {"Accuracy": "56.9%"})
-        snapshot = serialize_table([row], ["Accuracy", "F1"])
-        self.assertEqual(list(snapshot["rows"][0]["cells"]), ["Accuracy"])
-
 
 class TestRunComputedColumns(unittest.TestCase):
     def setUp(self):
         self.rows = [
-            make_row("p1", {"Accuracy": "56.9%"}),
-            make_row("p2", {"Accuracy": "41.0%"}),
+            DataTableRow(paper_id="p1", values={"Accuracy": cell("56.9%")}),
+            DataTableRow(paper_id="p2", values={"Accuracy": cell("not reported")}),
         ]
         self.specs = [
             ComputedColumnSpec(
-                label="Accuracy fraction",
-                spec="accuracy as a fraction of 1",
-                inputs=["Accuracy"],
+                label=COLUMN, spec="accuracy as a fraction of 1", inputs=["Accuracy"]
             )
         ]
 
-    def test_requires_api_key(self):
-        with mock.patch.dict("os.environ", {}, clear=True):
-            with self.assertRaises(ComputeAgentError):
-                run_computed_columns(self.rows, self.specs)
+    def compute(self, *scripts: str):
+        """Run the columns with the model writing these scripts in turn."""
+        with local_sandbox() as sandboxes, script_writer(*scripts) as writer:
+            try:
+                provenance = run_computed_columns(
+                    self.rows, self.specs, {"p1": "One", "p2": "Two"}
+                )
+            finally:
+                self.assertEqual([sandbox.killed for sandbox in sandboxes], [True])
+        return provenance, writer
 
-    def test_no_specs_is_noop(self):
-        self.assertEqual(run_computed_columns(self.rows, []), {})
+    def computed(self) -> list[str]:
+        return [row.values[COLUMN].value for row in self.rows]
 
-    def test_happy_path_attaches_cells_and_provenance(self):
-        output = json.dumps(
+    def test_the_script_computes_the_cells_from_the_table_snapshot(self):
+        provenance, _ = self.compute(FRACTION)
+
+        self.assertEqual(self.computed(), ["0.569", "N/A"])
+        self.assertEqual(self.rows[0].values[COLUMN].citations, [])
+        # Enough to review the computation, or run it again.
+        self.assertEqual(
+            provenance,
             {
-                "columns": {"Accuracy fraction": {"p1": 0.569, "p2": None}},
-                "warnings": ["p2: accuracy not reported"],
-            }
-        )
-        fake = FakeSandbox([(FakeExecution(stdout="computed 1 value\n"), output)])
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            return_value="print('computed 1 value')",
-        ):
-            provenance = run_computed_columns(
-                self.rows, self.specs, {"p1": "One", "p2": "Two"}
-            )
-
-        self.assertEqual(self.rows[0].values["Accuracy fraction"].value, "0.569")
-        self.assertEqual(self.rows[1].values["Accuracy fraction"].value, "N/A")
-        self.assertEqual(provenance["script"], "print('computed 1 value')")
-        self.assertEqual(provenance["stdout"], "computed 1 value\n")
-        self.assertEqual(provenance["warnings"], ["p2: accuracy not reported"])
-        self.assertEqual(provenance["attempts"], 1)
-        # The snapshot the script ran against was uploaded and persisted.
-        self.assertIn("/home/user/table.json", fake.written)
-        self.assertEqual(
-            json.loads(fake.written["/home/user/table.json"]),
-            provenance["inputs_snapshot"],
-        )
-        self.assertTrue(fake.killed)
-
-    def test_runtime_error_triggers_repair(self):
-        output = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.569}}})
-        fake = FakeSandbox(
-            [
-                (
-                    FakeExecution(
-                        error=FakeError("KeyError", "'Accuracy'", "traceback...")
-                    ),
-                    None,
-                ),
-                (FakeExecution(), output),
-            ]
-        )
-        scripts = iter(["broken script", "fixed script"])
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            side_effect=lambda **kwargs: next(scripts),
-        ) as generate:
-            provenance = run_computed_columns(self.rows, self.specs)
-
-        self.assertEqual(provenance["attempts"], 2)
-        self.assertEqual(provenance["script"], "fixed script")
-        # The repair call saw the failed script and its error.
-        repair_kwargs = generate.call_args_list[1].kwargs
-        self.assertEqual(repair_kwargs["previous_script"], "broken script")
-        self.assertIn("KeyError", repair_kwargs["previous_error"])
-        self.assertEqual(self.rows[0].values["Accuracy fraction"].value, "0.569")
-
-    def test_missing_requested_column_triggers_repair(self):
-        incomplete = json.dumps({"columns": {"Wrong label": {"p1": 1}}})
-        complete = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.569}}})
-        fake = FakeSandbox([(FakeExecution(), incomplete), (FakeExecution(), complete)])
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            return_value="script",
-        ):
-            provenance = run_computed_columns(self.rows, self.specs)
-        self.assertEqual(provenance["attempts"], 2)
-
-    def test_all_attempts_fail_raises_and_leaves_rows_untouched(self):
-        fake = FakeSandbox(
-            [(FakeExecution(error=FakeError("Error", "boom")), None)] * 3
-        )
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            return_value="script",
-        ):
-            with self.assertRaises(ComputeAgentError):
-                run_computed_columns(self.rows, self.specs)
-        self.assertNotIn("Accuracy fraction", self.rows[0].values)
-        self.assertTrue(fake.killed)
-
-    def test_missing_output_file_is_a_contract_error(self):
-        complete = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.569}}})
-        fake = FakeSandbox([(FakeExecution(), None), (FakeExecution(), complete)])
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            return_value="script",
-        ) as generate:
-            provenance = run_computed_columns(self.rows, self.specs)
-        self.assertEqual(provenance["attempts"], 2)
-        self.assertIn(OUTPUT_PATH, generate.call_args_list[1].kwargs["previous_error"])
-
-    def test_an_earlier_attempts_output_does_not_pass_for_a_later_ones(self):
-        """The first script wrote its output, then crashed. The repair ran
-        clean but wrote nothing: what it left is not an answer."""
-        stale = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.1}}})
-        fresh = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.569}}})
-        fake = FakeSandbox(
-            [
-                (FakeExecution(error=FakeError("ValueError", "late")), stale),
-                (FakeExecution(), None),
-                (FakeExecution(), fresh),
-            ]
-        )
-        scripts = iter(["crashes late", "writes nothing", "works"])
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            side_effect=lambda **kwargs: next(scripts),
-        ):
-            provenance = run_computed_columns(self.rows, self.specs)
-
-        self.assertEqual((provenance["attempts"], provenance["script"]), (3, "works"))
-        self.assertEqual(self.rows[0].values["Accuracy fraction"].value, "0.569")
-
-    def test_a_script_that_runs_too_long_is_repaired(self):
-        output = json.dumps({"columns": {"Accuracy fraction": {"p1": 0.569}}})
-        fake = FakeSandbox(
-            [(e2b.TimeoutException("timed out"), None), (FakeExecution(), output)]
-        )
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            return_value="script",
-        ) as generate:
-            provenance = run_computed_columns(self.rows, self.specs)
-
-        self.assertEqual(provenance["attempts"], 2)
-        self.assertIn(
-            "did not finish", generate.call_args_list[1].kwargs["previous_error"]
+                "version": 1,
+                "specs": [spec.model_dump() for spec in self.specs],
+                "inputs_snapshot": {
+                    "rows": [
+                        {
+                            "paper_id": "p1",
+                            "paper_title": "One",
+                            "cells": {"Accuracy": {"value": "56.9%"}},
+                        },
+                        {
+                            "paper_id": "p2",
+                            "paper_title": "Two",
+                            "cells": {"Accuracy": {"value": "not reported"}},
+                        },
+                    ]
+                },
+                "script": FRACTION,
+                "stdout": "computed 1 of 2\n",
+                "warnings": ["Two: accuracy not reported"],
+                "attempts": 1,
+            },
         )
 
-    def test_unknown_paper_ids_warned_and_ignored(self):
-        output = json.dumps(
-            {"columns": {"Accuracy fraction": {"p1": 0.569, "ghost": 1.0}}}
+    def test_a_value_is_shown_as_text_and_a_missing_one_as_not_available(self):
+        self.compute(
+            writes(f'{{"{COLUMN}": {{"p1": "see note", "p2": float("nan")}}}}')
         )
-        fake = FakeSandbox([(FakeExecution(), output)])
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            return_value="script",
-        ):
-            provenance = run_computed_columns(self.rows, self.specs)
-        self.assertTrue(any("ghost" in w for w in provenance["warnings"]))
-        self.assertNotIn("ghost", [r.paper_id for r in self.rows])
 
-    def test_string_values_pass_through(self):
-        output = json.dumps(
-            {"columns": {"Accuracy fraction": {"p1": "not computable", "p2": 3}}}
+        self.assertEqual(self.computed(), ["see note", "N/A"])
+
+    def test_a_script_that_fails_is_sent_back_with_what_went_wrong(self):
+        crashes = f'import json\njson.load(open("{TABLE_PATH}"))["rows"][0]["Accuracy"]'
+        mislabels = writes('{"Accuracy": {"p1": 0.569}}')
+
+        provenance, writer = self.compute(crashes, mislabels, FRACTION)
+
+        self.assertEqual((provenance["attempts"], provenance["script"]), (3, FRACTION))
+        self.assertEqual(self.computed(), ["0.569", "N/A"])
+        _, after_crash, after_mislabel = writer.asked
+        self.assertIn(crashes, after_crash)
+        self.assertIn("KeyError: 'Accuracy'", after_crash)
+        self.assertIn(mislabels, after_mislabel)
+        self.assertIn(f"missing requested column(s): {COLUMN}", after_mislabel)
+
+    def test_output_an_earlier_script_left_does_not_pass_for_a_later_ones(self):
+        writes_then_crashes = (
+            writes(f'{{"{COLUMN}": {{"p1": 0.1}}}}') + '\nraise ValueError("late")'
         )
-        fake = FakeSandbox([(FakeExecution(), output)])
-        with mock.patch.dict("os.environ", ENV), patch_sandbox(fake), mock.patch(
-            "app.helpers.compute_agent._generate_script",
-            return_value="script",
-        ):
-            run_computed_columns(self.rows, self.specs)
-        self.assertEqual(
-            self.rows[0].values["Accuracy fraction"].value, "not computable"
+        writes_nothing = "print('done')"
+
+        provenance, writer = self.compute(writes_then_crashes, writes_nothing, FRACTION)
+
+        self.assertEqual((provenance["attempts"], provenance["script"]), (3, FRACTION))
+        self.assertEqual(self.computed(), ["0.569", "N/A"])
+        self.assertIn(f"wrote no {OUTPUT_PATH}", writer.asked[2])
+
+    def test_no_usable_script_leaves_the_table_without_the_column(self):
+        not_an_object = f'open("{OUTPUT_PATH}", "w").write("[1, 2]")'
+        not_per_paper = writes(f'{{"{COLUMN}": 0.569}}')
+        crashes = 'raise RuntimeError("no idea")'
+
+        with self.assertRaisesRegex(ComputeAgentError, "3 attempt.*no idea"):
+            self.compute(not_an_object, not_per_paper, crashes)
+
+        self.assertNotIn(COLUMN, self.rows[0].values)
+
+    def test_a_script_that_runs_too_long_is_stopped(self):
+        hangs = "import time\ntime.sleep(60)"
+
+        with mock.patch.object(compute_agent, "SCRIPT_TIMEOUT_SECONDS", 0.2):
+            with self.assertRaisesRegex(ComputeAgentError, "did not finish within"):
+                self.compute(hangs, hangs, hangs)
+
+    def test_values_for_papers_not_in_the_table_are_ignored_with_a_warning(self):
+        provenance, _ = self.compute(
+            writes(f'{{"{COLUMN}": {{"p1": 0.569, "ghost": 1.0}}}}')
         )
-        self.assertEqual(self.rows[1].values["Accuracy fraction"].value, "3")
+
+        self.assertEqual(self.computed(), ["0.569", "N/A"])
+        (warning,) = provenance["warnings"]
+        self.assertIn("ghost", warning)
+
+    def test_without_a_sandbox_key_nothing_is_run(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            with local_sandbox() as sandboxes:
+                with self.assertRaises(ComputeAgentError):
+                    run_computed_columns(self.rows, self.specs)
+
+        self.assertEqual(sandboxes, [])
 
 
 if __name__ == "__main__":
