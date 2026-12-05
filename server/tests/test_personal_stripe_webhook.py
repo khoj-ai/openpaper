@@ -147,6 +147,27 @@ class StripeWebhookTestCase(DatabaseTestCase):
         return [to if isinstance(to, str) else to[0] for to in recipients]
 
 
+class TestSignature(StripeWebhookTestCase):
+    def test_only_an_event_stripe_signed_is_applied(self) -> None:
+        user = self.checked_out()
+        created = subscription_event("created", self.subscription_id, self.customer)
+        body = json.dumps(created).encode()
+        forged = {**created, "id": "evt_forged"}
+
+        rejected = [
+            self.deliver(created, signature=sign(body, secret="whsec_not_ours")),
+            self.deliver(forged, signature=sign(body)),
+            self.deliver(created, signature="t=1,v1=00"),
+            self.client.post("/api/subscription/stripe", content=body),
+        ]
+
+        self.assertEqual([r.status_code for r in rejected], [400] * 4)
+        self.assertEqual(self.plan(user), SubscriptionPlan.BASIC)
+
+        self.assertEqual(self.deliver(created).status_code, 200)
+        self.assertEqual(self.plan(user), SubscriptionPlan.RESEARCHER)
+
+
 class TestSubscriptionLifecycle(StripeWebhookTestCase):
     def test_a_created_subscription_puts_its_customer_on_the_paid_plan(self) -> None:
         user = self.checked_out()
@@ -242,6 +263,30 @@ class TestSubscriptionLifecycle(StripeWebhookTestCase):
             invoice_event("payment_succeeded", self.subscription_id, self.customer)
         )
 
+        self.assertEqual(self.plan(user), SubscriptionPlan.RESEARCHER)
+
+    def test_an_event_that_fails_to_apply_is_left_for_stripe_to_redeliver(self) -> None:
+        user = self.make_user()
+        created = subscription_event("created", self.subscription_id, self.customer)
+
+        with patch(
+            "stripe.Customer.retrieve",
+            side_effect=stripe.APIConnectionError("connection reset"),
+        ):
+            failed = self.deliver(created)
+
+        self.assertEqual(failed.status_code, 500)
+        self.assertEqual(self.plan(user), SubscriptionPlan.BASIC)
+
+        with patch(
+            "stripe.Customer.retrieve",
+            return_value=stripe.Customer.construct_from(
+                {"id": self.customer, "email": user.email}, "sk_test"
+            ),
+        ):
+            redelivered = self.deliver(created)
+
+        self.assertEqual(redelivered.status_code, 200)
         self.assertEqual(self.plan(user), SubscriptionPlan.RESEARCHER)
 
 
