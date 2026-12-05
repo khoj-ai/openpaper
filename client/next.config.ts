@@ -9,6 +9,15 @@ const nextConfig = {
     productionBrowserSourceMaps: true,
     // Transpile packages that import CSS from node_modules
     transpilePackages: ['react-pdf-highlighter-extended', 'pdfjs-dist'],
+    async redirects() {
+        return [
+            {
+                source: '/terms',
+                destination: '/tos',
+                permanent: true,
+            },
+        ]
+    },
     // Add image remote patterns configuration
     images: {
         remotePatterns: [
