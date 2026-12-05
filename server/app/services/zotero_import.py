@@ -705,129 +705,6 @@ def _compute_max_new_imports(
     return min(limit, remaining), None
 
 
-async def _discover_import_candidates(
-    db: Session,
-    *,
-    client: ZoteroApiClient,
-    user: CurrentUser,
-    limit: int,
-) -> Tuple[
-    List[Dict[str, Any]],
-    List[Tuple[Dict[str, Any], str, str]],
-    int,
-    List[Dict[str, str]],
-]:
-    """
-    Sequential scan of Zotero items: skip/link/dedup, then collect import candidates.
-
-    Returns (candidates, deferred_links, skipped_already_imported, errors).
-    deferred_links entries are (item, item_key, first_item_key_in_batch).
-    """
-    candidates: List[Dict[str, Any]] = []
-    deferred_links: List[Tuple[Dict[str, Any], str, str]] = []
-    errors: List[Dict[str, str]] = []
-    skipped_already_imported = 0
-    batch_doi_claimed: Dict[str, str] = {}
-    start = 0
-    page_size = 25
-    upload_limit_hit = False
-
-    max_new, upload_err = _compute_max_new_imports(db, user, limit)
-
-    while len(candidates) < max_new and not upload_limit_hit:
-        items = client.get_top_importable_items(limit=page_size, start=start)
-        if not items:
-            break
-        start += page_size
-
-        for item in items:
-            if len(candidates) >= max_new:
-                break
-
-            item_key = item.get("key", "")
-            if not item_key:
-                continue
-
-            item_data = item.get("data", {})
-            if not _has_importable_metadata(item_data):
-                logger.debug("Skipping Zotero item %s: no title, DOI, or URL", item_key)
-                continue
-
-            existing_import = zotero_import_crud.get_by_item_key(
-                db, user_id=user.id, zotero_item_key=item_key
-            )
-            if existing_import:
-                paper_still_exists = False
-                if existing_import.paper_id:
-                    linked_paper = paper_crud.get(
-                        db, id=str(existing_import.paper_id), user=user
-                    )
-                    paper_still_exists = bool(linked_paper)
-
-                if (
-                    existing_import.status == ZoteroImportStatus.COMPLETED
-                    and paper_still_exists
-                ):
-                    skipped_already_imported += 1
-                    continue
-
-                db.delete(existing_import)
-                db.commit()
-
-            doi = normalize_doi(item_data.get("DOI"))
-            if doi:
-                target_paper = paper_crud.get_by_doi_for_user(
-                    db, user_id=user.id, doi=doi
-                )
-                if target_paper:
-                    await _link_zotero_item_to_existing_paper(
-                        db,
-                        client=client,
-                        item=item,
-                        item_key=item_key,
-                        paper=target_paper,
-                        user=user,
-                    )
-                    skipped_already_imported += 1
-                    continue
-
-                if doi in batch_doi_claimed:
-                    deferred_links.append((item, item_key, batch_doi_claimed[doi]))
-                    skipped_already_imported += 1
-                    continue
-
-            if len(candidates) >= max_new:
-                if max_new == 0 and upload_err:
-                    errors.append(
-                        {
-                            "zotero_item_key": item_key,
-                            "error": upload_err or "Upload limit",
-                        }
-                    )
-                    upload_limit_hit = True
-                break
-
-            if max_new == 0:
-                errors.append(
-                    {
-                        "zotero_item_key": item_key,
-                        "error": upload_err or "Upload limit",
-                    }
-                )
-                upload_limit_hit = True
-                break
-
-            if doi:
-                batch_doi_claimed[doi] = item_key
-
-            candidates.append(item)
-
-        if len(items) < page_size:
-            break
-
-    return candidates, deferred_links, skipped_already_imported, errors
-
-
 def _apply_metadata_from_zotero(
     db: Session,
     *,
@@ -1173,10 +1050,9 @@ async def _discover_candidates_by_keys(
     List[Dict[str, str]],
 ]:
     """
-    Resolve specific Zotero item keys into import candidates.
-
-    Mirrors the dedup/linking logic of _discover_import_candidates but targets
-    only the caller-specified keys instead of scanning the full library.
+    Resolve specific Zotero item keys into import candidates: skip items
+    already imported, link ones whose DOI matches a paper the user has or
+    another item in the batch, and collect the rest up to the plan's limit.
     Returns (candidates, deferred_links, skipped_already_imported, errors).
     """
     candidates: List[Dict[str, Any]] = []
