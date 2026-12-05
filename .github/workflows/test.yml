@@ -97,3 +97,33 @@ jobs:
 
           - name: Run tests
             run: uv run python -m unittest discover -s tests
+
+    client:
+      name: Client checks
+      runs-on: ubuntu-latest
+      defaults:
+          run:
+              working-directory: client
+      steps:
+          - name: Checkout code
+            uses: actions/checkout@v7
+
+          - name: Install Node
+            uses: actions/setup-node@v4
+            with:
+                # Matches client/Dockerfile.
+                node-version: 24
+                cache: yarn
+                cache-dependency-path: client/yarn.lock
+
+          - name: Install dependencies
+            run: yarn install --frozen-lockfile
+
+          - name: Lint
+            run: yarn lint
+
+          - name: Typecheck
+            run: yarn typecheck
+
+          - name: Run tests
+            run: yarn test
