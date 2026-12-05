@@ -90,6 +90,8 @@ uv run python -m unittest tests.test_zotero_sync.TestZoteroAnnotationPayload
 uv run python -m unittest tests.test_zotero_sync.TestZoteroAnnotationPayload.test_serialize_annotations_payload_keeps_keys
 ```
 
+Tests built on `tests/db.py` assert behavior that only exists in SQL, so they run against the Postgres in `DATABASE_URL` and delete the rows they create. Locally they skip when that database is unreachable or not migrated to head. CI runs them against a fresh Postgres and fails instead of skipping.
+
 ## Chat with Knowledge Base
 
 We have an `Ask` page, which allows you to ask questions across your entire knowledge base. AI-generated responses come with inline citations which will link to the original papers and show the text citation. Deep-linking is not yet available, but is planned.

@@ -17,7 +17,25 @@ jobs:
       defaults:
           run:
               working-directory: server
+      services:
+          postgres:
+              image: postgres:17
+              env:
+                  POSTGRES_USER: postgres
+                  POSTGRES_PASSWORD: postgres
+                  POSTGRES_DB: openpaper_test
+              ports:
+                  - 5432:5432
+              options: >-
+                  --health-cmd "pg_isready -U postgres -d openpaper_test"
+                  --health-interval 3s
+                  --health-timeout 5s
+                  --health-retries 20
       env:
+          # Tests whose behavior only exists at the database run against this
+          # Postgres (see tests/db.py). They fail here rather than skip when it
+          # is unreachable or behind on migrations.
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/openpaper_test
           # Presence-only guards: several modules raise at import time when
           # these are unset (see app/helpers/unit_conversion.py), but the suite
           # mocks every client, so no call is ever made. Placeholders keep it
@@ -28,6 +46,7 @@ jobs:
           FIRECRAWL_API_KEY: ci-placeholder
           OPENAI_API_KEY: ci-placeholder
           ANTHROPIC_API_KEY: ci-placeholder
+          STRIPE_API_KEY: ci-placeholder
           LLM_DEFAULT_MODELS: gemini:ci-placeholder,openai:ci-placeholder
           LLM_FAST_MODELS: gemini:ci-placeholder,openai:ci-placeholder
       steps:
@@ -45,6 +64,9 @@ jobs:
 
           - name: Install dependencies
             run: uv sync --locked
+
+          - name: Apply migrations
+            run: uv run alembic upgrade head
 
           - name: Run tests
             run: uv run python -m unittest discover -s tests

@@ -2,8 +2,7 @@
 against a real database.
 
 These are all conditional writes and joins whose correctness only exists at the
-database, so mocking the session would assert nothing. They run against the
-configured Postgres and skip when it isn't reachable.
+database, so mocking the session would assert nothing.
 """
 
 from __future__ import annotations
@@ -15,72 +14,46 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from sqlalchemy import text
-
-try:
-    from app.api.organization import stripe_events
-    from app.auth.dependencies import get_required_user
-    from app.database.crud.organization_crud import (
-        OrganizationCreate,
-        OrganizationError,
-        organization_crud,
-        organization_invitation_crud,
-    )
-    from app.database.database import SessionLocal, engine
-    from app.database.models import (
-        Conversation,
-        Message,
-        Organization,
-        OrganizationMembership,
-        OrganizationRoles,
-        Subscription,
-        SubscriptionPlan,
-        SubscriptionStatus,
-        User,
-    )
-    from app.helpers.subscription_limits import get_user_subscription_plan
-    from app.main import app
-    from app.schemas.user import CurrentUser
-    from fastapi.testclient import TestClient
-
-    with engine.connect() as probe:
-        probe.execute(text("SELECT 1 FROM organizations LIMIT 1"))
-    DB_AVAILABLE = True
-except Exception:  # pragma: no cover - depends on the developer's environment
-    DB_AVAILABLE = False
+from app.api.organization import stripe_events
+from app.auth.dependencies import get_required_user
+from app.database.crud.organization_crud import (
+    OrganizationCreate,
+    OrganizationError,
+    organization_crud,
+    organization_invitation_crud,
+)
+from app.database.models import (
+    Conversation,
+    Message,
+    Organization,
+    OrganizationMembership,
+    OrganizationRoles,
+    Subscription,
+    SubscriptionPlan,
+    SubscriptionStatus,
+    User,
+)
+from app.helpers.subscription_limits import get_user_subscription_plan
+from app.main import app
+from app.schemas.user import CurrentUser
+from fastapi.testclient import TestClient
+from tests.db import DatabaseTestCase
 
 TEAM_PRICE = "price_test_team_monthly"
 PERSONAL_PRICE = "price_test_personal_monthly"
 
 
-class TeamTestCase(unittest.TestCase):
+class TeamTestCase(DatabaseTestCase):
     def setUp(self) -> None:
-        self.db = SessionLocal()
-        self.created_users: list = []
+        super().setUp()
         self.created_orgs: list = []
-        self.addCleanup(self._cleanup)
+        self.addCleanup(self._delete_orgs)
 
-    def _cleanup(self) -> None:
+    def _delete_orgs(self) -> None:
         self.db.rollback()
         for org_id in self.created_orgs:
             self.db.query(Organization).filter(Organization.id == org_id).delete()
-        for user_id in self.created_users:
-            self.db.query(User).filter(User.id == user_id).delete()
         self.db.commit()
-        self.db.close()
-
-    def _user(self) -> User:
-        token = secrets.token_hex(8)
-        user = User(
-            email=f"team-test-{token}@example.com",
-            name=f"Tester {token[:4]}",
-            auth_provider="email",
-            provider_user_id=token,
-        )
-        self.db.add(user)
-        self.db.commit()
-        self.created_users.append(user.id)
-        return user
 
     def _team(self, admin: User, *, seats: int = 3, paid: bool = True) -> Organization:
         org = organization_crud.create_with_admin(
@@ -105,10 +78,9 @@ class TeamTestCase(unittest.TestCase):
         return invitation
 
 
-@unittest.skipUnless(DB_AVAILABLE, "requires a migrated Postgres")
 class TestInvitationsAndSeats(TeamTestCase):
     def test_pending_invitations_hold_seats(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin, seats=3)  # admin takes one seat
 
         self._invite(org, "a@example.com", admin)
@@ -119,7 +91,7 @@ class TestInvitationsAndSeats(TeamTestCase):
         self.assertEqual(organization_crud.seats_taken(self.db, org.id), 3)
 
     def test_reinviting_returns_the_same_invitation_without_another_seat(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin, seats=2)
 
         first = self._invite(org, "Student@Example.com", admin)
@@ -129,13 +101,13 @@ class TestInvitationsAndSeats(TeamTestCase):
         self.assertEqual(organization_crud.seats_taken(self.db, org.id), 2)
 
     def test_cannot_invite_an_existing_member(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin)
         with self.assertRaises(OrganizationError):
             self._invite(org, str(admin.email).upper(), admin)
 
     def test_only_the_invited_address_can_accept(self) -> None:
-        admin, invitee, other = self._user(), self._user(), self._user()
+        admin, invitee, other = self.make_user(), self.make_user(), self.make_user()
         org = self._team(admin)
         invitation = self._invite(org, str(invitee.email), admin)
 
@@ -165,7 +137,7 @@ class TestInvitationsAndSeats(TeamTestCase):
         )
 
     def test_accepted_invitation_cannot_be_accepted_twice(self) -> None:
-        admin, invitee = self._user(), self._user()
+        admin, invitee = self.make_user(), self.make_user()
         org = self._team(admin)
         invitation = self._invite(org, str(invitee.email), admin)
         kwargs = dict(
@@ -178,7 +150,7 @@ class TestInvitationsAndSeats(TeamTestCase):
             organization_invitation_crud.accept(self.db, **kwargs)
 
     def test_rejecting_frees_the_seat(self) -> None:
-        admin, invitee = self._user(), self._user()
+        admin, invitee = self.make_user(), self.make_user()
         org = self._team(admin, seats=2)
         invitation = self._invite(org, str(invitee.email), admin)
 
@@ -188,10 +160,9 @@ class TestInvitationsAndSeats(TeamTestCase):
         self.assertEqual(organization_crud.seats_taken(self.db, org.id), 1)
 
 
-@unittest.skipUnless(DB_AVAILABLE, "requires a migrated Postgres")
 class TestAdminRules(TeamTestCase):
     def test_last_admin_cannot_leave_or_be_demoted(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin)
 
         with self.assertRaises(OrganizationError):
@@ -207,7 +178,7 @@ class TestAdminRules(TeamTestCase):
             )
 
     def test_admin_can_leave_after_promoting_someone(self) -> None:
-        admin, member = self._user(), self._user()
+        admin, member = self.make_user(), self.make_user()
         org = self._team(admin)
         invitation = self._invite(org, str(member.email), admin)
         organization_invitation_crud.accept(
@@ -280,13 +251,12 @@ def _event(event_type, obj):
     return {"type": event_type, "data": {"object": obj}}
 
 
-@unittest.skipUnless(DB_AVAILABLE, "requires a migrated Postgres")
 class TestTeamStripeEvents(TeamTestCase):
     def _handle(self, event_type, obj) -> bool:
         return stripe_events.handle_team_stripe_event(self.db, _event(event_type, obj))
 
     def test_created_links_the_team_and_pays_its_seats(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin, paid=False)
         sub_id = f"sub_{secrets.token_hex(6)}"
 
@@ -306,7 +276,7 @@ class TestTeamStripeEvents(TeamTestCase):
         )
 
     def test_quantity_change_updates_seats_and_deletion_ends_coverage(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin, paid=False)
         sub_id = f"sub_{secrets.token_hex(6)}"
         self._handle(
@@ -341,7 +311,7 @@ class TestTeamStripeEvents(TeamTestCase):
         self.assertFalse(handled)
 
     def test_team_on_a_retired_price_keeps_syncing(self) -> None:
-        org = self._team(self._user(), paid=False)
+        org = self._team(self.make_user(), paid=False)
         sub_id = f"sub_{secrets.token_hex(6)}"
         self._handle(
             "customer.subscription.created",
@@ -360,7 +330,7 @@ class TestTeamStripeEvents(TeamTestCase):
         self.assertEqual(org.seats, 6)
 
     def test_failed_payment_marks_past_due_and_tells_admins(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin, paid=False)
         sub_id = f"sub_{secrets.token_hex(6)}"
         self._handle(
@@ -385,7 +355,6 @@ class TestTeamStripeEvents(TeamTestCase):
         self.assertFalse(self._handle("invoice.payment_succeeded", invoice))
 
 
-@unittest.skipUnless(DB_AVAILABLE, "requires a migrated Postgres")
 class TestTeamApiPermissions(TeamTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -398,14 +367,14 @@ class TestTeamApiPermissions(TeamTestCase):
         )
 
     def test_non_members_get_404(self) -> None:
-        org = self._team(self._user())
-        self._as(self._user())
+        org = self._team(self.make_user())
+        self._as(self.make_user())
         self.assertEqual(
             self.client.get(f"/api/organization/{org.id}").status_code, 404
         )
 
     def test_members_cannot_do_admin_things(self) -> None:
-        admin, member = self._user(), self._user()
+        admin, member = self.make_user(), self.make_user()
         org = self._team(admin)
         invitation = self._invite(org, str(member.email), admin)
         organization_invitation_crud.accept(
@@ -432,7 +401,7 @@ class TestTeamApiPermissions(TeamTestCase):
             self.assertEqual(response.status_code, 403, path)
 
     def test_only_a_covered_member_can_cancel_their_personal_plan(self) -> None:
-        covered, uncovered = self._user(), self._user()
+        covered, uncovered = self.make_user(), self.make_user()
         for person in (covered, uncovered):
             self.db.add(
                 Subscription(
@@ -461,7 +430,7 @@ class TestTeamApiPermissions(TeamTestCase):
         )
 
     def test_member_can_leave(self) -> None:
-        admin, member = self._user(), self._user()
+        admin, member = self.make_user(), self.make_user()
         org = self._team(admin)
         invitation = self._invite(org, str(member.email), admin)
         organization_invitation_crud.accept(
@@ -476,7 +445,7 @@ class TestTeamApiPermissions(TeamTestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_admin_invites_and_sees_usage_per_seat(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin, seats=2)
         self._as(admin)
 
@@ -499,7 +468,7 @@ class TestTeamApiPermissions(TeamTestCase):
     def test_setup_invitations_wait_for_payment(self) -> None:
         """Invitations added before checkout hold seats but aren't emailed or
         visible to the invitee until the team is paid."""
-        admin, student = self._user(), self._user()
+        admin, student = self.make_user(), self.make_user()
         org = self._team(admin, seats=1, paid=False)
         self._as(admin)
 
@@ -560,9 +529,9 @@ class TestTeamApiPermissions(TeamTestCase):
         self.assertEqual([i["organization_id"] for i in invitations], [str(org.id)])
 
     def test_usage_summary_counts_recent_activity(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin)
-        idle = self._user()
+        idle = self.make_user()
         self.db.add(
             OrganizationMembership(
                 organization_id=org.id,
@@ -584,7 +553,6 @@ class TestTeamApiPermissions(TeamTestCase):
                 )
             )
         self.db.commit()
-        self.addCleanup(self._delete_conversation, conversation.id)
 
         self._as(admin)
         usage = self.client.get(f"/api/organization/{org.id}/usage").json()
@@ -598,19 +566,10 @@ class TestTeamApiPermissions(TeamTestCase):
         self.assertEqual(by_user[str(idle.id)]["chat_credits_used"], 0)
         self.assertIsNone(by_user[str(idle.id)]["last_active_at"])
 
-    def _delete_conversation(self, conversation_id) -> None:
-        self.db.rollback()
-        self.db.query(Message).filter(
-            Message.conversation_id == conversation_id
-        ).delete()
-        self.db.query(Conversation).filter(Conversation.id == conversation_id).delete()
-        self.db.commit()
 
-
-@unittest.skipUnless(DB_AVAILABLE, "requires a migrated Postgres")
 class TestHeldInvitationClaims(TeamTestCase):
     def test_each_invitation_is_claimed_once(self) -> None:
-        admin = self._user()
+        admin = self.make_user()
         org = self._team(admin, paid=False)
         organization_invitation_crud.invite(
             self.db, organization=org, email="held@example.com", invited_by=admin.id
