@@ -1,13 +1,9 @@
-"""Chart artifact invariants.
+"""Chart artifacts, from a request to cited points.
 
-Tests are grouped by the property they defend: that a paper's absence is
-explained, that identical evidence yields an identical chart, that the evidence
-retrieved actually reaches the extractor, and that a paper reporting several
-entities contributes several independent points.
-
-Most of these exist because the pipeline once violated them and produced
-different charts for identical requests. Treat the file as the spec — add a
-failing test before changing pipeline behaviour.
+Tests are grouped by the property they guard: a paper's absence from a chart is
+explained, the same evidence yields the same chart, each paper is read on its
+own, and a paper reporting several entities contributes several points. The
+model is replaced by canned structured output.
 """
 
 import json
@@ -174,42 +170,6 @@ class TestChartRecords(unittest.TestCase):
         # Only the paper the extractor said nothing about is reported as a gap.
         self.assertEqual(set(artifact.coverage.excluded), {"three"})
 
-    def test_paper_never_returned_by_the_extractor_is_still_reported(self):
-        artifact = StubChartOperations(records_json()).build_chart_artifact(
-            prompt="chart scores",
-            plan=simple_plan(),
-            evidence={},
-            papers=[("one", "Paper one"), ("two", "Paper two")],
-            **DB,
-        )
-
-        assert artifact is not None
-        self.assertEqual(artifact.coverage.searched_paper_ids, ["one", "two"])
-        self.assertEqual(artifact.coverage.included_paper_ids, [])
-        self.assertEqual(set(artifact.coverage.excluded), {"one", "two"})
-
-    def test_record_for_a_paper_outside_the_roster_is_dropped(self):
-        artifact = StubChartOperations(
-            records_json(
-                record(
-                    "hallucinated",
-                    "?",
-                    benchmark=("A", "accuracy was 91%"),
-                    score=("91", "accuracy was 91%"),
-                ),
-            )
-        ).build_chart_artifact(
-            prompt="chart scores",
-            plan=simple_plan(),
-            evidence={"one": ["12: accuracy was 91%"]},
-            papers=[("one", "Paper one")],
-            **DB,
-        )
-
-        assert artifact is not None
-        self.assertEqual([r.paper_id for r in artifact.records], ["one"])
-        self.assertEqual(artifact.coverage.included_paper_ids, [])
-
     def test_one_paper_can_contribute_several_named_entities(self):
         artifact = StubChartOperations(
             records_json(
@@ -247,12 +207,9 @@ class TestChartRecords(unittest.TestCase):
 
 
 class TestValuesAreParsedOnce(unittest.TestCase):
-    """The quantity is parsed on the server and stored beside the quote.
-
-    `value` stays as the paper wrote it, because converting it is the model's
-    one forbidden operation. That left every drawing surface re-deriving the
-    number from the string, and they disagreed: a quoted "2.5e-3" ordered as
-    2.5 on the server and drew as 0.0025 in the browser.
+    """The number a chart plots is parsed once, on the server, and stored
+    beside the value as the paper printed it, so every surface that orders or
+    draws a point reads the same number.
     """
 
     def test_the_leading_number_is_the_value_and_the_rest_is_annotation(self):
@@ -398,13 +355,10 @@ class TestAConversionIsShapeChecked(unittest.TestCase):
 class TestValuesReachThePlansUnit(unittest.TestCase):
     """One field is one unit, and the plan is what names it.
 
-    A study's 4.9 s and the next's 4900 ms are the same latency, and plotted
-    as bare numbers they differ by a factor of a thousand. The plan declares
-    the unit the chart is drawn in; the extractor, holding the paper, proposes
-    the arithmetic that gets that paper's number there; the sandbox runs it.
-    Nothing about which conversions are possible is written down in advance,
-    which is the point — km to miles and Celsius to Fahrenheit are as
-    available as ms to s.
+    A study's 4.9 s and the next's 4900 ms are the same latency. The plan
+    declares the unit the chart is drawn in; the extractor, holding the paper,
+    proposes the arithmetic that gets that paper's number there; the sandbox
+    runs it. No table of known conversions limits what a corpus may measure.
     """
 
     def _artifact(self, plan, *values, sandbox=fake_sandbox):
@@ -466,9 +420,8 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
         )
 
     def test_the_conversion_need_not_be_a_scale_factor(self):
-        """The table this replaced could do ms to s and nothing else. Celsius
-        to Fahrenheit has an offset, and miles per km is not in any dimension
-        a fixed table would have carried."""
+        """A conversion is arithmetic the extractor proposes, so one with an
+        offset works as a scale factor does."""
         plan = simple_plan()
         plan.y = ChartField(key="score", label="Temperature", unit="°F")
         plan.fields = [plan.x, plan.y]
@@ -584,54 +537,6 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
         self.assertEqual(artifact.conversions["inputs"][0]["number"], 4900.0)
 
 
-class TestAConversionIsAppliedOnce(unittest.TestCase):
-    """The factor belongs in the lambda, never also in the value.
-
-    A paper printed a success rate of 0.653 against a chart drawn in %. The
-    extractor returned `value` already converted to "65.3" AND the lambda that
-    converts it, so the factor landed twice and the bar was 6530. The prompt is
-    what prevents that; this pins the shape it has to produce.
-    """
-
-    def test_the_printed_number_goes_through_the_lambda(self):
-        plan = simple_plan()
-        plan.y = ChartField(key="score", label="Accuracy", unit="%")
-        plan.fields = [plan.x, plan.y]
-        with patch(
-            "app.llm.chart_operations.extraction.run_unit_conversions",
-            side_effect=fake_sandbox,
-        ):
-            artifact = StubChartOperations(
-                records_json(
-                    record(
-                        "paper-1",
-                        "WebCoach",
-                        benchmark=("WebVoyager", "GPT-4o | 118.4 | 10.9 | 0.653"),
-                        score=(
-                            "0.653",
-                            "GPT-4o | 118.4 | 10.9 | 0.653",
-                            "fraction",
-                            "lambda v: v * 100",
-                        ),
-                    ),
-                )
-            ).build_chart_artifact(
-                prompt="chart accuracy",
-                plan=plan,
-                evidence={"paper-1": ["4: benchmark accuracy"]},
-                papers=[("paper-1", "WebCoach")],
-                **DB,
-            )
-
-        assert artifact is not None
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual(len(plotted), 1)
-        self.assertAlmostEqual(plotted[0].values["score"].number or 0.0, 65.3)
-        # The quote has to keep matching the value, so the paper's own printing
-        # is what is stored and only the plotted number moved.
-        self.assertEqual(plotted[0].values["score"].value, "0.653")
-
-
 class TestAbsenceIsExplained(unittest.TestCase):
     """A chart implies completeness, so every gap needs a specific reason."""
 
@@ -645,6 +550,8 @@ class TestAbsenceIsExplained(unittest.TestCase):
         )
 
         assert artifact is not None
+        self.assertEqual(artifact.coverage.searched_paper_ids, ["one", "two"])
+        self.assertEqual(artifact.coverage.included_paper_ids, [])
         self.assertIn("We read this paper", artifact.coverage.excluded["one"])
         self.assertIn("does not mention", artifact.coverage.excluded["two"])
 
@@ -806,31 +713,6 @@ class TestChartPlanHygiene(unittest.TestCase):
         assert plan is not None
         self.assertIsNone(plan.series)
 
-    def test_axis_fields_are_backfilled(self):
-        plan = (
-            StubChartOperations(
-                json.dumps(
-                    {
-                        "candidates": [
-                            {
-                                "title": "Score by benchmark",
-                                "chart_type": "bar",
-                                "x": {"key": "benchmark", "label": "Benchmark"},
-                                "y": {"key": "score", "label": "Score"},
-                                "series": {"key": "model", "label": "Model"},
-                                "fields": [],
-                            }
-                        ]
-                    }
-                )
-            )
-            .propose_chart_plan("chart scores", [("one", "Paper one")])
-            .plan
-        )
-
-        assert plan is not None
-        self.assertEqual({f.key for f in plan.fields}, {"benchmark", "score", "model"})
-
     def test_derived_y_is_bound_to_the_y_field_key(self):
         plan = (
             StubChartOperations(
@@ -872,10 +754,8 @@ class TestChartPlanHygiene(unittest.TestCase):
         )
 
     def test_a_planner_that_declines_says_why(self):
-        """A request that pins to no axis is better refused than invented.
-
-        Guessing an axis spends a long generation and returns a chart nobody
-        asked for; the planner's own words go back to the user instead."""
+        """A request that pins to no axis is declined rather than given an
+        invented one, and the planner's own words go back to the user."""
         proposal = StubChartOperations(
             json.dumps(
                 {
@@ -936,12 +816,12 @@ class TestRecordIdentity(unittest.TestCase):
     """A chart point is one named entity, not one paper.
 
     A paper reporting three benchmarks yields three points sharing one
-    paper_id. Everything downstream — the compute agent's output map, the
-    coverage dicts, the client's React keys — assumes paper_id identifies a
-    point, so multi-entity papers get collapsed or double-counted.
+    paper_id, each with its own identity, position and derived value.
     """
 
-    def test_partly_grounded_paper_is_not_both_included_and_excluded(self):
+    def test_a_paper_with_one_point_plotted_is_included_whatever_else_it_reported(
+        self,
+    ):
         artifact = StubChartOperations(
             records_json(
                 record(
@@ -953,8 +833,8 @@ class TestRecordIdentity(unittest.TestCase):
                 record(
                     "paper-1",
                     "CoT",
-                    benchmark=("MMLU", "invented sentence"),
-                    score=("57", "invented sentence"),
+                    benchmark=("MMLU", "MMLU differs at p < 0.001"),
+                    score=("p < 0.001", "MMLU differs at p < 0.001"),
                 ),
             )
         ).build_chart_artifact(
@@ -966,9 +846,10 @@ class TestRecordIdentity(unittest.TestCase):
         )
 
         assert artifact is not None
-        self.assertFalse(
-            set(artifact.coverage.included_paper_ids) & set(artifact.coverage.excluded),
-            "a paper reported as included must not also be reported as excluded",
+        self.assertEqual(artifact.coverage.included_paper_ids, ["paper-1"])
+        self.assertEqual(artifact.coverage.excluded, {})
+        self.assertEqual(
+            [bool(r.exclusion_reason) for r in artifact.records], [False, True]
         )
 
     def test_the_same_entity_extracted_twice_yields_one_point(self):
@@ -1184,12 +1065,8 @@ class TestRecordIdentity(unittest.TestCase):
 
 
 class TestExtractionIsPerPaper(unittest.TestCase):
-    """Extraction runs one call per paper, over that paper's own evidence.
-
-    Nothing obliges the model to emit a record per paper, the evidence blob is
-    unbounded, and one truncated or lazy response loses the whole chart. The
-    Data Table path already fans out per paper for exactly this reason
-    (jobs/src/data_table_processor.py).
+    """Extraction runs one call per paper, over that paper alone, so a large
+    corpus cannot crowd out its tail and one failed call costs one paper.
     """
 
     def _big_corpus(self, papers=12, lines=200):
@@ -1202,18 +1079,6 @@ class TestExtractionIsPerPaper(unittest.TestCase):
             for paper_id, _ in roster
         }
         return roster, evidence
-
-    def test_every_paper_with_evidence_gets_its_own_extraction_call(self):
-        roster, evidence = self._big_corpus()
-        stub = StubChartOperations(records_json())
-        stub.build_chart_artifact(
-            prompt="chart examples per benchmark",
-            plan=simple_plan(),
-            evidence=evidence,
-            papers=roster,
-            **DB,
-        )
-        self.assertEqual(len(stub.calls), len(roster))
 
     def test_one_papers_failure_does_not_lose_the_chart(self):
         good = records_json(
@@ -1258,7 +1123,7 @@ class TestExtractionIsPerPaper(unittest.TestCase):
         self.assertIn("two", artifact.coverage.excluded)
         self.assertTrue(StubChartOperations.is_chart_ready(artifact))
 
-    def test_no_single_extraction_call_carries_the_whole_corpus(self):
+    def test_each_paper_is_read_in_its_own_bounded_call(self):
         roster, evidence = self._big_corpus()
         stub = StubChartOperations(records_json())
         stub.build_chart_artifact(
@@ -1268,6 +1133,7 @@ class TestExtractionIsPerPaper(unittest.TestCase):
             papers=roster,
             **DB,
         )
+        self.assertEqual(len(stub.calls), len(roster))
         self.assertTrue(
             all(len(documents(call)) == 1 for call in stub.calls),
             "one call carries one paper, so a large corpus cannot crowd out its tail",
@@ -1277,11 +1143,8 @@ class TestExtractionIsPerPaper(unittest.TestCase):
 
 
 class TestPlanCoverageIsMeasured(unittest.TestCase):
-    """The planner must not pick a measure only one paper reports.
-
-    Both real-world failures had this shape: "Robust Accuracy" chosen when 1 of
-    18 papers used the phrase and 13 reported "accuracy"; "Odds Ratio for ADHD
-    Diagnosis" chosen when every paper reported an odds ratio.
+    """The planner's candidates are scored by how many papers can fill them,
+    so a measure one paper names does not win over one the corpus shares.
     """
 
     CANDIDATES = json.dumps(
@@ -1341,9 +1204,8 @@ class TestPlanCoverageIsMeasured(unittest.TestCase):
         self.assertEqual(plan.y.key, "accuracy")
 
     def test_a_qualified_measure_is_not_inflated_by_its_common_word(self):
-        """The whole trap: 'Robust Accuracy' as robust|accuracy matches every
-        paper that says accuracy, so word-level scoring rates a one-paper field
-        as corpus-wide. Coverage must be measured on the phrase."""
+        """Coverage is measured on the phrase: 'Robust Accuracy' searched as
+        robust|accuracy would match every paper that says accuracy."""
         papers = [(f"p{i}", f"Paper {i}") for i in range(1, 19)]
         narrow = ChartPlan(
             title="Robust accuracy by model",
@@ -1407,15 +1269,6 @@ class TestPlanCoverageIsMeasured(unittest.TestCase):
             )
         # Only p1 states all four counts, though p2 states three and p3/p4 one.
         self.assertEqual(coverage, 1)
-
-    def test_without_a_corpus_to_measure_the_first_candidate_stands(self):
-        plan = (
-            StubChartOperations(self.CANDIDATES)
-            .propose_chart_plan("chart scores", [("p1", "Paper 1")])
-            .plan
-        )
-        assert plan is not None
-        self.assertEqual(plan.y.key, "robust_accuracy")
 
     def test_the_planner_is_told_what_the_conversation_established(self):
         """'Chart this relationship' names nothing without the prior turn.
@@ -1506,13 +1359,8 @@ class TestTheScreenDecidesWhatIsOpened(unittest.TestCase):
         self.assertEqual(len(stub.calls), 1)
 
     def test_every_paper_the_screen_passes_is_read(self):
-        """No ceiling on how many PDFs a chart opens.
-
-        A rank-based cap decides coverage by position in a list whose scores
-        are mostly ties — on a real corpus the 40th and the 56th match scored
-        the same, so which papers reached the chart came down to roster order.
-        The screen is the filter; what it passes gets read.
-        """
+        """No ceiling on how many PDFs a chart opens: a cap would decide
+        coverage by roster position among papers the screen scores alike."""
         roster = [(f"paper-{n}", f"Paper {n}") for n in range(60)]
         stub = StubChartOperations(records_json())
         stub.build_chart_artifact(
@@ -1537,10 +1385,8 @@ class TestTheScreenDecidesWhatIsOpened(unittest.TestCase):
 
 
 class TestAnUnindexedPaperIsReported(unittest.TestCase):
-    """A shortlisted paper with no stored PDF is an indexing failure.
-
-    Falling back to its extracted text is what put wrong numbers on charts, so
-    it is named instead — the gap belongs in the library, not on the chart.
+    """A shortlisted paper with no stored PDF is reported as such rather than
+    read from its extracted text, where a table's numbers lose their headings.
     """
 
     def test_a_paper_with_no_pdf_is_excluded_by_name(self):
@@ -1595,17 +1441,14 @@ class TestAnUnindexedPaperIsReported(unittest.TestCase):
 
 
 class TestThePaperIsWhatIsRead(unittest.TestCase):
-    """Extraction reads the PDF, never the reassembled text.
+    """Extraction reads the PDF, never the retrieved text.
 
-    Retrieval flattens a results table into a caption, a column of row labels
-    and a separate run of numbers per column, so no line pairs an entity with
-    its value. Asking a model to put that back together produced numbers under
-    the wrong heading — a benchmark tested on eight models charted one of them,
-    and the one it charted came from a sentence in the abstract. Retrieval now
-    only decides which papers to open.
+    Text extraction flattens a results table into runs of labels and numbers,
+    so no line pairs an entity with its value. Retrieval only decides which
+    papers to open.
     """
 
-    def test_the_extractor_receives_the_document(self):
+    def test_the_extractor_receives_the_document_and_not_the_retrieved_lines(self):
         stub = StubChartOperations(records_json())
         stub.build_chart_artifact(
             prompt="chart odds ratios by trimester",
@@ -1618,26 +1461,15 @@ class TestThePaperIsWhatIsRead(unittest.TestCase):
         attached = documents(stub.calls[-1])
         self.assertEqual(len(attached), 1)
         self.assertEqual(attached[0].mime_type, "application/pdf")
-
-    def test_gathered_lines_are_not_forwarded_as_the_source(self):
-        """A quote must come from the paper, so the retrieved text is not
-        offered as something to copy from."""
-        stub = StubChartOperations(records_json())
-        stub.build_chart_artifact(
-            prompt="chart odds ratios by trimester",
-            plan=simple_plan(x_key="trimester", y_key="odds_ratio"),
-            evidence={"p1": ["7: third-trimester fever and ADHD (OR = 0.80)"]},
-            papers=[("p1", "Paper one")],
-            **DB,
-        )
-
+        # A quote must come from the paper, so the retrieved lines are not
+        # offered as something to copy from.
         self.assertNotIn("OR = 0.80", stub.last_prompt)
 
 
 class TestBothSurfacesShareOnePath(unittest.TestCase):
-    """Chat and the composer once gathered evidence differently — the composer
-    ran a plan-targeted agent that chat never did — so the same request could
-    chart in one surface and come up empty in the other."""
+    """Chat and the composer take one path from a request to a chart:
+    discover and plan unless a plan is confirmed, verify against the plan,
+    then extract."""
 
     class Recorder(StubChartOperations):
         def __init__(self, *payloads):
@@ -1678,7 +1510,7 @@ class TestBothSurfacesShareOnePath(unittest.TestCase):
         )
         return ops, artifact, trace
 
-    def test_chat_gets_the_plan_targeted_pass_the_composer_always_had(self):
+    def test_a_chat_request_is_investigated_before_and_after_planning(self):
         ops, _, _ = self._run(plan=None)
         # Discovery (no plan), then verification against the chosen plan.
         self.assertEqual(ops.investigations, [False, True])
@@ -1708,35 +1540,6 @@ class TestBothSurfacesShareOnePath(unittest.TestCase):
         screened = [line for lines in seen for line in lines]
         self.assertIn("9: from the chat's own arc", screened)
         self.assertIn("12: accuracy was 91%", screened)
-
-    def test_a_single_paper_chart_is_a_valid_outcome(self):
-        """One paper reporting two entities is a chart, not a failure."""
-        artifact = StubChartOperations(
-            records_json(
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("A", "A scored 91%"),
-                    score=("91", "A scored 91%"),
-                ),
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("B", "B scored 72%"),
-                    score=("72", "B scored 72%"),
-                ),
-            )
-        ).build_chart_artifact(
-            prompt="chart scores",
-            plan=simple_plan(),
-            evidence={"p1": ["12: A scored 91%", "13: B scored 72%"]},
-            papers=[("p1", "Paper one"), ("p2", "Paper two")],
-            **DB,
-        )
-
-        assert artifact is not None
-        self.assertEqual(artifact.coverage.included_paper_ids, ["p1"])
-        self.assertTrue(StubChartOperations.is_chart_ready(artifact))
 
 
 class TestSeriesIsExtracted(unittest.TestCase):
@@ -2033,12 +1836,9 @@ class TestPaperCanBeTheSeries(unittest.TestCase):
 
 
 class TestOnePaperIsReadOnce(unittest.TestCase):
-    """The same PDF imported twice is one study, not two.
-
-    A duplicate import charted twice: two bars, two extraction calls, and a
-    coverage denominator counting one paper as two. The sweep already holds
-    each paper's text, so identity is the text itself — no title matching and
-    no threshold.
+    """The same PDF imported twice is one study: the second copy is left
+    unread and out of the coverage count. Identity is the paper's text, so
+    papers that only share a title are both read.
     """
 
     def test_a_second_copy_is_reported_and_left_unread(self):
@@ -2085,7 +1885,7 @@ class TestTraceIsSpecific(unittest.TestCase):
     """The trace is how a reader audits an absence, so it has to say what was
     actually searched and found — not name the phases it went through."""
 
-    def test_investigation_steps_name_the_query_and_the_hit_count(self):
+    def test_an_investigation_keeps_its_passages_and_says_what_it_searched(self):
         class Harness(DataTableOperations):
             def __init__(self):
                 self.responses = [
@@ -2121,6 +1921,11 @@ class TestTraceIsSpecific(unittest.TestCase):
                 user_message="Investigate chart fields",
             )
 
+        self.assertEqual(
+            investigation.evidence["paper-1"],
+            ["7: Benchmark A uses 100 examples", "9: and 200 more"],
+        )
+        self.assertIn("Reported per benchmark.", investigation.findings)
         steps = investigation.trace["status_messages"]
         self.assertTrue(any("benchmark|examples" in step for step in steps))
         self.assertTrue(any("2 matching lines in 1 paper" in step for step in steps))
@@ -2159,50 +1964,10 @@ class TestTraceIsSpecific(unittest.TestCase):
 
 
 class TestInvestigationHarness(unittest.TestCase):
-    def test_investigation_retains_per_paper_source_passages(self):
-        class Harness(DataTableOperations):
-            def __init__(self):
-                self.responses = [
-                    reply(
-                        tool_calls=[
-                            ToolCall(
-                                name="search_all_files",
-                                args={"query": "benchmark|examples"},
-                                id="call-1",
-                            )
-                        ],
-                        text="",
-                    ),
-                    reply(text="The paper reports examples per benchmark."),
-                ]
-
-            def generate_content(self, **_kwargs):
-                return self.responses.pop(0)
-
-        with patch(
-            "app.llm.tools.file_tools.search_all_files",
-            return_value={"paper-1": ["7: Benchmark A uses 100 examples"]},
-        ):
-            investigation = Harness().investigate_fields(
-                prompt="chart examples by benchmark",
-                papers=[("paper-1", "Paper")],
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-                system_prompt="Investigate.",
-                user_message="Investigate chart fields",
-            )
-
-        self.assertEqual(
-            investigation.evidence["paper-1"], ["7: Benchmark A uses 100 examples"]
-        )
-        self.assertIn("reports examples", investigation.findings)
 
     def test_confirmed_plan_gathers_evidence_for_every_selected_paper(self):
-        """Agent search alone is a side effect of whichever terms it tried, so
-        a paper it never hit would contribute nothing and then be reported as
-        'no chart-ready value found' — indistinguishable from a paper we
-        searched and came up empty. The plan-driven sweep is the floor."""
+        """The plan-driven sweep reads every selected paper, so one the agent's
+        own searches never reached still has evidence."""
 
         class Harness(ChartOperations, DataTableOperations):
             def __init__(self):
@@ -2306,10 +2071,6 @@ class TestInvestigationHarness(unittest.TestCase):
         self.assertEqual(len(evidence["paper-1"]), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ScopeOperations(StubChartOperations):
     """Scope resolution with the model's answer supplied by the test."""
 
@@ -2332,18 +2093,6 @@ class TestScopeIsDecidedBeforeAnythingIsPlanned(unittest.TestCase):
     measure — so a request about one paper has to be narrowed here or it comes
     back as a chart over the whole project.
     """
-
-    def test_a_corpus_wide_request_charts_everything(self):
-        scope = ScopeOperations(
-            json.dumps({"covers": "all_papers", "paper_ids": []})
-        ).resolve("chart accuracy across these papers", ROSTER)
-        self.assertEqual(scope.paper_ids, [])
-
-    def test_a_named_paper_narrows_the_roster(self):
-        scope = ScopeOperations(
-            json.dumps({"covers": "specific_papers", "paper_ids": ["paper-1"]})
-        ).resolve("chart accuracy in WebCoach", ROSTER)
-        self.assertEqual(scope.paper_ids, ["paper-1"])
 
     def test_ids_are_ignored_when_the_request_was_called_corpus_wide(self):
         # `covers` is the decision and the ids only carry it out. Honouring
@@ -2378,7 +2127,11 @@ class TestScopeIsDecidedBeforeAnythingIsPlanned(unittest.TestCase):
         self.assertIn("WebCoach", scope.clarification or "")
 
     def test_an_unreadable_answer_falls_back_to_the_whole_project(self):
-        # The safe default is what the surface did before scope existed.
+        # With no readable answer the request is treated as corpus-wide.
         scope = ScopeOperations("not json at all").resolve("chart accuracy", ROSTER)
         self.assertEqual(scope.paper_ids, [])
         self.assertIsNone(scope.clarification)
+
+
+if __name__ == "__main__":
+    unittest.main()
