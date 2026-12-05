@@ -178,6 +178,10 @@ def run_create_chart_artifact(
                 len(scope.paper_ids),
             )
         selected = list(scope.paper_ids)
+    if not selected and restrict_to_paper_ids is not None:
+        # An empty list means the whole project to the job, so a turn scoped
+        # to mentioned papers names them.
+        selected = [paper_id for paper_id, _ in available]
 
     job = chart_job_crud.create(
         db,

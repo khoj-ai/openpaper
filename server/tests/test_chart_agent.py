@@ -167,17 +167,26 @@ class TestNothingStartsWithoutAnAnswer(unittest.TestCase):
 
 
 class TestMentionScopingIsAHardLimit(unittest.TestCase):
-    def test_the_guard_never_sees_papers_the_turn_excluded(self):
-        # @-mention scoping is enforced before scope is resolved, so a paper
-        # the user put out of reach cannot be reintroduced by either decision.
+    def test_a_scoped_turn_charts_only_its_papers(self):
+        # Neither decision can reach past the @-mentioned papers: the guard is
+        # never shown the rest, and the job names the mentioned papers rather
+        # than the empty list that means the whole project.
         _, jobs, planner = call_tool(
             ChartScope(covers="all_papers"),
             paper_ids=["paper-2"],
-            restrict=["paper-1"],
+            restrict=["paper-1", "paper-3"],
         )
 
-        self.assertEqual(planner.rosters, [["paper-1"]])
-        self.assertEqual(jobs.kwargs["paper_ids"], [])
+        self.assertEqual(planner.rosters, [["paper-1", "paper-3"]])
+        self.assertEqual(jobs.kwargs["paper_ids"], ["paper-1", "paper-3"])
+
+    def test_the_guard_still_narrows_within_the_mentioned_papers(self):
+        _, jobs, _ = call_tool(
+            ChartScope(covers="specific_papers", paper_ids=["paper-3"]),
+            restrict=["paper-1", "paper-3"],
+        )
+
+        self.assertEqual(jobs.kwargs["paper_ids"], ["paper-3"])
 
 
 class TestWhatTheModelIsToldBack(unittest.TestCase):
