@@ -2,6 +2,7 @@
 Webhook handlers for PDF processing service integration.
 """
 
+import hmac
 import logging
 import os
 import uuid
@@ -1075,7 +1076,8 @@ async def trigger_zotero_sync_all(
     """
     Internal endpoint called by the Celery Beat periodic task to sync new Zotero
     annotations for all users whose items haven't been synced in the past 24 hours.
-    Auth: shared secret via Authorization header (JOBS_INTERNAL_SECRET env var).
+    Auth: `Authorization: Bearer <JOBS_INTERNAL_SECRET>`. Refused while the
+    secret is unset.
 
     Dispatch-and-return: syncing every due user can take minutes — far past the
     load balancer's timeout — so the response only reports how many users were
@@ -1083,7 +1085,10 @@ async def trigger_zotero_sync_all(
     (per-user errors, final summary) are logged here on the server.
     """
     secret = os.getenv("JOBS_INTERNAL_SECRET", "")
-    if secret and request.headers.get("Authorization") != f"Bearer {secret}":
+    presented = request.headers.get("Authorization", "")
+    if not secret or not hmac.compare_digest(
+        presented.encode(), f"Bearer {secret}".encode()
+    ):
         raise HTTPException(status_code=403, detail="Forbidden")
 
     threshold_seconds = int(

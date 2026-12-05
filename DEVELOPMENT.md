@@ -24,7 +24,7 @@ Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node.js + Yarn, PostgreSQL, 
 | `jobs/.env`         | Same broker, S3, and LLM keys as server           |
 | `client/.env.local` | `NEXT_PUBLIC_API_URL=http://localhost:8000`       |
 
-**Must match across server and jobs:** `CELERY_BROKER_URL`, S3/AWS bucket vars, `JOBS_INTERNAL_SECRET` (Zotero auto-sync). Server needs `CELERY_API_URL=http://localhost:8001`. `WEBHOOK_BASE_URL=http://localhost:8000` is needed by **both**: the server builds the callback URL it hands to each Celery task, and jobs uses it for the periodic Zotero sync. Unset on the server, paper ingestion silently never completes — the worker finishes extraction, then fails the callback.
+**Must match across server and jobs:** `CELERY_BROKER_URL`, S3/AWS bucket vars, `JOBS_INTERNAL_SECRET` (required for the periodic Zotero sync). Server needs `CELERY_API_URL=http://localhost:8001`. `WEBHOOK_BASE_URL=http://localhost:8000` is needed by **both**: the server builds the callback URL it hands to each Celery task, and jobs uses it for the periodic Zotero sync. Unset on the server, paper ingestion silently never completes — the worker finishes extraction, then fails the callback.
 
 ### Required for a minimal local stack
 

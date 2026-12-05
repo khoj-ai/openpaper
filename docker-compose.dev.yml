@@ -26,6 +26,8 @@ x-jobs-service: &jobs-service
     CELERY_RESULT_BACKEND: redis://redis:6379/0
     # Webhooks land on the server over the compose network, not the host port.
     WEBHOOK_BASE_URL: http://server:8000
+    # Must match the server's, which refuses the Zotero sync without it.
+    JOBS_INTERNAL_SECRET: openpaper-dev-internal
     LANGFUSE_TRACING_ENVIRONMENT: local-docker
   volumes:
     # Only the source dirs are mounted, not ./jobs itself. Mounting the whole
@@ -123,6 +125,7 @@ services:
       # has to be the compose-network address, never the host-published port —
       # localhost inside the worker container is the worker itself.
       WEBHOOK_BASE_URL: http://server:8000
+      JOBS_INTERNAL_SECRET: openpaper-dev-internal
       # CORS allows exactly one origin, so this must be the *host-published*
       # client port — it is compared against the browser's Origin header.
       CLIENT_DOMAIN: http://${DEV_HOST:-127.0.0.1}:${CLIENT_PORT:-3100}

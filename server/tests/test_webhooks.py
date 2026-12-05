@@ -4,13 +4,15 @@ and the database real.
 The worker reports each upload it processed to the paper-processing webhook.
 Celery can deliver a task twice, so the same job may be reported twice, by
 workers that disagree on how it went; and the report may say the worker
-failed, or carry less than a paper needs.
+failed, or carry less than a paper needs. The periodic Zotero sync is
+started by a call only the jobs service may make.
 """
 
+import os
 import secrets
 import unittest
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from app.api import webhook_api
 from app.database.database import engine
@@ -241,6 +243,40 @@ class TestPaperProcessingWebhook(DatabaseTestCase):
         self.db.query(ProjectRole).filter_by(project_id=project_id).delete()
         self.db.query(Project).filter_by(id=project_id).delete()
         self.db.commit()
+
+
+class TestPeriodicZoteroSyncAuth(DatabaseTestCase):
+    """Only a caller presenting JOBS_INTERNAL_SECRET may start a sync of every
+    connected library."""
+
+    def trigger(
+        self, configured: str | None, presented: str | None
+    ) -> tuple[int, bool]:
+        """Call the endpoint. Returns its status and whether a sync started."""
+        headers = {"Authorization": presented} if presented is not None else {}
+        with patch.dict(os.environ), patch.object(
+            webhook_api, "_run_zotero_sync_all", new_callable=AsyncMock
+        ) as sync:
+            os.environ.pop("JOBS_INTERNAL_SECRET", None)
+            if configured:
+                os.environ["JOBS_INTERNAL_SECRET"] = configured
+            response = TestClient(app).post(
+                "/api/webhooks/internal/zotero-sync-all", headers=headers
+            )
+        return response.status_code, sync.called
+
+    def test_the_shared_secret_starts_a_sync(self) -> None:
+        self.assertEqual(self.trigger("s3cret", "Bearer s3cret"), (200, True))
+
+    def test_any_other_caller_is_refused(self) -> None:
+        for presented in (None, "", "Bearer ", "Bearer wrong", "s3cret"):
+            with self.subTest(presented=presented):
+                self.assertEqual(self.trigger("s3cret", presented), (403, False))
+
+    def test_no_caller_is_trusted_while_no_secret_is_configured(self) -> None:
+        for presented in (None, "", "Bearer ", "Bearer None"):
+            with self.subTest(presented=presented):
+                self.assertEqual(self.trigger(None, presented), (403, False))
 
 
 if __name__ == "__main__":
