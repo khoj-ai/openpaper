@@ -2,12 +2,14 @@
 
 An answer ends in an evidence block: a marker per citation, then the passage
 it quotes. The block is split from the prose as it streams and parsed into
-references.
+references, and a reference that quotes a summary of compacted evidence is
+resolved back to the passages the summary stands for.
 """
 
 import unittest
 
 from app.llm.citation_handler import AnswerStream, CitationHandler
+from app.schemas.message import CitationIndex, OriginalSnippet
 
 PAPER_A = "0b5c7a52-6f0e-4b53-9a43-1f0c2a6f6f01"
 PAPER_B = "7d0e9f1c-93a4-4c1e-8f57-52d0f9b1a902"
@@ -117,6 +119,55 @@ class AnswerStreamTest(unittest.TestCase):
                 {"type": "references", "content": {"citations": CITATIONS}},
             ],
         )
+
+
+class CompactedCitationTest(unittest.TestCase):
+    """The answer saw summaries, so it quotes summaries. The client can only
+    find a paper's own words in its PDF."""
+
+    def setUp(self):
+        self.index = CitationIndex(
+            index={
+                f"{PAPER_A}:0": OriginalSnippet(
+                    paper_id=PAPER_A, text="Accuracy rose from 71% to 89% with size."
+                ),
+                f"{PAPER_A}:1": OriginalSnippet(
+                    paper_id=PAPER_A, text="Each doubling of parameters added 3 points."
+                ),
+                f"{PAPER_B}:0": OriginalSnippet(
+                    paper_id=PAPER_B, text="Training cost grew superlinearly."
+                ),
+            }
+        )
+
+    def resolve(self, paper_id: str, reference: str) -> str:
+        (resolved,) = CitationHandler.resolve_compacted_citations(
+            [{"key": 1, "paper_id": paper_id, "reference": reference}], self.index
+        )
+        self.assertEqual((resolved["key"], resolved["paper_id"]), (1, paper_id))
+        return resolved["reference"]
+
+    def test_summary_markers_resolve_to_that_papers_passages(self):
+        # Both papers have a snippet 0; the citation's paper picks between them.
+        self.assertEqual(
+            self.resolve(PAPER_B, '"Cost outpaced size [@0]."'),
+            "Training cost grew superlinearly.",
+        )
+        self.assertEqual(
+            self.resolve(PAPER_A, '"Accuracy improved [@0], steadily [@1] [@0]."'),
+            "Accuracy rose from 71% to 89% with size. [...] "
+            "Each doubling of parameters added 3 points.",
+        )
+
+    def test_a_quote_without_markers_resolves_to_the_passage_it_overlaps(self):
+        self.assertEqual(
+            self.resolve(PAPER_A, '"each doubling of parameters helped"'),
+            "Each doubling of parameters added 3 points.",
+        )
+
+    def test_a_quote_matching_nothing_is_kept_as_written(self):
+        for reference in ('"An unrelated claim [@7]."', '"Nothing alike."'):
+            self.assertEqual(self.resolve(PAPER_A, reference), reference)
 
 
 if __name__ == "__main__":
