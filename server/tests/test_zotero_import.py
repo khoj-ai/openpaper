@@ -25,6 +25,7 @@ from app.services.zotero_import import (
     apply_zotero_annotations,
     auto_import_new_papers,
     import_batch,
+    sync_batch,
 )
 from tests.zotero_fake import PAGE_TEXT, ZoteroTestCase, article, highlight, pdf
 
@@ -261,7 +262,11 @@ class TestImportOnce(ImportTestCase):
     async def test_two_items_for_one_doi_in_a_batch_become_one_paper(self) -> None:
         user = self.connected_user()
         for key in ("ITEM1", "ITEM2"):
-            self.zotero.add(article(key, DOI="10.1234/attention"), file=pdf())
+            self.zotero.add(
+                article(key, DOI="10.1234/attention"),
+                file=pdf(),
+                annotations=(highlight(f"{key}-ANN", QUOTE),),
+            )
 
         result = await import_batch(self.db, user=user, item_keys=["ITEM1", "ITEM2"])
 
@@ -272,6 +277,17 @@ class TestImportOnce(ImportTestCase):
         second = self.record(user, "ITEM2")
         self.assertEqual(
             (second.status, second.paper_id), (ZoteroImportStatus.COMPLETED, paper.id)
+        )
+
+        # The second item's annotations wait for the worker's text of the
+        # paper, and come in with the sync after it.
+        paper.raw_content = PAGE_TEXT
+        paper.page_offset_map = {"1": [0, len(PAGE_TEXT)]}
+        self.db.commit()
+        await sync_batch(self.db, user=user)
+
+        self.assertEqual(
+            [h.zotero_annotation_key for h in self.highlights(paper)], ["ITEM2-ANN"]
         )
 
     async def test_items_sharing_only_a_title_are_both_imported(self) -> None:

@@ -648,10 +648,14 @@ async def _link_zotero_item_to_existing_paper(
         status=ZoteroImportStatus.COMPLETED,
     )
 
+    # Annotations are placed by their text, which a paper still being
+    # processed doesn't have yet. Its link is syncable, so the next sync
+    # brings them in.
     if (
         import_source == ZoteroImportSource.PDF_ATTACHMENT
         and attachment_key
         and annotations
+        and paper.raw_content
     ):
         await asyncio.to_thread(
             _sync_item, db, client=client, import_row=import_row, user=user
