@@ -23,7 +23,7 @@ things keep it bounded:
 
 There is no local execution path, so the sandbox credential is checked when
 this module is imported rather than when a conversion is attempted. If the
-sandbox is reachable but a run fails, the values needing conversion are
+sandbox cannot be reached, or a run fails, the values needing conversion are
 excluded and the chart draws from the rest.
 """
 
@@ -160,19 +160,34 @@ def run_unit_conversions(
         return {}, {}
 
     payload = [request._asdict() for request in requests]
-    sandbox = Sandbox.create(api_key=E2B_API_KEY, timeout=120)
     try:
-        sandbox.files.write(CONVERSIONS_PATH, json.dumps(payload))
-        execution = sandbox.run_code(HARNESS, timeout=60)
-        stdout = "".join(execution.logs.stdout)
-        if execution.error:
-            raise ConversionError(f"{execution.error.name}: {execution.error.value}")
+        sandbox = Sandbox.create(api_key=E2B_API_KEY, timeout=120)
         try:
-            raw = json.loads(sandbox.files.read(CONVERTED_PATH))
-        except Exception as exc:
-            raise ConversionError(f"the conversion run wrote no results: {exc}")
-    finally:
-        sandbox.kill()
+            sandbox.files.write(CONVERSIONS_PATH, json.dumps(payload))
+            execution = sandbox.run_code(HARNESS, timeout=60)
+            stdout = "".join(execution.logs.stdout)
+            if execution.error:
+                raise ConversionError(
+                    f"{execution.error.name}: {execution.error.value}"
+                )
+            try:
+                raw = json.loads(sandbox.files.read(CONVERTED_PATH))
+            except Exception as exc:
+                raise ConversionError(f"the conversion run wrote no results: {exc}")
+        finally:
+            try:
+                sandbox.kill()
+            except Exception:
+                # The run is over, and the sandbox expires on its own.
+                logger.warning(
+                    "Could not shut down the conversion sandbox", exc_info=True
+                )
+    except ConversionError:
+        raise
+    except Exception as exc:
+        # The sandbox could not be started, or was lost during the run.
+        logger.warning("Unit conversion sandbox failed", exc_info=True)
+        raise ConversionError(f"the sandbox run failed: {exc}") from exc
 
     results: dict[str, ConversionResult] = {}
     for request in requests:

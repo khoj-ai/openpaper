@@ -12,20 +12,15 @@ locally (see tests/sandbox.py).
 
 import json
 import unittest
-from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import e2b
 from app.database.crud.paper_crud import paper_crud
 from app.database.models import Paper, Project, ProjectPaper, ProjectRole, ProjectRoles
 from app.helpers.compute_agent import OUTPUT_PATH, TABLE_PATH
 from app.helpers.s3 import s3_service
-from app.helpers.unit_conversion import (
-    HARNESS,
-    ConversionError,
-    is_identity,
-    shape_error,
-)
+from app.helpers.unit_conversion import HARNESS, is_identity, shape_error
 from app.llm.chart_operations import ChartOperations
 from app.llm.chart_operations.quantities import parse_quantity
 from app.llm.provider import LLMResponse
@@ -33,7 +28,7 @@ from app.schemas.chart import ChartCalculation, ChartField, ChartPlan
 from app.schemas.responses import ToolCall
 from app.schemas.user import CurrentUser
 from tests.db import DatabaseTestCase
-from tests.sandbox import local_sandbox, script_writer
+from tests.sandbox import LocalSandbox, local_sandbox, script_writer
 
 
 def reply(text: str = "", tool_calls: list[ToolCall] | None = None) -> LLMResponse:
@@ -366,16 +361,9 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
     tests/sandbox.py), so each lambda is evaluated the way it is in production.
     """
 
-    def _artifact(self, plan, *values, convert=None):
+    def _artifact(self, plan, *values, unreachable=None):
         """The chart of one study per stated value, and the sandboxes it took."""
-        with local_sandbox() as sandboxes, (
-            patch(
-                "app.llm.chart_operations.extraction.run_unit_conversions",
-                side_effect=convert,
-            )
-            if convert
-            else nullcontext()
-        ):
+        with local_sandbox(unreachable) as sandboxes:
             artifact = StubChartOperations(
                 records_json(
                     *(
@@ -498,24 +486,34 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
             [False, True, True, True],
         )
 
-    def test_no_sandbox_excludes_the_points_rather_than_plotting_them_raw(self):
+    def test_an_unreachable_sandbox_excludes_the_points_that_needed_it(self):
         """A value left in milliseconds on an axis of seconds would be a bar
-        a thousand times too long."""
-
-        def unavailable(_requests):
-            raise ConversionError("no E2B key")
-
+        a thousand times too long, so it is left off; the rest still chart."""
         artifact, _ = self._artifact(
             self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
-            convert=unavailable,
+            unreachable=e2b.RateLimitException("too many sandboxes"),
         )
 
         self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
-        self.assertTrue(
-            any("could not be" in w for w in artifact.warnings), artifact.warnings
-        )
+        self.assertIn("could not be run", artifact.coverage.excluded["paper-1"])
+        (warning,) = artifact.warnings
+        self.assertIn("too many sandboxes", warning)
+
+    def test_a_sandbox_that_fails_to_shut_down_keeps_what_it_converted(self):
+        def kill_then_fail(sandbox):
+            shut_down(sandbox)
+            raise e2b.TimeoutException("the sandbox was already gone")
+
+        shut_down = LocalSandbox.kill
+        with patch.object(LocalSandbox, "kill", kill_then_fail):
+            artifact, _ = self._artifact(
+                self._plan("Latency", "s"),
+                ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
+            )
+
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
 
     def test_what_ran_is_kept_for_review(self):
         artifact, _ = self._artifact(
