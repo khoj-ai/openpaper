@@ -165,7 +165,8 @@ async def stream_with_retry(
     idle_timeout: float = STREAM_IDLE_TIMEOUT_SECONDS,
 ) -> AsyncIterator[Any]:
     """Iterate an upstream LLM stream, re-issuing the whole request if the
-    connection drops mid-body.
+    connection drops mid-body, or the provider fails it in a way another
+    attempt could clear (see is_provider_outage).
 
     `open_stream` is an awaitable factory returning a fresh async iterator, so
     each attempt is a brand new HTTP request. Chunks are passed through
@@ -224,7 +225,12 @@ async def stream_with_retry(
             await asyncio.sleep(retry_delay(attempt, delay))
             if emitted:
                 yield STREAM_RESTART
-        except RETRYABLE_STREAM_FAILURES as e:
+        except Exception as e:
+            # Besides a stream that dropped or came back empty, this is a
+            # provider that is overloaded or rate-limiting, which turns the
+            # request away before any of it streams.
+            if not is_provider_outage(e):
+                raise
             if attempt >= max_retries:
                 logger.error(
                     f"{description}: stream failed after {max_retries} retries: "

@@ -446,7 +446,36 @@ class ClaudeRequestTest(AdapterTestCase):
         self.assertEqual(len(claude_api.requests), 1)
 
 
-class DroppedConnectionTest(AdapterTestCase):
+class ResentStreamTest(AdapterTestCase):
+    """What gets an answer stream sent again to the same model."""
+
+    async def test_an_overloaded_provider_is_asked_once_more(self):
+        """A provider that is overloaded or rate-limiting turns the request
+        away before any of it streams, each SDK with an error of its own."""
+        cases: Dict[str, tuple] = {
+            "gemini": (gemini_provider, 429, sse(gemini({"text": "91%."}))),
+            "claude": (
+                claude_provider,
+                529,
+                sse(*claude_events({"type": "text", "text": "91%."})),
+            ),
+            "openai": (
+                openai_provider,
+                503,
+                sse(delta("91%."), completed(message("91%."))),
+            ),
+        }
+        for name, (make_provider, status, stream) in cases.items():
+            with self.subTest(provider=name):
+                api = FakeAPI(status, stream)
+
+                chunks = await collect(
+                    make_provider(api).send_message_stream("m", "q", [], "s")
+                )
+
+                self.assertEqual("".join(c.text for c in chunks), "91%.")
+                self.assertEqual(len(api.requests), 2)
+
     async def test_an_answer_cut_off_mid_stream_is_sent_again(self):
         """Each SDK reports a connection that dies mid-body in its own way.
         All of them count as the stream dropping: the request is sent again,
