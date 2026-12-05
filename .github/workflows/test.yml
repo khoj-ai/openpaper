@@ -70,3 +70,30 @@ jobs:
 
           - name: Run tests
             run: uv run python -m unittest discover -s tests
+
+    jobs:
+      name: Jobs tests
+      runs-on: ubuntu-latest
+      defaults:
+          run:
+              working-directory: jobs
+      env:
+          # Presence-only, as for the server: the suite fakes the model and S3.
+          GOOGLE_API_KEY: ci-placeholder
+          LLM_FAST_MODELS: gemini:ci-placeholder
+      steps:
+          - name: Checkout code
+            uses: actions/checkout@v7
+
+          - name: Install uv
+            uses: astral-sh/setup-uv@v10.0.1
+            with:
+                working-directory: jobs
+                # Matches jobs/Dockerfile; pyproject only floors at 3.12.
+                python-version: "3.12"
+
+          - name: Install dependencies
+            run: uv sync --locked
+
+          - name: Run tests
+            run: uv run python -m unittest discover -s tests

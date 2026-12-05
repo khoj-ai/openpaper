@@ -187,6 +187,14 @@ Optionally, start Flower to monitor Celery jobs:
 ```
 Access the Flower dashboard at `http://localhost:5555`.
 
+### Tests
+
+Tests live in `tests/` and use `unittest`. They build real PDFs and fake the model and S3, so they need no services or keys:
+
+```bash
+GOOGLE_API_KEY=placeholder LLM_FAST_MODELS=gemini:placeholder uv run python -m unittest discover -s tests
+```
+
 ## Future Development
 
 The Jobs Service is designed to be extensible. In the future, we plan to add more asynchronous tasks, such as:
