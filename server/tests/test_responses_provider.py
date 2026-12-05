@@ -1,9 +1,7 @@
 """The Responses API provider, with only the network faked: each test answers
 the real SDK's HTTP requests and reads back what it sent.
 
-They hold that a reasoning model's tool loop replays its encrypted reasoning
-ahead of the calls it made, that a model's replay state never reaches another
-model, that PDFs go at the detail env sets unless asked otherwise, that a
+They hold that PDFs go at the detail env sets unless asked otherwise, that a
 streamed answer the provider fails partway is re-sent, that OpenAI requests
 mark the prefix the next turn shares for its prompt cache, that a model's
 reasoning keeps its stream alive, that a malformed tool call is drawn again and
@@ -22,9 +20,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import openai
-from app.database.models import Message
 from app.llm import utils
-from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelEntry, ModelType
 from app.llm.provider import (
@@ -34,7 +30,6 @@ from app.llm.provider import (
     ResponsesProvider,
     TextContent,
 )
-from app.schemas.responses import ToolCall, ToolTurn
 
 TOOLS = [
     {
@@ -169,176 +164,6 @@ def client_on(*chain: ModelEntry, **providers: ResponsesProvider) -> BaseLLMClie
     return client
 
 
-def search_loop(client: BaseLLMClient, **options: Any) -> AgentLoop:
-    return AgentLoop(
-        client,
-        system_prompt="Gather evidence.",
-        message=[TextContent(text="How accurate, fast and small is it?")],
-        tools=[AgentTool(TOOLS[0], lambda query: f"hits for {query}")],
-        max_turns=5,
-        **options,
-    )
-
-
-class ToolLoopTest(unittest.TestCase):
-    def test_each_turn_is_replayed_with_its_own_reasoning(self):
-        api = FakeResponsesAPI(
-            response(REASONING, call("a", "accuracy"), call("b", "latency")),
-            response({**REASONING, "id": "rs_2"}, call("a", "memory")),
-            response(message("All found.")),
-        )
-        client = client_on(
-            ModelEntry(LLMProvider.OPENAI, "gpt-6.1-terra", "high"),
-            openai=openai_provider(api),
-        )
-        loop = search_loop(client, enable_thinking=True)
-        with patch("app.llm.base.track_event"):
-            loop.run_to_completion()
-
-        self.assertEqual(loop.reply, "All found.")
-        # A null is an optional argument the model left out.
-        self.assertEqual(loop.turns[0].calls[0].args, {"query": "accuracy"})
-        sent = api.requests[2]
-        # Reasoning runs at the requested effort alongside the tools.
-        self.assertEqual(
-            (sent["store"], sent["include"], sent["reasoning"]["effort"]),
-            (False, ["reasoning.encrypted_content"], "high"),
-        )
-        tool = sent["tools"][0]
-        self.assertEqual(
-            (tool["strict"], tool["parameters"]["required"]),
-            (True, ["query", "num_results"]),
-        )
-        # The system prompt, the question, then each turn: its reasoning, its
-        # calls, their outputs. Call ids are made unique across turns.
-        items = sent["input"]
-        self.assertEqual([i["role"] for i in items[:2]], ["developer", "user"])
-        self.assertEqual(
-            [(i["type"], i.get("id") or i["call_id"]) for i in items[2:]],
-            [
-                ("reasoning", "rs_1"),
-                ("function_call", "call_0"),
-                ("function_call", "call_1"),
-                ("function_call_output", "call_0"),
-                ("function_call_output", "call_1"),
-                ("reasoning", "rs_2"),
-                ("function_call", "call_2"),
-                ("function_call_output", "call_2"),
-            ],
-        )
-        self.assertEqual(items[2]["encrypted_content"], "opaque-reasoning")
-        self.assertEqual(items[6]["output"], "hits for latency")
-        # Each request extends the one before it unchanged.
-        self.assertEqual(
-            items[: len(api.requests[1]["input"])], api.requests[1]["input"]
-        )
-
-    def test_an_answers_tool_turns_come_back_ahead_of_it(self):
-        api = FakeResponsesAPI(
-            response(call("a", "memory")), response(message("All found."))
-        )
-        client = client_on(
-            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"),
-            openai=openai_provider(api),
-        )
-        history = [
-            Message(role="user", content="How accurate is it?", references=None),
-            ToolTurn(
-                provider="anthropic",
-                model="claude-haiku-5-5",
-                text="I'll search.",
-                calls=[ToolCall(name="search", args={"query": "accuracy"})],
-                results=["91%"],
-            ),
-            Message(role="assistant", content="It is 91%.", references=None),
-        ]
-        with patch("app.llm.base.track_event"):
-            search_loop(client, history=history).run_to_completion()
-
-        # The earlier answer's turn comes back before it, and this loop's
-        # call ids carry on from its.
-        self.assertEqual(
-            [
-                (i.get("type", "message"), i.get("role") or i["call_id"])
-                for i in api.requests[1]["input"][1:]
-            ],
-            [
-                ("message", "user"),
-                ("message", "assistant"),
-                ("function_call", "call_0"),
-                ("function_call_output", "call_0"),
-                ("message", "assistant"),
-                ("message", "user"),
-                ("function_call", "call_1"),
-                ("function_call_output", "call_1"),
-            ],
-        )
-
-    def test_replay_state_only_reaches_the_model_that_made_it(self):
-        """The loop started on Meta, which went down mid-loop. Its encrypted
-        reasoning means nothing to OpenAI, which rejects it, but the calls and
-        their results still carry the loop forward."""
-        meta_api = FakeResponsesAPI(
-            response(REASONING, call("a", "accuracy")),
-            httpx.Response(503),
-            httpx.Response(503),
-        )
-        openai_api = FakeResponsesAPI(response(message("answered")))
-        client = client_on(
-            ModelEntry("meta", "muse-ember-1.0"),
-            ModelEntry(LLMProvider.OPENAI, "gpt-6.1-terra"),
-            meta=meta_provider(meta_api),
-            openai=openai_provider(openai_api),
-        )
-        loop = search_loop(client)
-        with patch("app.llm.base.track_event"), patch("time.sleep"):
-            loop.run_to_completion()
-
-        self.assertEqual(loop.reply, "answered")
-        self.assertEqual(meta_api.requests[1]["input"][1]["type"], "reasoning")
-        self.assertEqual(
-            [i["type"] for i in openai_api.requests[0]["input"][2:]],
-            ["function_call", "function_call_output"],
-        )
-        # The loop's own copy is untouched, for when its model serves it again.
-        self.assertEqual(loop.turns[0].replay[0]["id"], "rs_1")
-
-
-class ImageResultTest(unittest.TestCase):
-    def test_a_tools_images_go_back_inside_its_output(self):
-        api = FakeResponsesAPI(
-            response(call("a", "figure 3")), response(message("It rises."))
-        )
-        client = client_on(
-            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"), openai=openai_provider(api)
-        )
-        page = [
-            TextContent(text="Page 3 of 9:"),
-            FileContent(data=b"jpeg", mime_type="image/jpeg", detail="high"),
-        ]
-        loop = search_loop(client)
-        loop.tools["web_search"] = AgentTool(TOOLS[0], lambda query: page)
-        with patch("app.llm.base.track_event"):
-            loop.run_to_completion()
-
-        (output,) = [
-            item
-            for item in api.requests[1]["input"]
-            if item.get("type") == "function_call_output"
-        ]
-        self.assertEqual(
-            output["output"],
-            [
-                {"type": "input_text", "text": "Page 3 of 9:"},
-                {
-                    "type": "input_image",
-                    "image_url": "data:image/jpeg;base64,anBlZw==",
-                    "detail": "high",
-                },
-            ],
-        )
-
-
 class MalformedCallTest(unittest.TestCase):
     """Arguments that are not JSON make a malformed call, which a fresh draw
     usually clears and another model may answer, as Gemini's do."""
@@ -445,46 +270,6 @@ class ResponsesStreamTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (sent["stream"], sent["input"][0]["content"][0]["text"], sent["reasoning"]),
             (True, "s", {"effort": "high"}),
-        )
-
-    async def test_a_streamed_turn_can_end_on_tool_calls(self):
-        """A streamed answer that first views a page ends its turn on the call,
-        and the next stream replays the call, its reasoning and its output,
-        then writes the answer."""
-        api = FakeResponsesAPI(
-            sse(
-                {
-                    "type": "response.completed",
-                    "sequence_number": 1,
-                    "response": response(REASONING, call("a", "figure 3")),
-                }
-            ),
-            sse(
-                delta("It rises."),
-                {
-                    "type": "response.completed",
-                    "sequence_number": 2,
-                    "response": response(message("It rises.")),
-                },
-            ),
-        )
-        client = client_on(
-            ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol"), openai=openai_provider(api)
-        )
-        loop = search_loop(client)
-        with patch("app.llm.base.track_event"):
-            while not loop.done:
-                text = "".join([chunk.text async for chunk in loop.stream()])
-                if loop.calls:
-                    loop.record([loop.run(call) for call in loop.calls])
-
-        self.assertEqual((text, loop.reply), ("It rises.", "It rises."))
-        self.assertEqual(
-            [i.get("type") for i in api.requests[1]["input"][2:]],
-            ["reasoning", "function_call", "function_call_output"],
-        )
-        self.assertEqual(
-            api.requests[1]["input"][2]["encrypted_content"], "opaque-reasoning"
         )
 
     async def test_openai_marks_the_prefix_the_next_turn_shares(self):

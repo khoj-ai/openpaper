@@ -18,11 +18,12 @@ from uuid import uuid4
 import pymupdf
 from app.llm import evidence_operations
 from app.llm.evidence_operations import FULL_TEXT_CHARS
-from app.llm.model_config import ModelEntry, ModelType
+from app.llm.model_config import ModelEntry
 from app.llm.multi_paper_operations import MultiPaperOperations
 from app.llm.provider import FileContent, LLMResponse, StreamChunk, SupplementaryContent
 from app.schemas.message import EvidenceSummaryResponse
 from app.schemas.responses import ToolCall
+from tests.fakes import llm_client
 
 
 class RecordingProvider:
@@ -85,9 +86,9 @@ async def chat_turn(
 ) -> tuple[RecordingProvider, list[dict]]:
     """Run a turn, for what the provider was sent and what the turn yielded."""
     provider = provider or RecordingProvider()
-    operations = MultiPaperOperations(models={})
-    operations.models = {role: [ModelEntry("gemini", "m")] for role in ModelType}
-    operations._providers = {"gemini": provider}  # type: ignore[dict-item]
+    operations = llm_client(
+        ModelEntry("gemini", "m"), cls=MultiPaperOperations, gemini=provider
+    )
     user = SimpleNamespace(id="user-1")
     conversation_id = str(uuid4())
     with patch(
