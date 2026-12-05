@@ -11,7 +11,7 @@ from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.database.models import Paper
-from app.llm.citation_handler import CitationHandler
+from app.llm.citation_handler import AnswerStream, CitationHandler
 from app.llm.evidence_operations import (
     MULTI_PAPER_HISTORY_MESSAGES,
     EvidenceOperations,
@@ -115,12 +115,17 @@ class MultiPaperOperations(EvidenceOperations):
             question=f"{question}\n\n{user_citations}" if user_citations else question,
         )
 
-        evidence_buffer: list[str] = []
-        text_buffer: str = ""
-        in_evidence_section = False
+        def parse_citations(evidence_block: str) -> list[dict]:
+            citations = CitationHandler.parse_multi_paper_evidence_block(evidence_block)
+            # Compacted evidence is cited by its summary; the client needs the
+            # passages the summary stands for.
+            if evidence_gathered.is_compacted:
+                citations = CitationHandler.resolve_compacted_citations(
+                    citations, evidence_gathered.citation_index
+                )
+            return citations
 
-        START_DELIMITER = "---EVIDENCE---"
-        END_DELIMITER = "---END-EVIDENCE---"
+        answer = AnswerStream(parse_citations)
 
         # What the answer reads besides the history, ahead of the question.
         message_content: List[MessageContent] = []
@@ -234,75 +239,14 @@ class MultiPaperOperations(EvidenceOperations):
                     # was re-sent. The partial answer is not resumable, so drop
                     # the parse state and tell the client to clear what it
                     # rendered.
-                    evidence_buffer = []
-                    text_buffer = ""
-                    in_evidence_section = False
+                    answer.reset()
                     yield {"type": "reset", "content": ""}
                     continue
 
-                text = chunk.text
+                logger.debug(f"Received chunk: {chunk.text}")
 
-                logger.debug(f"Received chunk: {text}")
-
-                if not text:
-                    continue
-
-                text_buffer += text
-
-                if not in_evidence_section and START_DELIMITER in text_buffer:
-                    in_evidence_section = True
-                    pre_evidence = text_buffer.split(START_DELIMITER)[0]
-                    if pre_evidence:
-                        yield {"type": "content", "content": pre_evidence}
-                    evidence_buffer = [text_buffer.split(START_DELIMITER)[1]]
-                    text_buffer = ""
-                    continue
-
-                reconstructed_buffer = "".join(evidence_buffer + [text_buffer]).strip()
-
-                if in_evidence_section and END_DELIMITER in reconstructed_buffer:
-                    delimiter_pos = reconstructed_buffer.find(END_DELIMITER)
-                    evidence_part = reconstructed_buffer[:delimiter_pos]
-                    remaining = reconstructed_buffer[
-                        delimiter_pos + len(END_DELIMITER) :
-                    ]
-
-                    structured_evidence = (
-                        CitationHandler.parse_multi_paper_evidence_block(evidence_part)
-                    )
-
-                    # Resolve compacted citations to original snippets if evidence was compacted
-                    if evidence_gathered.is_compacted:
-                        structured_evidence = (
-                            CitationHandler.resolve_compacted_citations(
-                                structured_evidence,
-                                evidence_gathered.citation_index,
-                            )
-                        )
-
-                    yield {
-                        "type": "references",
-                        "content": {
-                            "citations": structured_evidence,
-                        },
-                    }
-
-                    in_evidence_section = False
-                    evidence_buffer = []
-                    text_buffer = remaining
-
-                    if remaining:
-                        yield {"type": "content", "content": remaining}
-                    continue
-
-                if in_evidence_section:
-                    evidence_buffer.append(text)
-                    text_buffer = ""
-                else:
-                    if len(text_buffer) > len(START_DELIMITER) * 2:
-                        to_yield = text_buffer[: -len(START_DELIMITER)]
-                        yield {"type": "content", "content": to_yield}
-                        text_buffer = text_buffer[-len(START_DELIMITER) :]
+                for event in answer.feed(chunk.text):
+                    yield event
         finally:
             if not pinger_task.done():
                 pinger_task.cancel()
@@ -320,45 +264,8 @@ class MultiPaperOperations(EvidenceOperations):
                 }
                 return
 
-        # Handle case where stream ended while still in evidence section
-        if in_evidence_section and evidence_buffer:
-            reconstructed_buffer = "".join(evidence_buffer + [text_buffer]).strip()
-            logger.warning(
-                "Stream ended while in evidence section without END_DELIMITER"
-            )
-
-            if reconstructed_buffer:
-                try:
-                    structured_evidence = (
-                        CitationHandler.parse_multi_paper_evidence_block(
-                            reconstructed_buffer
-                        )
-                    )
-
-                    # Resolve compacted citations to original snippets if evidence was compacted
-                    if evidence_gathered.is_compacted:
-                        structured_evidence = (
-                            CitationHandler.resolve_compacted_citations(
-                                structured_evidence,
-                                evidence_gathered.citation_index,
-                            )
-                        )
-
-                    yield {
-                        "type": "references",
-                        "content": {
-                            "citations": structured_evidence,
-                        },
-                    }
-                except Exception as e:
-                    logger.error(f"Failed to parse incomplete evidence block: {e}")
-                    yield {"type": "content", "content": reconstructed_buffer}
-
-            text_buffer = ""
-
-        # Yield any remaining text buffer content
-        if text_buffer:
-            yield {"type": "content", "content": text_buffer}
+        for event in answer.finish():
+            yield event
 
     async def create_multi_paper_narrative_summary(
         self,

@@ -1,8 +1,72 @@
 import re
-from typing import List, Optional, Sequence, Union
+from typing import Callable, List, Optional, Sequence
 
 from app.schemas.message import CitationIndex, OriginalSnippet
 from app.schemas.responses import ResponseCitation
+
+EVIDENCE_START = "---EVIDENCE---"
+EVIDENCE_END = "---END-EVIDENCE---"
+
+CITE_MARKER = re.compile(r"@cite\[(\d+)(?:\|([^\]]+))?\]")
+
+
+class AnswerStream:
+    """Splits an answer, as it streams, into the events a chat turn sends:
+    the prose as `content`, and each evidence block as the `references` it
+    parses to.
+
+    A block the stream ends inside is parsed as far as it got, so the
+    markers in the prose keep their passages when the answer is cut short.
+    """
+
+    def __init__(self, parse: Callable[[str], list[dict]]):
+        self._parse = parse
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget an answer that is being streamed again from its start."""
+        self._buffer = ""
+        self._in_evidence = False
+
+    def feed(self, text: str) -> list[dict]:
+        self._buffer += text
+        events = []
+        while True:
+            delimiter = EVIDENCE_END if self._in_evidence else EVIDENCE_START
+            before, found, after = self._buffer.partition(delimiter)
+            if not found:
+                break
+            events.append(self._event(before))
+            self._buffer = after
+            self._in_evidence = not self._in_evidence
+        # The end of the prose is held back while it may be the start of a
+        # delimiter split across chunks.
+        if not self._in_evidence and len(self._buffer) > 2 * len(EVIDENCE_START):
+            events.append(self._event(self._buffer[: -len(EVIDENCE_START)]))
+            self._buffer = self._buffer[-len(EVIDENCE_START) :]
+        return [event for event in events if event["content"]]
+
+    def finish(self) -> list[dict]:
+        text = self._buffer
+        if self._in_evidence:
+            # The stream may have ended partway through the closing delimiter.
+            block, _, last_line = text.rstrip().rpartition("\n")
+            last_line = last_line.strip()
+            if len(last_line) > 1 and EVIDENCE_END.startswith(last_line):
+                text = block
+        event = self._event(text)
+        has_content = (
+            event["content"]["citations"]
+            if self._in_evidence
+            else event["content"].strip()
+        )
+        self.reset()
+        return [event] if has_content else []
+
+    def _event(self, text: str) -> dict:
+        if self._in_evidence:
+            return {"type": "references", "content": {"citations": self._parse(text)}}
+        return {"type": "content", "content": text}
 
 
 class CitationHandler:
@@ -11,7 +75,7 @@ class CitationHandler:
     @staticmethod
     def format_citations(citations: list[dict]) -> str:
         """Format citations into a structured string"""
-        citation_format = "---EVIDENCE---\n"
+        citation_format = f"{EVIDENCE_START}\n"
         formatted_citations = []
 
         for citation in citations:
@@ -25,7 +89,7 @@ class CitationHandler:
             formatted_citations.append(f"{cite_marker}\n{citation['reference']}")
 
         citation_format += "\n".join(formatted_citations)
-        citation_format += "\n---END-EVIDENCE---"
+        citation_format += f"\n{EVIDENCE_END}"
         return citation_format
 
     @staticmethod
@@ -52,42 +116,56 @@ class CitationHandler:
     @staticmethod
     def parse_evidence_block(evidence_text: str) -> list[dict]:
         """
-        Parse evidence block into structured citations
-        Handles multi-line citations between @cite markers
+        Parse the evidence block of a single-paper answer into citations.
+        A citation's text may run over several lines.
 
-        Incoming format of evidence_text:
         @cite[1]
         "First piece of evidence"
         @cite[2]
         "Second piece of evidence"
         """
-        citations = []
-        lines = evidence_text.strip().split("\n")
-        current_citation: dict[str, Union[int, str]] | None = None
-        current_text_lines: list[str] = []
+        return CitationHandler._parse_evidence(evidence_text, with_paper_id=False)
 
-        for line in lines:
+    @staticmethod
+    def parse_multi_paper_evidence_block(evidence_text: str) -> list[dict]:
+        """
+        Parse the evidence block of a multi-paper answer into citations, each
+        naming its paper. A citation's text may run over several lines.
+
+        @cite[1|paper_id]
+        "First piece of evidence"
+        @cite[2|paper_id]
+        "Second piece of evidence"
+        """
+        return CitationHandler._parse_evidence(evidence_text, with_paper_id=True)
+
+    @staticmethod
+    def _parse_evidence(evidence_text: str, with_paper_id: bool) -> list[dict]:
+        """A citation is kept when it has text and, where one is expected, a
+        paper to find the text in. A marker that is malformed, or names no
+        paper, drops its own text without touching its neighbours'."""
+        citations: list[dict] = []
+        current: Optional[dict] = None
+        text_lines: list[str] = []
+
+        def close() -> None:
+            if current is not None and text_lines:
+                current["reference"] = " ".join(text_lines)
+                citations.append(current)
+
+        for line in evidence_text.split("\n"):
             line = line.strip()
             if line.startswith("@cite["):
-                # If we have a previous citation pending, save it
-                if current_citation is not None:
-                    current_citation["reference"] = " ".join(current_text_lines).strip()
-                    citations.append(current_citation)
-
-                # Start new citation
-                match = re.search(r"@cite\[(\d+)\]", line)
-                if match:
-                    number = int(match.group(1))
-                    current_citation = {"key": number, "reference": ""}
-                    current_text_lines = []
-            elif current_citation is not None and line:
-                # Accumulate lines for the current citation
-                current_text_lines.append(line)
-
-        # Don't forget to save the last citation
-        if current_citation is not None and current_text_lines:
-            current_citation["reference"] = " ".join(current_text_lines).strip()
-            citations.append(current_citation)
+                close()
+                current, text_lines = None, []
+                match = CITE_MARKER.match(line)
+                if match and with_paper_id and match.group(2):
+                    current = {"key": int(match.group(1)), "paper_id": match.group(2)}
+                elif match and not with_paper_id:
+                    current = {"key": int(match.group(1))}
+            elif line:
+                text_lines.append(line)
+        close()
 
         return citations
 
@@ -105,53 +183,6 @@ class CitationHandler:
             }
             citations.append(citation)
         return {"citations": citations}
-
-    @staticmethod
-    def parse_multi_paper_evidence_block(evidence_text: str) -> list[dict]:
-        """
-        Parse evidence block into structured citations from multiple papers.
-        Handles multi-line citations between @cite markers
-
-        Incoming format of evidence_text:
-        @cite[1|paper_id]
-        "First piece of evidence"
-        @cite[2|paper_id]
-        "Second piece of evidence"
-        """
-        citations = []
-        lines = evidence_text.strip().split("\n")
-        current_citation: dict[str, Union[int, str]] | None = None
-        current_text_lines: list[str] = []
-
-        for line in lines:
-            line = line.strip()
-            if line.startswith("@cite["):
-                # If we have a previous citation pending, save it
-                if current_citation is not None:
-                    current_citation["reference"] = " ".join(current_text_lines).strip()
-                    citations.append(current_citation)
-
-                # Start new citation
-                match = re.search(r"@cite\[(\d+)\|([^]]+)\]", line)
-                if match:
-                    number = int(match.group(1))
-                    paper_id = match.group(2)
-                    current_citation = {
-                        "key": number,
-                        "reference": "",
-                        "paper_id": paper_id,
-                    }
-                    current_text_lines = []
-            elif current_citation is not None and line:
-                # Accumulate lines for the current citation
-                current_text_lines.append(line)
-
-        # Don't forget to save the last citation
-        if current_citation is not None and current_text_lines:
-            current_citation["reference"] = " ".join(current_text_lines).strip()
-            citations.append(current_citation)
-
-        return citations
 
     @staticmethod
     def resolve_compacted_citations(

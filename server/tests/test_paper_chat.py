@@ -144,6 +144,18 @@ class TextFirstTest(unittest.IsolatedAsyncioTestCase):
             '"Figure 2: Accuracy by model size"',
         )
 
+    async def test_an_answer_cut_off_inside_its_evidence_keeps_its_citations(self):
+        cut_off = ANSWER.removesuffix(' size"\n---END-EVIDENCE---')
+
+        chunks = await chat(ScriptedProvider((cut_off, [])), pdf(prose(1)))
+
+        self.assertEqual(answer(chunks), ANSWER.split("---")[0])
+        (references,) = [c["content"] for c in chunks if c["type"] == "references"]
+        self.assertEqual(
+            references["citations"],
+            [{"key": 1, "reference": '"Figure 2: Accuracy by model'}],
+        )
+
     async def test_what_is_said_before_viewing_a_page_is_its_status(self):
         view = [ToolCall(name="view_pages", args={"pages": [1]})]
         paper = pdf(prose(1), prose(2))
