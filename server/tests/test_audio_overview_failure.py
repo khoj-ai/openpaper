@@ -1,10 +1,8 @@
-"""Cover what a failed audio overview does to the request that started it.
+"""What a failed audio overview does to the request that started it.
 
-The bug this guards against: the task re-raised after recording the failure.
-Running as a FastAPI background task, that reached uvicorn long after the 202
-response had been sent, which logged the traceback a second time under
-"Exception in ASGI application", on top of the error the task had already
-logged itself.
+The overview is generated in a background task, after the 202 has been sent.
+The client learns the outcome by polling the job, so a failure is recorded on
+the job, in words meant for the user, and does not escape the task.
 """
 
 import asyncio

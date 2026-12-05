@@ -1,9 +1,8 @@
-"""Cover email sign-in's handling of addresses that are not addresses.
+"""Email sign-in checks the address is one before it does anything with it.
 
-The bug these guard against: sign-in created the account and asked the mail
-provider to deliver the code before anything checked the address was one. A
-sign-in as a bare username like "admin" therefore logged a send failure and
-left a junk user row behind on every attempt.
+Signing in creates the account and asks the mail provider to deliver a code,
+so an address that cannot receive one, such as a bare "admin", is refused
+ahead of both: no user row, no send.
 """
 
 import unittest

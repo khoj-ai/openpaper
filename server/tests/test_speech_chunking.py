@@ -1,9 +1,8 @@
-"""Cover the size of the text handed to the text-to-speech provider.
+"""The size of the text handed to the text-to-speech provider.
 
-The bug these guard against: narration was chunked at 10k characters, which
-is ~11 minutes of speech and ~2.5k input tokens. The TTS model takes 2k input
-tokens and refuses to return a synthesis that long, so every "long" audio
-overview -- whose first chunk was always full -- was rejected by the provider.
+The provider takes a bounded number of input tokens and refuses to return a
+synthesis longer than a few minutes, so narration is split into chunks that
+stay inside both, whatever the length of the overview.
 """
 
 import unittest

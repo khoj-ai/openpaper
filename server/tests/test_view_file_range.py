@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.llm.tools.file_tools import _normalize_line_range, paper_tools, view_file
+from app.llm.tools.file_tools import paper_tools, view_file
 
 PAPER_LINES = [f"line {i}" for i in range(1, 11)]
 
@@ -20,29 +20,6 @@ def call_view_file(range_start, range_end):
             current_user=SimpleNamespace(id="user-1"),
             db=None,
         )
-
-
-class TestNormalizeLineRange(unittest.TestCase):
-    def test_range_within_file_is_untouched(self):
-        self.assertEqual(_normalize_line_range(3, 7, 10), (3, 7))
-
-    def test_end_past_last_line_is_clamped(self):
-        self.assertEqual(_normalize_line_range(8, 60, 10), (8, 10))
-
-    def test_start_below_one_is_clamped(self):
-        self.assertEqual(_normalize_line_range(0, 5, 10), (1, 5))
-
-    def test_reversed_range_is_swapped(self):
-        self.assertEqual(_normalize_line_range(9, 4, 10), (4, 9))
-
-    def test_single_line_range_is_valid(self):
-        self.assertEqual(_normalize_line_range(5, 5, 10), (5, 5))
-
-    def test_non_integer_bounds_fall_back_to_whole_file(self):
-        self.assertEqual(_normalize_line_range(None, "abc", 10), (1, 10))
-
-    def test_numeric_strings_are_accepted(self):
-        self.assertEqual(_normalize_line_range("2", "4", 10), (2, 4))
 
 
 class TestViewFileRanges(unittest.TestCase):
@@ -66,6 +43,11 @@ class TestViewFileRanges(unittest.TestCase):
     def test_reversed_range_still_returns_content(self):
         result = call_view_file(6, 3)
         self.assertIn("File content from lines 3 to 6 (of 10 total):", result)
+
+    def test_bounds_arrive_as_the_model_typed_them(self):
+        self.assertIn("lines 2 to 4 (of 10 total)", call_view_file("2", "4"))
+        self.assertIn("lines 1 to 10 (of 10 total)", call_view_file(None, "abc"))
+        self.assertIn("lines 1 to 5 (of 10 total)", call_view_file(0, 5))
 
     def test_missing_content_still_raises(self):
         with patch(
