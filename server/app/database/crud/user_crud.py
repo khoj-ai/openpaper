@@ -178,7 +178,7 @@ class CRUDUser(CRUDBase[User, UserCreate, UserUpdate]):
     def create_email_user(
         self, db: Session, *, email: str, name: Optional[str] = None
     ) -> User:
-        """Create a new user for email authentication."""
+        """Create the account for an address that has just been verified."""
         db_obj = User(
             email=email,
             name=name,
@@ -186,30 +186,16 @@ class CRUDUser(CRUDBase[User, UserCreate, UserUpdate]):
             provider_user_id=email,  # Use email as provider_user_id for email auth
             is_active=True,
             is_admin=False,
-            is_email_verified=False,  # Not verified initially
+            is_email_verified=True,
         )
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
         return db_obj
 
-    def update_verification_code(
-        self, db: Session, *, user: User, code: str, expires_at: datetime.datetime
-    ) -> User:
-        """Update user's verification code and expiry."""
-        user.email_verification_token = code  # type: ignore
-        user.email_verification_expires_at = expires_at  # type: ignore
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-        return user
-
     def verify_email(self, db: Session, *, user: User) -> User:
-        """Mark user's email as verified and clear verification code."""
-        user.is_email_verified = True  # type: ignore
-        user.email_verification_token = None  # type: ignore
-        user.email_verification_expires_at = None  # type: ignore
-        db.add(user)
+        """Mark an existing account's email as verified."""
+        user.is_email_verified = True  # type: ignore[assignment]
         db.commit()
         db.refresh(user)
         return user
