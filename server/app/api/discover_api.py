@@ -1,5 +1,6 @@
 """API routes for the Discover feature."""
 
+import asyncio
 import json
 import logging
 
@@ -23,7 +24,7 @@ END_DELIMITER = "END_OF_STREAM"
 
 
 @discover_router.post("/search")
-async def discover_search(
+def discover_search(
     request: DiscoverSearchRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -61,7 +62,8 @@ async def discover_search(
                     collected_results[subquery] = chunk.get("content", [])
                 elif chunk_type == "done":
                     # Persist the search
-                    saved = discover_search_crud.create(
+                    saved = await asyncio.to_thread(
+                        discover_search_crud.create,
                         db,
                         question=request.question,
                         subqueries=collected_subqueries,

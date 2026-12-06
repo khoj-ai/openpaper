@@ -216,7 +216,8 @@ class EvidenceOperations(BaseLLMClient):
         and citations from the user's knowledge base.
         """
         conversation_history = (
-            message_crud.get_conversation_messages(
+            await asyncio.to_thread(
+                message_crud.get_conversation_messages,
                 db,
                 conversation_id=uuid.UUID(conversation_id),
                 current_user=current_user,
@@ -231,17 +232,21 @@ class EvidenceOperations(BaseLLMClient):
 
         project_title: Optional[str] = None
         if project_id:
-            project = project_crud.get(db, id=project_id, user=current_user)
+            project = await asyncio.to_thread(
+                project_crud.get, db, id=project_id, user=current_user
+            )
             if not project:
                 raise ValueError("Project not found.")
             project_title = str(project.title)
-            all_papers = project_paper_crud.get_all_papers_by_project_id(
-                db, project_id=uuid.UUID(project_id), user=current_user
+            all_papers = await asyncio.to_thread(
+                project_paper_crud.get_all_papers_by_project_id,
+                db,
+                project_id=uuid.UUID(project_id),
+                user=current_user,
             )
         else:
-            all_papers = paper_crud.get_all_available_papers(
-                db,
-                user=current_user,
+            all_papers = await asyncio.to_thread(
+                paper_crud.get_all_available_papers, db, user=current_user
             )
 
         # @-mention scoping: hard-limit the available papers to the mentioned
@@ -401,7 +406,8 @@ class EvidenceOperations(BaseLLMClient):
                     logger.info(f"Fallback search with keywords: {keywords}")
 
                     for keyword in keywords:
-                        search_results = search_all_matches(
+                        search_results = await asyncio.to_thread(
+                            search_all_matches,
                             query=keyword,
                             current_user=current_user,
                             db=db,

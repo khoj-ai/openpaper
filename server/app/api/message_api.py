@@ -19,7 +19,7 @@ from app.database.crud.projects.project_conversation_crud import (
 from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
-from app.database.models import Annotation, ConversableType
+from app.database.models import Annotation, ConversableType, Conversation, Project
 from app.database.telemetry import track_event
 from app.llm.citation_handler import CitationHandler
 from app.llm.operations import operations
@@ -368,6 +368,48 @@ def _resolve_mention_scope(
     return list(scoped), snapshot, list(highlights_by_paper.values())
 
 
+def _load_multipaper_conversation(
+    db: Session,
+    current_user: CurrentUser,
+    request: MultiPaperChatRequest,
+) -> tuple[Optional[Project], Conversation]:
+    """Load the turn's project and conversation.
+
+    A multi-paper conversation is of type EVERYTHING, or of type PROJECT
+    with a `project_id`.
+    """
+    project = None
+    if request.project_id:
+        project = project_crud.get(db, id=request.project_id, user=current_user)
+        if not project:
+            raise ValueError("Project not found.")
+
+        conversation = project_conversation_crud.get_by_conversation_id(
+            db,
+            project_id=uuid.UUID(request.project_id),
+            conversation_id=uuid.UUID(request.conversation_id),
+            user=current_user,
+        )
+    else:
+        conversation = conversation_crud.get(
+            db, request.conversation_id, user=current_user
+        )
+
+    if not conversation:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    if (
+        conversation.conversable_type != ConversableType.EVERYTHING
+        and not request.project_id
+    ):
+        raise ValueError("Conversation is not of type EVERYTHING.")
+
+    if request.project_id and conversation.conversable_type != ConversableType.PROJECT:
+        raise ValueError("Conversation is not of type PROJECT.")
+
+    return project, conversation
+
+
 @message_router.post("/chat/everything")
 async def chat_message_multipaper(
     request: MultiPaperChatRequest,
@@ -393,46 +435,14 @@ async def chat_message_multipaper(
                 usage_meter = start_usage_meter()
                 evidence_container = {"evidence": None}
                 evidence_collection: Optional[EvidenceCollection] = None
-                project = None
 
-                # Ensure conversation is valid
-                if request.project_id:
-                    project = project_crud.get(
-                        db, id=request.project_id, user=current_user
-                    )
-
-                    if not project:
-                        raise ValueError("Project not found.")
-
-                    conversation = project_conversation_crud.get_by_conversation_id(
-                        db,
-                        project_id=uuid.UUID(request.project_id),
-                        conversation_id=uuid.UUID(request.conversation_id),
-                        user=current_user,
-                    )
-                else:
-                    conversation = conversation_crud.get(
-                        db, request.conversation_id, user=current_user
-                    )
-
-                # Multi-paper conversation must either be of type EVERYTHING or PROJECT. If it is a PROJECT conversation, naturally we need a `project_id`.
-
-                if not conversation:
-                    raise HTTPException(
-                        status_code=404, detail="Conversation not found."
-                    )
-
-                if (
-                    conversation.conversable_type != ConversableType.EVERYTHING
-                    and not request.project_id
-                ):
-                    raise ValueError("Conversation is not of type EVERYTHING.")
-
-                if (
-                    request.project_id
-                    and conversation.conversable_type != ConversableType.PROJECT
-                ):
-                    raise ValueError("Conversation is not of type PROJECT.")
+                project, conversation = await asyncio.to_thread(
+                    _load_multipaper_conversation, db, current_user, request
+                )
+                # Read while loaded: a commit later in the turn expires them,
+                # and reading them then would query from the event loop.
+                conversable_type = conversation.conversable_type
+                project_title = str(project.title) if project else None
 
                 # @-mention scoping: resolve mentioned papers/projects/highlights
                 # into a flat set of in-scope paper ids (None == no scoping), a
@@ -442,7 +452,9 @@ async def chat_message_multipaper(
                     scoped_paper_ids,
                     scope_snapshot,
                     mentioned_highlights,
-                ) = _resolve_mention_scope(db, current_user, request)
+                ) = await asyncio.to_thread(
+                    _resolve_mention_scope, db, current_user, request
+                )
 
                 async for chunk in operations.gather_evidence(
                     conversation_id=request.conversation_id,
@@ -490,12 +502,15 @@ async def chat_message_multipaper(
                     return
 
                 if request.project_id:
-                    all_papers = project_paper_crud.get_all_papers_by_project_id(
-                        db, project_id=uuid.UUID(request.project_id), user=current_user
+                    all_papers = await asyncio.to_thread(
+                        project_paper_crud.get_all_papers_by_project_id,
+                        db,
+                        project_id=uuid.UUID(request.project_id),
+                        user=current_user,
                     )
                 else:
-                    all_papers = paper_crud.get_all_available_papers(
-                        db, user=current_user
+                    all_papers = await asyncio.to_thread(
+                        paper_crud.get_all_available_papers, db, user=current_user
                     )
                 if scoped_paper_ids is not None:
                     allowed_ids = set(scoped_paper_ids)
@@ -524,7 +539,7 @@ async def chat_message_multipaper(
                     current_user=current_user,
                     all_papers=all_papers,
                     mentioned_highlights=mentioned_highlights,
-                    project_title=str(project.title) if project else None,
+                    project_title=project_title,
                     is_mention_scoped=scoped_paper_ids is not None,
                     db=db,
                 )
@@ -578,7 +593,7 @@ async def chat_message_multipaper(
                                 }
                             ),
                             "question_chars": len(request.user_query),
-                            "type": conversation.conversable_type,
+                            "type": conversable_type,
                             "project_id": request.project_id,
                         },
                         user_id=str(current_user.id),
@@ -609,76 +624,79 @@ async def chat_message_multipaper(
                     else None
                 )
 
-                # Save user message, with the @-mention scope snapshot attached.
-                message_crud.create(
-                    db,
-                    obj_in=MessageCreate(
-                        conversation_id=uuid.UUID(request.conversation_id),
-                        role="user",
-                        content=request.user_query,
-                        references=formatted_references,
-                        scope=scope_snapshot,
-                    ),
-                    user=current_user,
-                )
-
-                # Save assistant message with content, evidence, and trace.
-                # Artifacts go into their own table, linked back via message_id.
-                assistant_message = message_crud.create(
-                    db,
-                    obj_in=MessageCreate(
-                        conversation_id=uuid.UUID(request.conversation_id),
-                        role="assistant",
-                        content=full_content,
-                        references=evidence if evidence else None,
-                        trace=assistant_trace,
-                    ),
-                    user=current_user,
-                )
-
-                if assistant_message and artifacts_collected:
-                    # Each collected dict is whatever was streamed to the client
-                    # as a card. Its own `kind` selects the member to parse it
-                    # as, so an artifact that does not match its kind's shape
-                    # fails here rather than being stored as an unreadable blob.
-                    payloads = []
-                    for raw in artifacts_collected:
-                        try:
-                            payloads.append(
-                                artifact_payload_adapter.validate_python(raw)
-                            )
-                        except ValidationError:
-                            logger.warning(
-                                "Discarding malformed %r artifact",
-                                raw.get("kind"),
-                                exc_info=True,
-                            )
-                    artifact_crud.bulk_create_for_message(
+                def save_turn() -> None:
+                    # Save user message, with the @-mention scope snapshot attached.
+                    message_crud.create(
                         db,
-                        message=assistant_message,
-                        conversation=conversation,
-                        payloads=payloads,
+                        obj_in=MessageCreate(
+                            conversation_id=uuid.UUID(request.conversation_id),
+                            role="user",
+                            content=request.user_query,
+                            references=formatted_references,
+                            scope=scope_snapshot,
+                        ),
                         user=current_user,
                     )
 
-                # Charts are dispatched only now, because the turn they belong
-                # to did not exist when the jobs were raised. Attaching them
-                # first is what lets a finished chart land back in this turn,
-                # and lets a reload show the pending card in the right place.
-                if assistant_message and request.project_id:
-                    for job in chart_jobs:
-                        job_id = uuid.UUID(job["id"])
-                        chart_job_crud.update(
+                    # Save assistant message with content, evidence, and trace.
+                    # Artifacts go into their own table, linked back via message_id.
+                    assistant_message = message_crud.create(
+                        db,
+                        obj_in=MessageCreate(
+                            conversation_id=uuid.UUID(request.conversation_id),
+                            role="assistant",
+                            content=full_content,
+                            references=evidence if evidence else None,
+                            trace=assistant_trace,
+                        ),
+                        user=current_user,
+                    )
+
+                    if assistant_message and artifacts_collected:
+                        # Each collected dict is whatever was streamed to the client
+                        # as a card. Its own `kind` selects the member to parse it
+                        # as, so an artifact that does not match its kind's shape
+                        # fails here rather than being stored as an unreadable blob.
+                        payloads = []
+                        for raw in artifacts_collected:
+                            try:
+                                payloads.append(
+                                    artifact_payload_adapter.validate_python(raw)
+                                )
+                            except ValidationError:
+                                logger.warning(
+                                    "Discarding malformed %r artifact",
+                                    raw.get("kind"),
+                                    exc_info=True,
+                                )
+                        artifact_crud.bulk_create_for_message(
                             db,
-                            job_id=job_id,
-                            message_id=assistant_message.id,  # type: ignore[arg-type]
-                        )
-                        background_tasks.add_task(
-                            generate_chart,
-                            job_id=job_id,
-                            project_id=uuid.UUID(request.project_id),
+                            message=assistant_message,
+                            conversation=conversation,
+                            payloads=payloads,
                             user=current_user,
                         )
+
+                    # Charts are dispatched only now, because the turn they belong
+                    # to did not exist when the jobs were raised. Attaching them
+                    # first is what lets a finished chart land back in this turn,
+                    # and lets a reload show the pending card in the right place.
+                    if assistant_message and request.project_id:
+                        for job in chart_jobs:
+                            job_id = uuid.UUID(job["id"])
+                            chart_job_crud.update(
+                                db,
+                                job_id=job_id,
+                                message_id=assistant_message.id,  # type: ignore[arg-type]
+                            )
+                            background_tasks.add_task(
+                                generate_chart,
+                                job_id=job_id,
+                                project_id=uuid.UUID(request.project_id),
+                                user=current_user,
+                            )
+
+                await asyncio.to_thread(save_turn)
 
                 # The turn is saved. Renaming is cosmetic and must not turn a
                 # delivered answer into an error for the user.
@@ -733,7 +751,7 @@ async def chat_message_multipaper(
                         "time_taken": (
                             datetime.now(timezone.utc) - start_time
                         ).total_seconds(),
-                        "type": conversation.conversable_type,
+                        "type": conversable_type,
                         "project_id": request.project_id,
                         **mention_scope_props,
                         **usage_meter.as_properties(),
@@ -855,30 +873,30 @@ async def chat_message_stream(
                     else None
                 )
 
-                # Save user message
-                message_crud.create(
-                    db,
-                    obj_in=MessageCreate(
-                        conversation_id=uuid.UUID(request.conversation_id),
-                        role="user",
-                        content=request.user_query,
-                        references=formatted_references,
-                    ),
-                    user=current_user,
-                )
+                def save_turn() -> None:
+                    message_crud.create(
+                        db,
+                        obj_in=MessageCreate(
+                            conversation_id=uuid.UUID(request.conversation_id),
+                            role="user",
+                            content=request.user_query,
+                            references=formatted_references,
+                        ),
+                        user=current_user,
+                    )
+                    message_crud.create(
+                        db,
+                        obj_in=MessageCreate(
+                            conversation_id=uuid.UUID(request.conversation_id),
+                            role="assistant",
+                            content=full_content,
+                            references=evidence if evidence else None,
+                            trace=evidence_container.get("trace"),
+                        ),
+                        user=current_user,
+                    )
 
-                # Save assistant message with both content and evidence
-                message_crud.create(
-                    db,
-                    obj_in=MessageCreate(
-                        conversation_id=uuid.UUID(request.conversation_id),
-                        role="assistant",
-                        content=full_content,
-                        references=evidence if evidence else None,
-                        trace=evidence_container.get("trace"),
-                    ),
-                    user=current_user,
-                )
+                await asyncio.to_thread(save_turn)
 
                 # Track chat message event
                 track_event(

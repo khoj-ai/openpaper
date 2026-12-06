@@ -230,15 +230,20 @@ class PaperOperations(BaseLLMClient):
             else None
         )
 
-        paper: Paper = paper_crud.get(db, id=paper_id, user=current_user)
+        paper = await asyncio.to_thread(
+            paper_crud.get, db, id=paper_id, user=current_user
+        )
 
         if not paper:
             raise PaperNotFoundError(f"Paper with ID {paper_id} not found.")
 
         casted_conversation_id = uuid.UUID(conversation_id)
 
-        conversation_history = message_crud.get_conversation_messages(
-            db, conversation_id=casted_conversation_id, current_user=current_user
+        conversation_history = await asyncio.to_thread(
+            message_crud.get_conversation_messages,
+            db,
+            conversation_id=casted_conversation_id,
+            current_user=current_user,
         )
 
         additional_instructions = ""

@@ -79,7 +79,8 @@ class MultiPaperOperations(EvidenceOperations):
 
         casted_conversation_id = uuid.UUID(conversation_id)
 
-        conversation_history = message_crud.get_conversation_messages(
+        conversation_history = await asyncio.to_thread(
+            message_crud.get_conversation_messages,
             db,
             conversation_id=casted_conversation_id,
             current_user=current_user,
