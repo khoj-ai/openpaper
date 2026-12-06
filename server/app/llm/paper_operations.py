@@ -27,13 +27,12 @@ from app.llm.tools.file_tools import page_image_name, view_pages_of
 from app.schemas.message import ResponseStyle
 from app.schemas.responses import AudioOverviewForLLM, ToolCall, ToolTurn
 from app.schemas.user import CurrentUser
-from fastapi import Depends
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
 from app.database.crud.message_crud import message_crud
-from app.database.database import get_db, run_in_session
+from app.database.database import run_in_session
 from app.helpers.s3 import s3_service
 
 # Model calls single-paper chat makes for one answer: up to three turns that
@@ -155,12 +154,11 @@ class PaperOperations(BaseLLMClient):
         user: CurrentUser,
         length: Optional[Literal["short", "medium", "long"]] = "medium",
         additional_instructions: Optional[str] = None,
-        db: Session = Depends(get_db),
     ) -> AudioOverviewForLLM:
         """
         Create a narrative summary of the paper using the specified model
         """
-        paper = paper_crud.get(db, id=paper_id, user=user)
+        paper = run_in_session(paper_crud.get, id=paper_id, user=user)
 
         if not paper:
             raise ValueError(f"Paper with ID {paper_id} not found.")

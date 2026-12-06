@@ -9,7 +9,7 @@ from app.database.crud.message_crud import message_crud
 from app.database.crud.paper_crud import paper_crud
 from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
-from app.database.database import get_db, run_in_session
+from app.database.database import run_in_session
 from app.database.models import Paper
 from app.llm.citation_handler import AnswerStream, CitationHandler
 from app.llm.evidence_operations import (
@@ -38,7 +38,6 @@ from app.schemas.artifact import CitationArtifactPayload
 from app.schemas.message import EvidenceCollection
 from app.schemas.responses import AudioOverviewForLLM
 from app.schemas.user import CurrentUser
-from fastapi import Depends
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -271,7 +270,6 @@ class MultiPaperOperations(EvidenceOperations):
         additional_instructions: Optional[str] = None,
         length: Optional[Literal["short", "medium", "long"]] = "medium",
         project_id: Optional[str] = None,
-        db: Session = Depends(get_db),
     ) -> AudioOverviewForLLM:
         """
         Create a narrative summary across multiple papers using evidence gathering
@@ -305,22 +303,16 @@ class MultiPaperOperations(EvidenceOperations):
             evidence_collection = EvidenceCollection()
 
         # Get paper metadata for context
-        if project_id:
-            project = await asyncio.to_thread(
-                project_crud.get, db, id=project_id, user=current_user
-            )
-            if not project:
+        def load_papers(db: Session) -> List[Paper]:
+            if not project_id:
+                return paper_crud.get_all_available_papers(db, user=current_user)
+            if not project_crud.get(db, id=project_id, user=current_user):
                 raise ValueError("Project not found.")
-            all_papers = await asyncio.to_thread(
-                project_paper_crud.get_all_papers_by_project_id,
-                db,
-                project_id=uuid.UUID(project_id),
-                user=current_user,
+            return project_paper_crud.get_all_papers_by_project_id(
+                db, project_id=uuid.UUID(project_id), user=current_user
             )
-        else:
-            all_papers = await asyncio.to_thread(
-                paper_crud.get_all_available_papers, db, user=current_user
-            )
+
+        all_papers = await asyncio.to_thread(run_in_session, load_papers)
 
         paper_metadata = {
             str(paper.id): {
