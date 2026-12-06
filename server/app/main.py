@@ -62,11 +62,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     watchdog.stop()
 
 
+_debug = os.getenv("DEBUG", "False").lower() in ("true", "1", "t")
+
 app = FastAPI(
     title="Open Paper",
     description="A web application for uploading and annotating papers.",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if _debug else None,
+    redoc_url="/redoc" if _debug else None,
+    openapi_url="/openapi.json" if _debug else None,
 )
 
 client_domain = os.getenv("CLIENT_DOMAIN", "http://localhost:3000")
