@@ -18,10 +18,11 @@ import pymupdf
 from app.database.models import Message
 from app.helpers import pdf_pages
 from app.llm import paper_operations
-from app.llm.model_config import ModelEntry, ModelType
+from app.llm.model_config import ModelEntry
 from app.llm.paper_operations import PaperOperations
 from app.llm.provider import FileContent, StreamChunk
 from app.schemas.responses import ToolCall
+from tests.fakes import llm_client
 
 ANSWER = (
     "Accuracy rises with model size [^1].\n"
@@ -77,9 +78,9 @@ def answer(chunks: list[dict]) -> str:
 async def chat(
     provider: ScriptedProvider, paper_pdf: bytes, history: list[Message] = []
 ) -> list[dict]:
-    operations = PaperOperations(models={})
-    operations.models = {role: [ModelEntry("gemini", "m")] for role in ModelType}
-    operations._providers = {"gemini": provider}  # type: ignore[dict-item]
+    operations = llm_client(
+        ModelEntry("gemini", "m"), cls=PaperOperations, gemini=provider
+    )
     paper = SimpleNamespace(
         id=uuid4(), title="Scaling study", s3_object_key="papers/s.pdf", raw_content=""
     )

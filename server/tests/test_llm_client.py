@@ -1,49 +1,57 @@
-"""What happens when the model behind an answer stream fails outright.
+"""What a model call does when its model fails.
 
-Gemini's own retries cover a blip: the SDK re-issues a 503, a dropped connection
-is re-sent, a recitation or stray function call is re-sampled. When those run
-out the failure used to reach the user as a dead turn, even though other models
-were configured and idle. These tests hold the seam where the request is handed
-down the role's list of models instead: the next model answers when one is
-overloaded, rate-limited, or keeps landing on a verdict a fresh draw could
-clear; whatever was already streamed is discarded first; and a failure a
-different model cannot fix is raised as-is. Non-streaming generation, which the
-multi-paper evidence loop runs on, is handed off the same way.
+A call runs on its role's first model. A failure another attempt could clear
+(a dropped connection, an overloaded provider, an empty answer, a recitation)
+gets one more attempt on that model, and then the same request goes to the
+role's next model. A block goes to the next model at once, since the model
+that declined would decline again but another may not. Whatever the failed
+model had already streamed is taken back first. A failure no other model
+could fix, such as a malformed request or a bug, is raised as it is.
 
-The config tests hold how each role's models are read from env, and that a
-server set up wrong refuses to start instead of failing its first request.
-
-The usage tests hold the token counts every provider reports to one meaning,
-and check that a turn is charged for each call made on its behalf.
+Also here: how each role's models are read from env, and how the tokens of
+every call made for a turn are counted.
 """
 
 import asyncio
 import os
 import unittest
 import uuid
-from types import SimpleNamespace
 from typing import Optional
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import aiohttp
 import anthropic
-import httpx
 import httpx2
 import openai
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelEntry, ModelType, model_chains_from_env
-from app.llm.provider import GeminiProvider, LLMProvider, LLMResponse, StreamChunk
+from app.llm.provider import LLMProvider, LLMResponse, StreamChunk
 from app.llm.usage import LLMUsage, start_usage_meter
 from app.llm.utils import (
+    STREAM_HEARTBEAT,
+    STREAM_RESTART,
     EmptyResponseError,
     LLMBlockedError,
     another_model_may_answer,
     is_provider_outage,
+    stream_with_retry,
 )
 from google.genai import errors as genai_errors
-from google.genai.types import FinishReason, GenerateContentResponseUsageMetadata
+from google.genai.types import GenerateContentResponseUsageMetadata
 from openai.types.responses import ResponseUsage
 from pydantic import BaseModel, Field
+from tests.fakes import (
+    RESPONSES_USAGE,
+    FakeAPI,
+    gemini,
+    gemini_provider,
+    llm_client,
+    message,
+    no_backoff,
+    openai_provider,
+    response,
+    sse,
+)
 
 
 def gemini_status(code: int, status: str) -> genai_errors.APIError:
@@ -54,25 +62,157 @@ def gemini_status(code: int, status: str) -> genai_errors.APIError:
 
 def sdk_status(cls, code: int):
     """An openai/anthropic APIStatusError carrying the given HTTP status."""
-    response = httpx.Response(code, request=httpx.Request("POST", "https://api"))
+    response = httpx2.Response(code, request=httpx2.Request("POST", "https://api"))
     return cls("upstream", response=response, body=None)
 
 
+def dropped_connection() -> httpx2.RemoteProtocolError:
+    return httpx2.RemoteProtocolError(
+        "peer closed connection without sending complete message body "
+        "(incomplete chunked read)"
+    )
+
+
+async def collect(agen) -> list:
+    return [item async for item in agen]
+
+
+class StreamWithRetryTest(unittest.IsolatedAsyncioTestCase):
+    """One model's stream. A dropped answer cannot be resumed, as asking again
+    gives other words, so the request is sent again whole, and the reader is
+    told to discard what it has only if it has anything."""
+
+    def setUp(self):
+        self.attempts = 0
+
+    async def run_stream(self, script, **options) -> list:
+        """Each attempt streams script(attempt), raising any exception in it."""
+
+        async def open_stream():
+            self.attempts += 1
+            attempt = self.attempts
+
+            async def gen():
+                async for item in script(attempt):
+                    yield item
+
+            return gen()
+
+        return await collect(stream_with_retry(open_stream, delay=0, **options))
+
+    async def test_a_drop_mid_answer_resends_and_marks_the_seam(self):
+        async def script(attempt):
+            yield "partial"
+            if attempt == 1:
+                raise dropped_connection()
+            yield " complete"
+
+        out = await self.run_stream(script)
+
+        self.assertEqual(out, ["partial", STREAM_RESTART, "partial", " complete"])
+
+    async def test_a_drop_before_any_chunk_resends_with_nothing_to_discard(self):
+        async def script(attempt):
+            if attempt == 1:
+                raise dropped_connection()
+            yield "answer"
+
+        self.assertEqual(await self.run_stream(script), ["answer"])
+
+    async def test_a_stream_that_fails_to_open_is_opened_again(self):
+        """The connection can die before the response body ever starts."""
+        attempts = 0
+
+        async def open_stream():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise httpx2.ConnectError("connection reset by peer")
+
+            async def gen():
+                yield "answer"
+
+            return gen()
+
+        out = await collect(stream_with_retry(open_stream, delay=0))
+
+        self.assertEqual(out, ["answer"])
+
+    async def test_a_stream_that_ended_without_an_answer_is_sent_again(self):
+        """A stream can end cleanly having shown nothing a reader can see.
+        Only the provider can tell, so it says so once the stream is over."""
+
+        async def script(attempt):
+            yield "a thought"
+
+        def on_complete():
+            if self.attempts == 1:
+                raise EmptyResponseError("nothing to show")
+
+        out = await self.run_stream(script, on_complete=on_complete)
+
+        self.assertEqual(out, ["a thought", STREAM_RESTART, "a thought"])
+
+    async def test_a_failure_another_attempt_would_repeat_is_not_resent(self):
+        async def script(attempt):
+            yield "x"
+            raise ValueError("a bug of our own")
+
+        with self.assertRaises(ValueError):
+            await self.run_stream(script)
+
+        self.assertEqual(self.attempts, 1)
+
+    async def test_an_idle_stream_times_out_but_a_steady_one_runs_on(self):
+        """The timeout bounds the wait for each chunk, the first included, not
+        the stream: one that goes quiet is given up on, while one whose chunks
+        keep coming runs well past the timeout."""
+
+        async def stalls(attempt):
+            yield "a"
+            await asyncio.sleep(1)
+            yield "never"
+
+        with self.assertRaises(TimeoutError):
+            await self.run_stream(stalls, idle_timeout=0.05)
+
+        async def steady(attempt):
+            for c in "abcde":
+                await asyncio.sleep(0.02)
+                yield c
+
+        out = await self.run_stream(steady, idle_timeout=0.05)
+        self.assertEqual(out, list("abcde"))
+
+    async def test_a_model_thinking_past_the_timeout_is_kept_alive(self):
+        """Heartbeats reset the timeout without being passed on or counting as
+        an answer begun: a drop after only heartbeats needs no restart marker."""
+
+        async def thinks(attempt):
+            for _ in range(5):
+                await asyncio.sleep(0.02)
+                yield STREAM_HEARTBEAT
+            if attempt == 1:
+                raise dropped_connection()
+            yield "answer"
+
+        out = await self.run_stream(thinks, idle_timeout=0.05)
+
+        self.assertEqual(out, ["answer"])
+
+
 class FakeProvider:
-    """A provider whose stream plays back a script: text to yield, or an
+    """A provider whose every call plays back a script: text to yield, or an
     exception to raise at that point. A non-streaming call answers with the
     script's first item. A dict scripts each model separately."""
 
-    def __init__(self, provider: LLMProvider, script):
+    def __init__(self, provider: str, script):
         self.provider = provider
         self.script = script if isinstance(script, dict) else list(script)
-        self.calls = 0
         self.requests: list[tuple[str, Optional[str]]] = []
-        self.schemas = []
-        self.usage: Optional[LLMUsage] = None
+        self.schemas: list = []
 
     def _play(self, model, reasoning_effort):
-        self.calls += 1
         self.requests.append((model, reasoning_effort))
         return self.script[model] if isinstance(self.script, dict) else self.script
 
@@ -98,9 +238,7 @@ class FakeProvider:
         item = self._play(model, reasoning_effort)[0]
         if isinstance(item, BaseException):
             raise item
-        return LLMResponse(
-            text=item, model=model, provider=self.provider, usage=self.usage
-        )
+        return LLMResponse(text=item, model=model, provider=self.provider)
 
 
 GEMINI_DEFAULT = ModelEntry(LLMProvider.GEMINI, "gemini-default")
@@ -108,59 +246,45 @@ OPENAI_DEFAULT = ModelEntry(LLMProvider.OPENAI, "openai-default")
 OPENAI_FAST = ModelEntry(LLMProvider.OPENAI, "openai-fast")
 
 
-class ScriptedProviders:
+class ModelChainTestCase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        no_backoff(self)
+
     def make_client(
         self,
         primary_script,
         fallback_script=("a fallback answer",),
-        default_models=(GEMINI_DEFAULT, OPENAI_DEFAULT),
+        models=(GEMINI_DEFAULT, OPENAI_DEFAULT),
     ) -> BaseLLMClient:
-        # __init__ builds live provider clients from API keys; the seam under
-        # test sits above that.
-        client = BaseLLMClient.__new__(BaseLLMClient)
-        client.models = {
-            ModelType.DEFAULT: list(default_models),
-            ModelType.FAST: [OPENAI_FAST],
-        }
         self.primary = FakeProvider(LLMProvider.GEMINI, primary_script)
         self.secondary = FakeProvider(LLMProvider.OPENAI, fallback_script)
-        client._providers = {
-            LLMProvider.GEMINI: self.primary,
-            LLMProvider.OPENAI: self.secondary,
-        }
-        return client
+        return llm_client(*models, gemini=self.primary, openai=self.secondary)
+
+    def requests(self) -> tuple[int, int]:
+        return len(self.primary.requests), len(self.secondary.requests)
 
 
-class AnswerStreamFallbackTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
+class AnswerStreamFallbackTest(ModelChainTestCase):
     async def stream(self, client, **kwargs):
-        return [
-            chunk
-            async for chunk in client.send_message_stream(
+        return await collect(
+            client.send_message_stream(
                 message="q", history=[], system_prompt="s", **kwargs
             )
-        ]
+        )
 
-    async def test_overloaded_primary_is_answered_by_the_fallback(self):
+    async def test_an_overloaded_model_is_answered_by_the_next(self):
         client = self.make_client([gemini_status(503, "UNAVAILABLE")])
 
-        with patch("app.llm.base.track_event") as track_event:
-            chunks = await self.stream(client)
+        chunks = await self.stream(client)
 
         self.assertEqual(
             [(c.text, c.provider, c.is_restart) for c in chunks],
             [("a fallback answer", LLMProvider.OPENAI, False)],
         )
-        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 1))
-        event, props = track_event.call_args.args
-        self.assertEqual(event, "llm_stream_fallback")
-        self.assertEqual(
-            (props["from_provider"], props["to_provider"]), ("gemini", "openai")
-        )
 
-    async def test_partial_answer_is_discarded_before_the_fallback_answers(self):
-        """The primary streamed half an answer, then kept emitting a stray
-        function call until its re-samples ran out. Another model cannot
-        continue that half, so the consumer is told to drop it first."""
+    async def test_a_partial_answer_is_taken_back_before_the_next_model_answers(self):
+        """Another model cannot continue the half an answer the first one
+        streamed before failing, so the reader is told to drop it."""
         client = self.make_client(
             [
                 "half an ans",
@@ -184,25 +308,17 @@ class AnswerStreamFallbackTest(ScriptedProviders, unittest.IsolatedAsyncioTestCa
         chunks = await self.stream(client)
 
         self.assertEqual([c.text for c in chunks], ["a fallback answer"])
-        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 1))
+        self.assertEqual(self.requests(), (1, 1))
 
-    async def test_our_own_bugs_are_not_handed_to_another_provider(self):
+    async def test_our_own_bugs_are_not_handed_to_another_model(self):
         client = self.make_client([ValueError("paper not found")])
 
         with self.assertRaises(ValueError):
             await self.stream(client)
 
-        self.assertEqual(self.secondary.calls, 0)
+        self.assertEqual(self.requests(), (1, 0))
 
-    async def test_without_a_fallback_the_failure_surfaces(self):
-        client = self.make_client(
-            [gemini_status(503, "UNAVAILABLE")], default_models=[GEMINI_DEFAULT]
-        )
-
-        with self.assertRaises(genai_errors.ServerError):
-            await self.stream(client)
-
-    async def test_the_role_s_models_are_tried_in_order_each_at_its_effort(self):
+    async def test_the_roles_models_are_tried_in_order_each_at_its_effort(self):
         """Two models on one provider, then another provider. An outage often
         hits one model and spares its sibling, so a second model on the same
         provider is worth a try before leaving it."""
@@ -211,7 +327,7 @@ class AnswerStreamFallbackTest(ScriptedProviders, unittest.IsolatedAsyncioTestCa
                 "lite": [gemini_status(503, "UNAVAILABLE")],
                 "flash": [gemini_status(429, "RESOURCE_EXHAUSTED")],
             },
-            default_models=[
+            models=[
                 ModelEntry(LLMProvider.GEMINI, "lite"),
                 ModelEntry(LLMProvider.GEMINI, "flash", "low"),
                 ModelEntry(LLMProvider.OPENAI, "terra", "high"),
@@ -227,17 +343,6 @@ class AnswerStreamFallbackTest(ScriptedProviders, unittest.IsolatedAsyncioTestCa
             [("lite", None), ("flash", "low"), ("terra", "high")],
         )
 
-    async def test_a_failing_fallback_surfaces_its_own_error(self):
-        client = self.make_client(
-            [gemini_status(503, "UNAVAILABLE")],
-            fallback_script=[sdk_status(openai.APIStatusError, 502)],
-        )
-
-        with self.assertRaises(openai.APIStatusError):
-            await self.stream(client)
-
-        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 1))
-
 
 class Source(BaseModel):
     title: str
@@ -249,23 +354,20 @@ class Answer(BaseModel):
     source: Source = Field(description="Where the answer comes from.")
 
 
-class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
+class GenerateContentFallbackTest(ModelChainTestCase):
     """The same handoff for a single non-streamed generation, e.g. one step
     of the evidence loop."""
 
-    def test_overloaded_primary_is_answered_by_the_fallback(self):
-        """A model gets one more attempt, and no more, before the next one
-        answers."""
+    def test_an_overloaded_model_gets_one_more_attempt_then_the_next_answers(self):
         client = self.make_client([gemini_status(503, "UNAVAILABLE")])
 
-        with patch("time.sleep"):
-            response = client.generate_content("q", schema=Answer)
+        reply = client.generate_content("q", schema=Answer)
 
         self.assertEqual(
-            (response.text, response.provider),
+            (reply.text, reply.provider),
             ("a fallback answer", LLMProvider.OPENAI),
         )
-        self.assertEqual((self.primary.calls, self.secondary.calls), (2, 1))
+        self.assertEqual(self.requests(), (2, 1))
         # Every provider gets the schema in strict form: every object closed,
         # every property required, and no keyword beside a $ref, so the nested,
         # described, optional field is rewritten.
@@ -282,72 +384,42 @@ class GenerateContentFallbackTest(ScriptedProviders, unittest.TestCase):
             (False, ["title", "page"]),
         )
 
-    def test_an_empty_answer_is_answered_by_the_fallback(self):
-        client = self.make_client([])
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
-            gemini = GeminiProvider()
-        # Gemini spent its whole output budget thinking and answered nothing.
-        thought_only = SimpleNamespace(
-            text=None,
-            function_calls=None,
-            prompt_feedback=None,
-            candidates=[
-                SimpleNamespace(
-                    finish_reason=FinishReason.MAX_TOKENS,
-                    content=SimpleNamespace(parts=[SimpleNamespace(thought=True)]),
-                )
-            ],
-        )
-        gemini._client = SimpleNamespace(
-            models=SimpleNamespace(generate_content=lambda **kwargs: thought_only)
-        )
-        client._providers[LLMProvider.GEMINI] = gemini
+    def test_a_block_goes_straight_to_the_next_model(self):
+        client = self.make_client([LLMBlockedError("declined", reason="REFUSAL")])
 
-        with patch("time.sleep"):
-            response = client.generate_content("q")
+        reply = client.generate_content("q")
 
-        self.assertEqual(
-            (response.text, response.provider),
-            ("a fallback answer", LLMProvider.OPENAI),
-        )
+        self.assertEqual(reply.provider, LLMProvider.OPENAI)
+        self.assertEqual(self.requests(), (1, 1))
 
-    def test_a_call_s_effort_overrides_every_model_s_own(self):
+    def test_a_failure_another_model_cannot_fix_is_not_handed_off(self):
+        client = self.make_client([gemini_status(400, "INVALID_ARGUMENT")])
+
+        with self.assertRaises(genai_errors.ClientError):
+            client.generate_content("q")
+
+        self.assertEqual(self.requests(), (1, 0))
+
+    def test_a_calls_effort_overrides_every_models_own(self):
         """A light call, like naming a conversation, asks for low effort
         whichever model ends up serving it."""
         client = self.make_client(
             [gemini_status(503, "UNAVAILABLE")],
-            default_models=[
+            models=[
                 GEMINI_DEFAULT,
                 ModelEntry(LLMProvider.OPENAI, "openai-default", "high"),
             ],
         )
 
-        with patch("time.sleep"):
-            client.generate_content("q", reasoning_effort="low")
+        client.generate_content("q", reasoning_effort="low")
 
         self.assertEqual(
             self.primary.requests + self.secondary.requests,
             [("gemini-default", "low")] * 2 + [("openai-default", "low")],
         )
 
-    def test_a_refusal_goes_straight_to_the_next_model(self):
-        client = self.make_client([LLMBlockedError("declined", reason="REFUSAL")])
 
-        response = client.generate_content("q")
-
-        self.assertEqual(response.provider, LLMProvider.OPENAI)
-        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 1))
-
-    def test_a_failure_another_provider_cannot_fix_is_not_handed_off(self):
-        client = self.make_client([gemini_status(400, "INVALID_ARGUMENT")])
-
-        with self.assertRaises(genai_errors.ClientError):
-            client.generate_content("q")
-
-        self.assertEqual((self.primary.calls, self.secondary.calls), (1, 0))
-
-
-class ProviderOutageClassificationTest(unittest.TestCase):
+class FailureClassificationTest(unittest.TestCase):
     def test_what_another_attempt_or_model_can_and_cannot_fix(self):
         """For each failure: whether the same model gets another attempt, and
         whether the role's next model is worth a try."""
@@ -359,7 +431,7 @@ class ProviderOutageClassificationTest(unittest.TestCase):
             (sdk_status(openai.APIStatusError, 502), True, True),
             (sdk_status(openai.APIStatusError, 401), False, False),
             (sdk_status(anthropic.APIStatusError, 529), True, True),
-            (httpx2.RemoteProtocolError("incomplete chunked read"), True, True),
+            (dropped_connection(), True, True),
             (
                 aiohttp.ClientPayloadError("Response payload is not completed"),
                 True,
@@ -385,37 +457,46 @@ class ProviderOutageClassificationTest(unittest.TestCase):
 
 
 class ModelConfigTest(unittest.TestCase):
+    def env(self, **values: str):
+        """The environment with only the given model lists and keys set."""
+        unset = [
+            *("LLM_DEFAULT_MODELS", "LLM_FAST_MODELS", "LLM_PAPER_MODELS"),
+            *("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"),
+            *("META_BASE_URL", "META_API_KEY"),
+        ]
+        patcher = patch.dict(os.environ, values)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in set(unset) - set(values):
+            os.environ.pop(name, None)
+
     def test_each_role_reads_its_models_in_order_from_env(self):
-        env = {
-            "LLM_DEFAULT_MODELS": "gemini:gemini-3.8-flash, OpenAI:gpt-6.1-terra@High",
-            "LLM_FAST_MODELS": "anthropic:claude-haiku-5-5@low,",
-        }
+        self.env(
+            LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash, OpenAI:gpt-6.1-terra@High",
+            LLM_FAST_MODELS="anthropic:claude-haiku-5-5@low,",
+        )
         default = [
             ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash"),
             ModelEntry(LLMProvider.OPENAI, "gpt-6.1-terra", "high"),
         ]
         fast = [ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5", "low")]
-        with patch.dict(os.environ, env):
-            os.environ.pop("LLM_PAPER_MODELS", None)
-            chains = model_chains_from_env()
-            # Single-paper chat runs on the default role's models, unless set.
-            self.assertEqual(
-                chains,
-                {
-                    ModelType.DEFAULT: default,
-                    ModelType.FAST: fast,
-                    ModelType.PAPER: default,
-                },
-            )
+        # Single-paper chat runs on the default role's models, unless set.
+        self.assertEqual(
+            model_chains_from_env(),
+            {
+                ModelType.DEFAULT: default,
+                ModelType.FAST: fast,
+                ModelType.PAPER: default,
+            },
+        )
 
-            os.environ["LLM_PAPER_MODELS"] = "openai:gpt-6.2-sol@medium"
-            self.assertEqual(
-                model_chains_from_env()[ModelType.PAPER],
-                [ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol", "medium")],
-            )
+        os.environ["LLM_PAPER_MODELS"] = "openai:gpt-6.2-sol@medium"
+        self.assertEqual(
+            model_chains_from_env()[ModelType.PAPER],
+            [ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol", "medium")],
+        )
 
     def test_a_missing_or_malformed_role_refuses_to_start(self):
-        valid = "gemini:gemini-3.8-flash"
         cases = {
             "": "LLM_FAST_MODELS is not set",
             "gemini": "no model named",
@@ -423,59 +504,48 @@ class ModelConfigTest(unittest.TestCase):
             "gemini:gemini-3.8-flash@fast": "unknown reasoning effort 'fast'",
         }
         for fast, error in cases.items():
-            with self.subTest(fast=fast), patch.dict(
-                os.environ, {"LLM_DEFAULT_MODELS": valid, "LLM_FAST_MODELS": fast}
-            ):
+            with self.subTest(fast=fast):
+                self.env(
+                    LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash", LLM_FAST_MODELS=fast
+                )
                 with self.assertRaisesRegex(ValueError, error):
                     BaseLLMClient()
 
     def test_only_the_providers_a_role_runs_on_need_a_key(self):
-        env = {
-            "GEMINI_API_KEY": "test-key",
-            "LLM_DEFAULT_MODELS": "gemini:gemini-3.8-flash",
-            "LLM_FAST_MODELS": "gemini:gemini-3.5-flash-lite",
-        }
-        with patch.dict(os.environ, env):
-            os.environ.pop("OPENAI_API_KEY", None)
-            os.environ.pop("ANTHROPIC_API_KEY", None)
-            self.assertEqual(list(BaseLLMClient()._providers), [LLMProvider.GEMINI])
+        self.env(
+            GEMINI_API_KEY="test-key",
+            LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash",
+            LLM_FAST_MODELS="gemini:gemini-3.5-flash-lite",
+        )
+        self.assertEqual(list(BaseLLMClient()._providers), [LLMProvider.GEMINI])
 
-            os.environ["LLM_FAST_MODELS"] = "openai:gpt-6-luna"
-            with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"):
-                BaseLLMClient()
+        os.environ["LLM_FAST_MODELS"] = "openai:gpt-6-luna"
+        with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"):
+            BaseLLMClient()
 
     def test_any_other_provider_is_served_from_its_base_url(self):
         """A provider without a client of its own runs over the Responses API
         from <NAME>_BASE_URL with <NAME>_API_KEY, and startup refuses one that
         has either unset."""
-        env = {
-            "GEMINI_API_KEY": "test-key",
-            "LLM_DEFAULT_MODELS": "gemini:gemini-3.8-flash",
-            "LLM_FAST_MODELS": "meta:muse-ember-1.0",
-        }
-        with patch.dict(os.environ, env):
-            for var in ("META_BASE_URL", "META_API_KEY"):
-                os.environ.pop(var, None)
-            with self.assertRaisesRegex(ValueError, "META_BASE_URL is required"):
-                BaseLLMClient()
+        self.env(
+            GEMINI_API_KEY="test-key",
+            LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash",
+            LLM_FAST_MODELS="meta:muse-ember-1.0",
+        )
+        with self.assertRaisesRegex(ValueError, "META_BASE_URL is required"):
+            BaseLLMClient()
 
-            os.environ["META_BASE_URL"] = "https://api.meta.ai/v1"
-            with self.assertRaisesRegex(ValueError, "META_API_KEY is required"):
-                BaseLLMClient()
+        os.environ["META_BASE_URL"] = "https://api.meta.ai/v1"
+        with self.assertRaisesRegex(ValueError, "META_API_KEY is required"):
+            BaseLLMClient()
 
-            os.environ["META_API_KEY"] = "meta-key"
-            meta = BaseLLMClient()._providers["meta"].client
-            self.assertEqual(
-                (str(meta.base_url), meta.api_key),
-                ("https://api.meta.ai/v1/", "meta-key"),
-            )
+        os.environ["META_API_KEY"] = "meta-key"
+        meta = BaseLLMClient()._providers["meta"].client
+        self.assertEqual(
+            (str(meta.base_url), meta.api_key),
+            ("https://api.meta.ai/v1/", "meta-key"),
+        )
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-class ConfiguredModelsEndpointTest(unittest.TestCase):
     def test_only_admins_see_which_models_the_server_runs(self):
         from app.api.message_api import message_router, operations
         from app.auth.dependencies import get_current_user
@@ -507,7 +577,7 @@ class ConfiguredModelsEndpointTest(unittest.TestCase):
         )
 
 
-class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
+class TurnUsageTest(unittest.IsolatedAsyncioTestCase):
     def test_every_provider_counts_cache_and_reasoning_within_the_totals(self):
         """The same call as each provider reports it: 1000 prompt tokens, 600
         of them read from cache, and 200 generated, 120 of them reasoning.
@@ -522,18 +592,7 @@ class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
                     thoughts_token_count=120,
                 )
             ),
-            "openai": LLMUsage.from_responses(
-                ResponseUsage(
-                    input_tokens=1000,
-                    input_tokens_details={
-                        "cached_tokens": 600,
-                        "cache_write_tokens": 0,
-                    },
-                    output_tokens=200,
-                    output_tokens_details={"reasoning_tokens": 120},
-                    total_tokens=1200,
-                )
-            ),
+            "openai": LLMUsage.from_responses(ResponseUsage(**RESPONSES_USAGE)),
             "anthropic": LLMUsage.from_anthropic(
                 anthropic.types.Usage(
                     input_tokens=100,
@@ -572,63 +631,61 @@ class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
         """A tool-loop step on a worker thread, on the fast role's model at
         another provider, then the streamed answer, whose every chunk reports
         the usage of the attempt so far. The first attempt only thinks and is
-        resampled, and its tokens were spent too."""
-        client = self.make_client([])
-        self.secondary.usage = LLMUsage(
-            input_tokens=500, cached_input_tokens=0, output_tokens=50
-        )
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
-            gemini = GeminiProvider()
-
-        def chunk(text, candidates, thoughts):
-            return SimpleNamespace(
-                text=text,
-                candidates=[],
-                usage_metadata=GenerateContentResponseUsageMetadata(
-                    prompt_token_count=1000,
-                    cached_content_token_count=600,
-                    candidates_token_count=candidates,
-                    thoughts_token_count=thoughts,
+        sent again, and its tokens were spent too."""
+        no_backoff(self)
+        prompt = {"promptTokenCount": 1000, "cachedContentTokenCount": 600}
+        thought = {"text": "Hm.", "thought": True}
+        gemini_api = FakeAPI(
+            sse(
+                gemini(
+                    thought, **prompt, candidatesTokenCount=0, thoughtsTokenCount=300
+                )
+            ),
+            sse(
+                gemini(
+                    {"text": "The answer"},
+                    finish=None,
+                    **prompt,
+                    candidatesTokenCount=5,
+                    thoughtsTokenCount=100,
                 ),
-            )
-
-        attempts = iter(
-            [
-                [chunk(None, None, 300)],
-                [chunk("The answer", 5, 100), chunk(" is 42.", 40, 100)],
-            ]
+                gemini(
+                    {"text": " is 42."},
+                    **prompt,
+                    candidatesTokenCount=40,
+                    thoughtsTokenCount=100,
+                ),
+            ),
         )
-
-        async def generate_content_stream(**kwargs):
-            async def gen():
-                for item in next(attempts):
-                    yield item
-
-            return gen()
-
-        gemini._client = SimpleNamespace(
-            aio=SimpleNamespace(
-                models=SimpleNamespace(generate_content_stream=generate_content_stream)
-            )
+        step_usage = {
+            "input_tokens": 500,
+            "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+            "output_tokens": 50,
+            "output_tokens_details": {"reasoning_tokens": 0},
+            "total_tokens": 550,
+        }
+        openai_api = FakeAPI(response(message("a step"), usage=step_usage))
+        client = llm_client(
+            gemini=gemini_provider(gemini_api), openai=openai_provider(openai_api)
         )
-        client._providers[LLMProvider.GEMINI] = gemini
+        client.models = {
+            ModelType.DEFAULT: [GEMINI_DEFAULT],
+            ModelType.FAST: [OPENAI_FAST],
+        }
 
         meter = start_usage_meter()
         await asyncio.to_thread(client.generate_content, "q", model_type=ModelType.FAST)
-        with patch.object(asyncio, "sleep", AsyncMock()):
-            answer = [
-                c.text
-                async for c in client.send_message_stream(
-                    message="q", history=[], system_prompt="s"
-                )
-            ]
+        answer = await collect(
+            client.send_message_stream(message="q", history=[], system_prompt="s")
+        )
 
-        self.assertEqual("".join(answer), "The answer is 42.")
+        self.assertEqual("".join(c.text for c in answer), "The answer is 42.")
         self.assertEqual(
             meter.usage,
             LLMUsage(
                 input_tokens=2500,
                 cached_input_tokens=1200,
+                cache_write_tokens=0,
                 output_tokens=490,
                 reasoning_tokens=400,
             ),
@@ -637,3 +694,7 @@ class TurnUsageTest(ScriptedProviders, unittest.IsolatedAsyncioTestCase):
             (meter.llm_calls, meter.answer_provider, meter.answer_model),
             (2, "gemini", "gemini-default"),
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

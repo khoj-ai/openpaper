@@ -1,52 +1,59 @@
-"""Chart artifact invariants.
+"""Chart artifacts, from a request to cited points.
 
-Tests are grouped by the property they defend: that a paper's absence is
-explained, that identical evidence yields an identical chart, that the evidence
-retrieved actually reaches the extractor, and that a paper reporting several
-entities contributes several independent points.
+Tests are grouped by the property they guard: a paper's absence from a chart is
+explained, the same evidence yields the same chart, each paper is read on its
+own, and a paper reporting several entities contributes several points.
 
-Most of these exist because the pipeline once violated them and produced
-different charts for identical requests. Treat the file as the spec — add a
-failing test before changing pipeline behaviour.
+The model's replies are supplied by each test. Papers are served at the paper
+lookup and the S3 download, except in the last class, which plans and gathers
+evidence over a project's papers in Postgres. Code bound for the sandbox runs
+locally (see tests/sandbox.py).
 """
 
 import json
 import unittest
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.helpers.compute_agent import ComputeAgentError
+from app.database.crud.paper_crud import paper_crud
+from app.database.models import Paper, Project, ProjectPaper, ProjectRole, ProjectRoles
+from app.helpers.compute_agent import OUTPUT_PATH, TABLE_PATH
+from app.helpers.s3 import s3_service
 from app.helpers.unit_conversion import (
+    HARNESS,
     ConversionError,
-    ConversionResult,
     is_identity,
     shape_error,
 )
 from app.llm.chart_operations import ChartOperations
-from app.llm.chart_operations.extraction import _plan_screen as _real_plan_screen
 from app.llm.chart_operations.quantities import parse_quantity
-from app.llm.conversation_operations import DataTableOperations
 from app.llm.provider import LLMResponse
 from app.schemas.chart import ChartCalculation, ChartField, ChartPlan
-from app.schemas.responses import DataTableCellValue, ToolCall
+from app.schemas.responses import ToolCall
+from app.schemas.user import CurrentUser
+from tests.db import DatabaseTestCase
+from tests.sandbox import local_sandbox, script_writer
+
+
+def reply(text: str = "", tool_calls: list[ToolCall] | None = None) -> LLMResponse:
+    return LLMResponse(text=text, model="m", provider="gemini", tool_calls=tool_calls)
 
 
 class StubChartOperations(ChartOperations):
-    """Chart operations with the LLM replaced by canned structured output.
-
-    Records every generate_content call so tests can assert on how the
-    extractor is driven (how many calls, how much context per call), not only
-    on what comes back.
+    """Chart operations with the model's replies supplied by the test: its
+    structured output as JSON text, or a whole turn. The last reply repeats,
+    so one extraction result answers every paper's call, and each call is kept.
     """
 
-    def __init__(self, *payloads: str):
-        self.payloads = list(payloads)
+    def __init__(self, *replies: str | LLMResponse):
+        self.replies = list(replies)
         self.calls: list[dict] = []
 
     def generate_content(self, **kwargs):
         self.calls.append(kwargs)
-        payload = self.payloads.pop(0) if len(self.payloads) > 1 else self.payloads[0]
-        return SimpleNamespace(text=payload)
+        answer = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        return answer if isinstance(answer, LLMResponse) else reply(answer)
 
     @property
     def last_prompt(self) -> str:
@@ -82,34 +89,52 @@ def simple_plan(
     )
 
 
-# build_chart_artifact reaches the database for each paper's stored PDF; the
-# stub below stands in for that, so tests exercise extraction rather than S3.
+def mentioning(plan: ChartPlan, *paper_ids: str) -> dict[str, list[str]]:
+    """Gathered text in which each of these papers names the plan's fields,
+    which is what gets a paper read."""
+    fields = [plan.x, plan.y, *([plan.series] if plan.series else []), *plan.fields]
+    line = "4: " + ", ".join(dict.fromkeys(field.label for field in fields))
+    return {paper_id: [line] for paper_id in paper_ids}
+
+
+# Outside a project a paper is looked up by its id and its PDF downloaded from
+# S3. Every paper has a stored PDF unless a test says otherwise.
 DB = {"current_user": SimpleNamespace(), "db": SimpleNamespace(), "project_id": None}
 
-_patches = []
+
+def stored_paper(db, id, user=None):
+    return SimpleNamespace(title=f"Paper {id}", s3_object_key=f"{id}.pdf")
+
+
+_patches = [
+    patch.object(paper_crud, "get", stored_paper),
+    patch.object(s3_service, "download_bytes", return_value=b"%PDF-1.4"),
+]
 
 
 def setUpModule():
-    _patches.append(
-        patch(
-            "app.llm.chart_operations.extraction._paper_pdf",
-            side_effect=lambda paper_id, *_a, **_k: (b"%PDF-1.4", f"{paper_id}.pdf"),
-        )
-    )
-    # The screen decides which papers are worth opening, and it is tested on
-    # its own terms in TestTheScreenDecidesWhatIsOpened. Everywhere else the
-    # fixtures are about what happens to a paper once it IS opened, so any
-    # paper with gathered evidence is treated as worth opening.
-    _patches.append(
-        patch("app.llm.chart_operations.extraction._plan_screen", return_value=len)
-    )
-    for started in _patches:
-        started.start()
+    for patcher in _patches:
+        patcher.start()
 
 
 def tearDownModule():
-    for started in _patches:
-        started.stop()
+    for patcher in _patches:
+        patcher.stop()
+
+
+SCORE_BY_BENCHMARK = json.dumps(
+    {
+        "candidates": [
+            {
+                "title": "Score by benchmark",
+                "chart_type": "bar",
+                "x": {"key": "benchmark", "label": "Benchmark"},
+                "y": {"key": "score", "label": "Score"},
+                "fields": [],
+            }
+        ]
+    }
+)
 
 
 def records_json(*records: dict) -> str:
@@ -137,6 +162,27 @@ def record(paper_id: str, title: str, **values: tuple[str, ...]) -> dict:
     }
 
 
+def point(paper_id: str, benchmark: str, score: str, quote: str) -> dict:
+    """A record for the default plan: one benchmark's score, from one quote."""
+    return record(paper_id, "?", benchmark=(benchmark, quote), score=(score, quote))
+
+
+# Stands for the script the model writes for "hits / total": the sandbox runs
+# it against the table of extracted inputs, one row per chart point.
+RATIO = f"""import json
+
+table = json.load(open("{TABLE_PATH}"))
+ratios = {{
+    row["paper_id"]: float(row["cells"]["hits"]["value"])
+    / float(row["cells"]["total"]["value"])
+    for row in table["rows"]
+}}
+json.dump(
+    {{"columns": {{"hit_ratio": ratios}}, "warnings": ["totals are task counts"]}},
+    open("{OUTPUT_PATH}", "w"),
+)"""
+
+
 class TestChartRecords(unittest.TestCase):
     """What the extractor returns becomes the chart; the pipeline decides
     which papers those records may speak for, and reports the rest."""
@@ -144,23 +190,13 @@ class TestChartRecords(unittest.TestCase):
     def test_every_returned_record_is_plotted_and_the_rest_reported(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "one",
-                    "?",
-                    benchmark=("A", "accuracy was 91%"),
-                    score=("91", "accuracy was 91%"),
-                ),
-                record(
-                    "two",
-                    "?",
-                    benchmark=("B", "invented sentence"),
-                    score=("80", "invented sentence"),
-                ),
+                point("one", "A", "91", "accuracy was 91%"),
+                point("two", "B", "80", "invented sentence"),
             )
         ).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={"one": ["12: accuracy was 91%"], "two": ["accuracy was 80%"]},
+            evidence=mentioning(simple_plan(), "one", "two"),
             papers=[
                 ("one", "Paper one"),
                 ("two", "Paper two"),
@@ -174,67 +210,23 @@ class TestChartRecords(unittest.TestCase):
         # Only the paper the extractor said nothing about is reported as a gap.
         self.assertEqual(set(artifact.coverage.excluded), {"three"})
 
-    def test_paper_never_returned_by_the_extractor_is_still_reported(self):
-        artifact = StubChartOperations(records_json()).build_chart_artifact(
-            prompt="chart scores",
-            plan=simple_plan(),
-            evidence={},
-            papers=[("one", "Paper one"), ("two", "Paper two")],
-            **DB,
-        )
-
-        assert artifact is not None
-        self.assertEqual(artifact.coverage.searched_paper_ids, ["one", "two"])
-        self.assertEqual(artifact.coverage.included_paper_ids, [])
-        self.assertEqual(set(artifact.coverage.excluded), {"one", "two"})
-
-    def test_record_for_a_paper_outside_the_roster_is_dropped(self):
-        artifact = StubChartOperations(
-            records_json(
-                record(
-                    "hallucinated",
-                    "?",
-                    benchmark=("A", "accuracy was 91%"),
-                    score=("91", "accuracy was 91%"),
-                ),
-            )
-        ).build_chart_artifact(
-            prompt="chart scores",
-            plan=simple_plan(),
-            evidence={"one": ["12: accuracy was 91%"]},
-            papers=[("one", "Paper one")],
-            **DB,
-        )
-
-        assert artifact is not None
-        self.assertEqual([r.paper_id for r in artifact.records], ["one"])
-        self.assertEqual(artifact.coverage.included_paper_ids, [])
-
     def test_one_paper_can_contribute_several_named_entities(self):
         artifact = StubChartOperations(
             records_json(
-                record(
+                point(
                     "paper-1",
-                    "CoT",
-                    benchmark=("AssistantBench", "AssistantBench contains 33 tasks"),
-                    score=("33", "AssistantBench contains 33 tasks"),
+                    "AssistantBench",
+                    "33",
+                    "AssistantBench contains 33 tasks",
                 ),
-                record(
-                    "paper-1",
-                    "CoT",
-                    benchmark=("TAU-bench", "TAU-bench Airline contains 50 tasks"),
-                    score=("50", "TAU-bench Airline contains 50 tasks"),
+                point(
+                    "paper-1", "TAU-bench", "50", "TAU-bench Airline contains 50 tasks"
                 ),
             )
         ).build_chart_artifact(
             prompt="Chart benchmark size",
             plan=simple_plan(),
-            evidence={
-                "paper-1": [
-                    "AssistantBench contains 33 tasks",
-                    "TAU-bench Airline contains 50 tasks",
-                ]
-            },
+            evidence=mentioning(simple_plan(), "paper-1"),
             papers=[("paper-1", "Chain of Thought")],
             **DB,
         )
@@ -247,12 +239,9 @@ class TestChartRecords(unittest.TestCase):
 
 
 class TestValuesAreParsedOnce(unittest.TestCase):
-    """The quantity is parsed on the server and stored beside the quote.
-
-    `value` stays as the paper wrote it, because converting it is the model's
-    one forbidden operation. That left every drawing surface re-deriving the
-    number from the string, and they disagreed: a quoted "2.5e-3" ordered as
-    2.5 on the server and drew as 0.0025 in the browser.
+    """The number a chart plots is parsed once, on the server, and stored
+    beside the value as the paper printed it, so every surface that orders or
+    draws a point reads the same number.
     """
 
     def test_the_leading_number_is_the_value_and_the_rest_is_annotation(self):
@@ -287,17 +276,12 @@ class TestValuesAreParsedOnce(unittest.TestCase):
     def test_the_parsed_number_is_stored_on_the_record(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "paper-1",
-                    "Study",
-                    benchmark=("A", "a rate of 2.5e-3"),
-                    score=("2.5e-3", "a rate of 2.5e-3"),
-                ),
+                point("paper-1", "A", "2.5e-3", "a rate of 2.5e-3"),
             )
         ).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={"paper-1": ["4: benchmark A score"]},
+            evidence=mentioning(simple_plan(), "paper-1"),
             papers=[("paper-1", "Study")],
             **DB,
         )
@@ -310,17 +294,12 @@ class TestValuesAreParsedOnce(unittest.TestCase):
     def test_an_unplottable_value_is_excluded_with_its_own_words(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "paper-1",
-                    "Study",
-                    benchmark=("A", "significant at p < 0.001"),
-                    score=("p < 0.001", "significant at p < 0.001"),
-                ),
+                point("paper-1", "A", "p < 0.001", "significant at p < 0.001"),
             )
         ).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={"paper-1": ["4: benchmark A score"]},
+            evidence=mentioning(simple_plan(), "paper-1"),
             papers=[("paper-1", "Study")],
             **DB,
         )
@@ -330,26 +309,6 @@ class TestValuesAreParsedOnce(unittest.TestCase):
         reason = artifact.records[0].exclusion_reason or ""
         self.assertIn("p < 0.001", reason)
         self.assertIn("no plottable value", reason)
-
-
-def fake_sandbox(requests):
-    """Stand-in for the E2B run, honouring the same contract.
-
-    The lambdas are evaluated here rather than remotely, which is what makes
-    these tests about the chart's half of the arrangement: which values are
-    sent, what happens to the ones that come back, and what happens to the
-    ones that do not. Nothing in the application evaluates a conversion — that
-    is the property TestAConversionIsNeverRunHere pins down.
-    """
-    results = {}
-    for request in requests:
-        try:
-            results[request.key] = ConversionResult(
-                number=float(eval(request.conversion)(request.number))  # noqa: S307
-            )
-        except Exception as exc:
-            results[request.key] = ConversionResult(error=str(exc))
-    return results, {"version": 1, "inputs": [r._asdict() for r in requests]}
 
 
 class TestAConversionIsShapeChecked(unittest.TestCase):
@@ -398,20 +357,25 @@ class TestAConversionIsShapeChecked(unittest.TestCase):
 class TestValuesReachThePlansUnit(unittest.TestCase):
     """One field is one unit, and the plan is what names it.
 
-    A study's 4.9 s and the next's 4900 ms are the same latency, and plotted
-    as bare numbers they differ by a factor of a thousand. The plan declares
-    the unit the chart is drawn in; the extractor, holding the paper, proposes
-    the arithmetic that gets that paper's number there; the sandbox runs it.
-    Nothing about which conversions are possible is written down in advance,
-    which is the point — km to miles and Celsius to Fahrenheit are as
-    available as ms to s.
+    A study's 4.9 s and the next's 4900 ms are the same latency. The plan
+    declares the unit the chart is drawn in; the extractor, holding the paper,
+    proposes the arithmetic that gets that paper's number there; the sandbox
+    runs it. No table of known conversions limits what a corpus may measure.
+
+    The sandbox here runs the application's harness for real (see
+    tests/sandbox.py), so each lambda is evaluated the way it is in production.
     """
 
-    def _artifact(self, plan, *values, sandbox=fake_sandbox):
-        with patch(
-            "app.llm.chart_operations.extraction.run_unit_conversions",
-            side_effect=sandbox,
-        ) as run:
+    def _artifact(self, plan, *values, convert=None):
+        """The chart of one study per stated value, and the sandboxes it took."""
+        with local_sandbox() as sandboxes, (
+            patch(
+                "app.llm.chart_operations.extraction.run_unit_conversions",
+                side_effect=convert,
+            )
+            if convert
+            else nullcontext()
+        ):
             artifact = StubChartOperations(
                 records_json(
                     *(
@@ -434,80 +398,68 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
                 **DB,
             )
         assert artifact is not None
-        return artifact, run
+        return artifact, sandboxes
 
     @staticmethod
-    def _seconds_plan():
+    def _plan(label: str, unit: str) -> ChartPlan:
         plan = simple_plan()
-        plan.y = ChartField(key="score", label="Latency", unit="s")
+        plan.y = ChartField(key="score", label=label, unit=unit)
         plan.fields = [plan.x, plan.y]
         return plan
 
+    @staticmethod
+    def _plotted(artifact) -> dict[str, float]:
+        return {
+            r.paper_title: r.values["score"].number
+            for r in artifact.records
+            if not r.exclusion_reason
+        }
+
     def test_a_paper_in_another_unit_is_converted_to_the_plans(self):
-        artifact, _ = self._artifact(
-            self._seconds_plan(),
+        artifact, (sandbox,) = self._artifact(
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
         )
 
-        plotted = {
-            r.paper_title: r.values["score"]
-            for r in artifact.records
-            if not r.exclusion_reason
-        }
-        self.assertEqual(plotted["Study 0"].number, 4.9)
-        self.assertEqual(plotted["Study 1"].number, 4.9)
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9, "Study 1": 4.9})
         # The quote has to keep matching what the paper printed, so the value
         # is the paper's and only the number moved.
-        self.assertEqual(plotted["Study 1"].value, "4900")
-        self.assertTrue(
-            any("converted from ms to s" in w for w in artifact.warnings),
-            artifact.warnings,
-        )
+        converted = artifact.records[1].values["score"]
+        self.assertEqual((converted.value, converted.unit), ("4900", "ms"))
+        self.assertIn("1 value converted from ms to s", artifact.warnings)
+        self.assertTrue(sandbox.killed)
 
-    def test_the_conversion_need_not_be_a_scale_factor(self):
-        """The table this replaced could do ms to s and nothing else. Celsius
-        to Fahrenheit has an offset, and miles per km is not in any dimension
-        a fixed table would have carried."""
-        plan = simple_plan()
-        plan.y = ChartField(key="score", label="Temperature", unit="°F")
-        plan.fields = [plan.x, plan.y]
+    def test_the_conversion_is_whatever_arithmetic_the_extractor_proposes(self):
+        """An offset, or a function from `math`, works as a scale factor does."""
         artifact, _ = self._artifact(
-            plan,
+            self._plan("Temperature", "°F"),
             ("100", "at 100 °C", "°C", "lambda v: v * 9 / 5 + 32"),
             ("50", "at 50 °F", "°F", "lambda v: v"),
+            ("4", "at 10^4 °F", "log10 °F", "lambda v: math.pow(10, v)"),
         )
 
-        plotted = sorted(
-            r.values["score"].number or 0.0
-            for r in artifact.records
-            if not r.exclusion_reason
+        self.assertEqual(
+            self._plotted(artifact),
+            {"Study 0": 212.0, "Study 1": 50.0, "Study 2": 10000.0},
         )
-        self.assertEqual(plotted, [50.0, 212.0])
 
-    def test_a_chart_with_nothing_to_convert_never_reaches_the_sandbox(self):
-        artifact, run = self._artifact(
-            self._seconds_plan(),
+    def test_a_chart_with_nothing_to_convert_starts_no_sandbox(self):
+        artifact, sandboxes = self._artifact(
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             ("3.2", "took 3.2 s", "s", "lambda v: v"),
         )
 
-        run.assert_not_called()
+        self.assertEqual(sandboxes, [])
         self.assertIsNone(artifact.conversions)
-        self.assertEqual(
-            sorted(
-                r.values["score"].number or 0.0
-                for r in artifact.records
-                if not r.exclusion_reason
-            ),
-            [3.2, 4.9],
-        )
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9, "Study 1": 3.2})
 
     def test_a_withheld_conversion_excludes_the_point_in_the_extractors_words(self):
-        """Refusing is the right answer when a number cannot be expressed in
-        the plan's unit, and the reason belongs to whoever read the paper."""
+        """Withholding is how the extractor says a number cannot be expressed
+        in the plan's unit, and its note is the reader's explanation."""
         artifact, _ = self._artifact(
-            self._seconds_plan(),
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             (
                 "8.4",
@@ -518,152 +470,107 @@ class TestValuesReachThePlansUnit(unittest.TestCase):
             ),
         )
 
-        excluded = [r for r in artifact.records if r.exclusion_reason]
-        self.assertEqual(len(excluded), 1)
-        self.assertEqual(excluded[0].paper_title, "Study 1")
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
         self.assertEqual(
-            excluded[0].exclusion_reason, "A concentration is not a latency"
+            artifact.coverage.excluded["paper-1"], "A concentration is not a latency"
         )
 
-    def test_a_malformed_conversion_costs_its_own_point_and_no_other(self):
+    def test_a_conversion_that_cannot_be_applied_costs_its_own_point_only(self):
         artifact, _ = self._artifact(
-            self._seconds_plan(),
-            ("4.9", "took 4.9 s", "s", "lambda v: v"),
+            self._plan("Latency", "s"),
+            ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
+            # Not a lambda, so it is never sent.
             ("4900", "took 4900 ms", "ms", "divide it by a thousand"),
-        )
-
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual([r.paper_title for r in plotted], ["Study 0"])
-        reason = next(
-            r.exclusion_reason for r in artifact.records if r.exclusion_reason
-        )
-        self.assertIn("ms", reason or "")
-        self.assertIn("s", reason or "")
-
-    def test_a_conversion_that_fails_in_the_sandbox_costs_its_own_point(self):
-        artifact, _ = self._artifact(
-            self._seconds_plan(),
-            ("4.9", "took 4.9 s", "s", "lambda v: v"),
+            # Sent, and fails or misbehaves inside the harness.
             ("4900", "took 4900 ms", "ms", "lambda v: v / 0"),
+            ("4900", "took 4900 ms", "ms", "lambda v: v * float('inf')"),
+            ("4900", "took 4900 ms", "ms", "lambda v: open('/etc/hosts') and v"),
         )
 
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual([r.paper_title for r in plotted], ["Study 0"])
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
+        for paper_id in ("paper-1", "paper-2", "paper-3", "paper-4"):
+            self.assertIn("ms", artifact.coverage.excluded[paper_id])
+        self.assertEqual(
+            [
+                bool(result["error"])
+                for result in artifact.conversions["results"].values()
+            ],
+            [False, True, True, True],
+        )
 
     def test_no_sandbox_excludes_the_points_rather_than_plotting_them_raw(self):
-        """The failure that matters: 4900 kept on an axis of seconds is a bar
-        a thousand times too long, and it looks like data."""
+        """A value left in milliseconds on an axis of seconds would be a bar
+        a thousand times too long."""
 
         def unavailable(_requests):
             raise ConversionError("no E2B key")
 
         artifact, _ = self._artifact(
-            self._seconds_plan(),
+            self._plan("Latency", "s"),
             ("4.9", "took 4.9 s", "s", "lambda v: v"),
             ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
-            sandbox=unavailable,
+            convert=unavailable,
         )
 
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual([r.paper_title for r in plotted], ["Study 0"])
+        self.assertEqual(self._plotted(artifact), {"Study 0": 4.9})
         self.assertTrue(
             any("could not be" in w for w in artifact.warnings), artifact.warnings
         )
 
     def test_what_ran_is_kept_for_review(self):
         artifact, _ = self._artifact(
-            self._seconds_plan(),
+            self._plan("Latency", "s"),
             ("4900", "took 4900 ms", "ms", "lambda v: v / 1000"),
         )
 
-        assert artifact.conversions is not None
+        (key,) = artifact.conversions["results"]
         self.assertEqual(
-            [entry["conversion"] for entry in artifact.conversions["inputs"]],
-            ["lambda v: v / 1000"],
+            artifact.conversions,
+            {
+                "version": 1,
+                "harness": HARNESS,
+                "inputs": [
+                    {"key": key, "number": 4900.0, "conversion": "lambda v: v / 1000"}
+                ],
+                "results": {key: {"number": 4.9, "error": ""}},
+                "stdout": f"{key} 4900.0 -> 4.9 lambda v: v / 1000\n",
+            },
         )
-        self.assertEqual(artifact.conversions["inputs"][0]["number"], 4900.0)
-
-
-class TestAConversionIsAppliedOnce(unittest.TestCase):
-    """The factor belongs in the lambda, never also in the value.
-
-    A paper printed a success rate of 0.653 against a chart drawn in %. The
-    extractor returned `value` already converted to "65.3" AND the lambda that
-    converts it, so the factor landed twice and the bar was 6530. The prompt is
-    what prevents that; this pins the shape it has to produce.
-    """
-
-    def test_the_printed_number_goes_through_the_lambda(self):
-        plan = simple_plan()
-        plan.y = ChartField(key="score", label="Accuracy", unit="%")
-        plan.fields = [plan.x, plan.y]
-        with patch(
-            "app.llm.chart_operations.extraction.run_unit_conversions",
-            side_effect=fake_sandbox,
-        ):
-            artifact = StubChartOperations(
-                records_json(
-                    record(
-                        "paper-1",
-                        "WebCoach",
-                        benchmark=("WebVoyager", "GPT-4o | 118.4 | 10.9 | 0.653"),
-                        score=(
-                            "0.653",
-                            "GPT-4o | 118.4 | 10.9 | 0.653",
-                            "fraction",
-                            "lambda v: v * 100",
-                        ),
-                    ),
-                )
-            ).build_chart_artifact(
-                prompt="chart accuracy",
-                plan=plan,
-                evidence={"paper-1": ["4: benchmark accuracy"]},
-                papers=[("paper-1", "WebCoach")],
-                **DB,
-            )
-
-        assert artifact is not None
-        plotted = [r for r in artifact.records if not r.exclusion_reason]
-        self.assertEqual(len(plotted), 1)
-        self.assertAlmostEqual(plotted[0].values["score"].number or 0.0, 65.3)
-        # The quote has to keep matching the value, so the paper's own printing
-        # is what is stored and only the plotted number moved.
-        self.assertEqual(plotted[0].values["score"].value, "0.653")
 
 
 class TestAbsenceIsExplained(unittest.TestCase):
     """A chart implies completeness, so every gap needs a specific reason."""
 
-    def test_searched_and_empty_reads_differently_from_never_retrieved(self):
+    def test_read_and_empty_reads_differently_from_never_mentioned(self):
         artifact = StubChartOperations(records_json()).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={"one": ["12: this paper discusses something else entirely"]},
-            papers=[("one", "Paper one"), ("two", "Paper two")],
+            evidence={
+                **mentioning(simple_plan(), "one"),
+                "three": ["9: this paper is about something else entirely"],
+            },
+            papers=[("one", "Paper one"), ("two", "Paper two"), ("three", "Paper 3")],
             **DB,
         )
 
         assert artifact is not None
+        self.assertEqual(artifact.coverage.searched_paper_ids, ["one", "two", "three"])
+        self.assertEqual(artifact.coverage.included_paper_ids, [])
         self.assertIn("We read this paper", artifact.coverage.excluded["one"])
         self.assertIn("does not mention", artifact.coverage.excluded["two"])
+        self.assertIn("does not mention", artifact.coverage.excluded["three"])
 
     def test_extraction_for_one_paper_cannot_speak_for_another(self):
         """Each call sees one paper. A record naming a different paper is not
         evidence about that paper — it is the model reusing its context."""
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "two",
-                    "?",
-                    benchmark=("B", "invented sentence"),
-                    score=("80", "invented sentence"),
-                ),
+                point("two", "B", "80", "invented sentence"),
             )
         ).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={"one": ["12: accuracy was 80%"]},
+            evidence=mentioning(simple_plan(), "one"),
             papers=[("one", "Paper one"), ("two", "Paper two")],
             **DB,
         )
@@ -678,17 +585,12 @@ class TestChartFailureReporting(unittest.TestCase):
     def test_a_lone_grounded_point_is_still_a_chart(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "one",
-                    "?",
-                    benchmark=("A", "accuracy was 91%"),
-                    score=("91", "accuracy was 91%"),
-                ),
+                point("one", "A", "91", "accuracy was 91%"),
             )
         ).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={"one": ["12: accuracy was 91%"]},
+            evidence=mentioning(simple_plan(), "one"),
             papers=[("one", "Paper one"), ("two", "Paper two")],
             **DB,
         )
@@ -702,7 +604,7 @@ class TestChartFailureReporting(unittest.TestCase):
         artifact = StubChartOperations(records_json()).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={"one": ["12: nothing relevant"]},
+            evidence=mentioning(simple_plan(), "one"),
             papers=[("one", "Paper one"), ("two", "Paper two")],
             **DB,
         )
@@ -713,17 +615,15 @@ class TestChartFailureReporting(unittest.TestCase):
         self.assertIn("Score", message)
         self.assertIn("0 of 2 papers", message)
 
-    def test_compute_failure_excludes_every_point_and_warns(self):
+    def test_a_calculation_that_cannot_be_run_excludes_every_point_and_says_so(self):
         plan = simple_plan(
             y_key="ratio",
             calculation=ChartCalculation(
                 label="ratio", spec="hits / total", inputs=["hits", "total"]
             ),
         )
-        with patch(
-            "app.llm.chart_operations.extraction.run_computed_columns",
-            side_effect=ComputeAgentError("sandbox unavailable"),
-        ):
+        crashes = 'raise RuntimeError("cannot divide these")'
+        with local_sandbox(), script_writer(crashes, crashes, crashes):
             artifact = StubChartOperations(
                 records_json(
                     record(
@@ -737,14 +637,16 @@ class TestChartFailureReporting(unittest.TestCase):
             ).build_chart_artifact(
                 prompt="chart hit ratio",
                 plan=plan,
-                evidence={"one": ["12 of 20 hits"]},
+                evidence=mentioning(plan, "one"),
                 papers=[("one", "Paper one")],
                 **DB,
             )
 
         assert artifact is not None
         self.assertEqual(artifact.coverage.included_paper_ids, [])
-        self.assertIn("sandbox unavailable", artifact.warnings)
+        self.assertFalse(StubChartOperations.is_chart_ready(artifact))
+        (warning,) = artifact.warnings
+        self.assertIn("cannot divide these", warning)
 
 
 class TestChartPlanHygiene(unittest.TestCase):
@@ -806,31 +708,6 @@ class TestChartPlanHygiene(unittest.TestCase):
         assert plan is not None
         self.assertIsNone(plan.series)
 
-    def test_axis_fields_are_backfilled(self):
-        plan = (
-            StubChartOperations(
-                json.dumps(
-                    {
-                        "candidates": [
-                            {
-                                "title": "Score by benchmark",
-                                "chart_type": "bar",
-                                "x": {"key": "benchmark", "label": "Benchmark"},
-                                "y": {"key": "score", "label": "Score"},
-                                "series": {"key": "model", "label": "Model"},
-                                "fields": [],
-                            }
-                        ]
-                    }
-                )
-            )
-            .propose_chart_plan("chart scores", [("one", "Paper one")])
-            .plan
-        )
-
-        assert plan is not None
-        self.assertEqual({f.key for f in plan.fields}, {"benchmark", "score", "model"})
-
     def test_derived_y_is_bound_to_the_y_field_key(self):
         plan = (
             StubChartOperations(
@@ -872,10 +749,8 @@ class TestChartPlanHygiene(unittest.TestCase):
         )
 
     def test_a_planner_that_declines_says_why(self):
-        """A request that pins to no axis is better refused than invented.
-
-        Guessing an axis spends a long generation and returns a chart nobody
-        asked for; the planner's own words go back to the user instead."""
+        """A request that pins to no axis is declined rather than given an
+        invented one, and the planner's own words go back to the user."""
         proposal = StubChartOperations(
             json.dumps(
                 {
@@ -931,66 +806,86 @@ class TestChartPlanHygiene(unittest.TestCase):
         assert plan.calculation is not None
         self.assertLessEqual(set(plan.calculation.inputs), {f.key for f in plan.fields})
 
+    def test_the_planner_is_told_what_the_conversation_established(self):
+        """'Chart this relationship' names nothing without the prior turn.
+
+        The turns ride in as conversation history, the same way every other
+        chat call passes them, rather than being flattened into the prompt."""
+        turns = [
+            SimpleNamespace(
+                role="assistant", content="Six papers inspect maternal fever"
+            )
+        ]
+        stub = StubChartOperations(SCORE_BY_BENCHMARK)
+        with patch(
+            "app.llm.chart_operations.planning.message_crud.get_conversation_messages",
+            return_value=turns,
+        ):
+            stub.propose_chart_plan(
+                "can you create a chart that illustrates this relationship quantitatively?",
+                [("p1", "Paper 1")],
+                conversation_id="11111111-1111-1111-1111-111111111111",
+                current_user=SimpleNamespace(),
+                db=SimpleNamespace(),
+            )
+        self.assertEqual(stub.calls[-1]["history"], turns)
+
 
 class TestRecordIdentity(unittest.TestCase):
     """A chart point is one named entity, not one paper.
 
     A paper reporting three benchmarks yields three points sharing one
-    paper_id. Everything downstream — the compute agent's output map, the
-    coverage dicts, the client's React keys — assumes paper_id identifies a
-    point, so multi-entity papers get collapsed or double-counted.
+    paper_id, each with its own identity, position and derived value.
     """
 
-    def test_partly_grounded_paper_is_not_both_included_and_excluded(self):
+    def test_a_paper_with_one_point_plotted_is_included_whatever_else_it_reported(
+        self,
+    ):
         artifact = StubChartOperations(
             records_json(
-                record(
+                point(
                     "paper-1",
-                    "CoT",
-                    benchmark=("AssistantBench", "AssistantBench contains 33 tasks"),
-                    score=("33", "AssistantBench contains 33 tasks"),
+                    "AssistantBench",
+                    "33",
+                    "AssistantBench contains 33 tasks",
                 ),
-                record(
-                    "paper-1",
-                    "CoT",
-                    benchmark=("MMLU", "invented sentence"),
-                    score=("57", "invented sentence"),
-                ),
+                point("paper-1", "MMLU", "p < 0.001", "MMLU differs at p < 0.001"),
             )
         ).build_chart_artifact(
             prompt="chart benchmark size",
             plan=simple_plan(),
-            evidence={"paper-1": ["AssistantBench contains 33 tasks"]},
+            evidence=mentioning(simple_plan(), "paper-1"),
             papers=[("paper-1", "Chain of Thought")],
             **DB,
         )
 
         assert artifact is not None
-        self.assertFalse(
-            set(artifact.coverage.included_paper_ids) & set(artifact.coverage.excluded),
-            "a paper reported as included must not also be reported as excluded",
+        self.assertEqual(artifact.coverage.included_paper_ids, ["paper-1"])
+        self.assertEqual(artifact.coverage.excluded, {})
+        self.assertEqual(
+            [bool(r.exclusion_reason) for r in artifact.records], [False, True]
         )
 
     def test_the_same_entity_extracted_twice_yields_one_point(self):
         artifact = StubChartOperations(
             records_json(
-                record(
+                point(
                     "paper-1",
-                    "CoT",
-                    benchmark=("AssistantBench", "AssistantBench contains 33 tasks"),
-                    score=("33", "AssistantBench contains 33 tasks"),
+                    "AssistantBench",
+                    "33",
+                    "AssistantBench contains 33 tasks",
                 ),
-                record(
+                point(
                     "paper-1",
-                    "CoT",
-                    benchmark=("AssistantBench", "AssistantBench contains 33 tasks"),
-                    score=("33", "AssistantBench contains 33 tasks"),
+                    "AssistantBench",
+                    "33",
+                    "AssistantBench contains 33 tasks",
                 ),
             )
         ).build_chart_artifact(
             prompt="chart benchmark size",
             plan=simple_plan(),
-            evidence={"paper-1": ["AssistantBench contains 33 tasks"]},
+            evidence=mentioning(simple_plan(), "paper-1"),
             papers=[("paper-1", "Chain of Thought")],
             **DB,
         )
@@ -1000,30 +895,18 @@ class TestRecordIdentity(unittest.TestCase):
         self.assertEqual(len(plotted), 1)
 
     def test_point_order_does_not_depend_on_model_emission_order(self):
-        forward = record(
-            "paper-1",
-            "CoT",
-            benchmark=("AssistantBench", "AssistantBench contains 33 tasks"),
-            score=("33", "AssistantBench contains 33 tasks"),
+        forward = point(
+            "paper-1", "AssistantBench", "33", "AssistantBench contains 33 tasks"
         )
-        backward = record(
-            "paper-1",
-            "CoT",
-            benchmark=("TAU-bench", "TAU-bench Airline contains 50 tasks"),
-            score=("50", "TAU-bench Airline contains 50 tasks"),
+        backward = point(
+            "paper-1", "TAU-bench", "50", "TAU-bench Airline contains 50 tasks"
         )
-        evidence = {
-            "paper-1": [
-                "AssistantBench contains 33 tasks",
-                "TAU-bench Airline contains 50 tasks",
-            ]
-        }
 
         def build(*emitted):
             artifact = StubChartOperations(records_json(*emitted)).build_chart_artifact(
                 prompt="chart benchmark size",
                 plan=simple_plan(),
-                evidence=evidence,
+                evidence=mentioning(simple_plan(), "paper-1"),
                 papers=[("paper-1", "Chain of Thought")],
                 **DB,
             )
@@ -1044,23 +927,13 @@ class TestRecordIdentity(unittest.TestCase):
         on the wrong side of zero."""
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "paper-1",
-                    "Study",
-                    benchmark=("3.1", "a shift of 3.1"),
-                    score=("10", "a shift of 3.1"),
-                ),
-                record(
-                    "paper-1",
-                    "Study",
-                    benchmark=("\u22125.2", "a shift of \u22125.2"),
-                    score=("20", "a shift of \u22125.2"),
-                ),
+                point("paper-1", "3.1", "10", "a shift of 3.1"),
+                point("paper-1", "\u22125.2", "20", "a shift of \u22125.2"),
             )
         ).build_chart_artifact(
             prompt="chart score against shift",
             plan=simple_plan(),
-            evidence={"paper-1": ["4: benchmark shifts and their scores"]},
+            evidence=mentioning(simple_plan(), "paper-1"),
             papers=[("paper-1", "Study")],
             **DB,
         )
@@ -1072,28 +945,15 @@ class TestRecordIdentity(unittest.TestCase):
         )
 
     def test_each_entity_from_one_paper_gets_its_own_derived_value(self):
+        """The script's output maps a row to a value, so each point is a row
+        of its own; rows keyed by paper would overwrite one another."""
         plan = simple_plan(
             y_key="hit_ratio",
             calculation=ChartCalculation(
                 label="hit_ratio", spec="hits / total", inputs=["hits", "total"]
             ),
         )
-        seen_rows = []
-
-        def fake_compute(rows, specs, paper_titles):
-            seen_rows.extend(rows)
-            for row in rows:
-                ratio = float(row.values["hits"].value) / float(
-                    row.values["total"].value
-                )
-                row.values[specs[0].label] = DataTableCellValue(
-                    value=f"{ratio:.2f}", citations=[]
-                )
-            return {"version": 1, "script": "…", "warnings": []}
-
-        with patch(
-            "app.llm.chart_operations.extraction.run_computed_columns", fake_compute
-        ):
+        with local_sandbox(), script_writer(RATIO):
             artifact = StubChartOperations(
                 records_json(
                     record(
@@ -1114,121 +974,89 @@ class TestRecordIdentity(unittest.TestCase):
             ).build_chart_artifact(
                 prompt="chart hit ratio by benchmark",
                 plan=plan,
-                evidence={
-                    "paper-1": ["AssistantBench: 12 of 33", "TAU-bench: 25 of 50"]
-                },
+                evidence=mentioning(plan, "paper-1"),
                 papers=[("paper-1", "Chain of Thought")],
                 **DB,
             )
 
         assert artifact is not None
         self.assertEqual(
-            len({row.paper_id for row in seen_rows}),
-            len(seen_rows),
-            "rows handed to the compute agent must be uniquely keyed; its output "
-            "map is paper_id -> value, so same-paper rows overwrite each other",
-        )
-        self.assertEqual(
-            sorted(
-                r.values["hit_ratio"].value
+            [
+                (r.values["benchmark"].value, r.values["hit_ratio"].value)
                 for r in artifact.records
-                if not r.exclusion_reason
-            ),
-            ["0.36", "0.50"],
+            ],
+            [("AssistantBench", "0.363636"), ("TAU-bench", "0.5")],
         )
+        self.assertEqual(artifact.records[0].values["hit_ratio"].number, 0.363636)
+        # What the script did and what it warned of are kept with the chart.
+        self.assertEqual(artifact.computation["script"], RATIO)
+        self.assertEqual(artifact.warnings, ["totals are task counts"])
 
-    def test_compute_agent_warnings_reach_the_chart(self):
-        """A silently imputed input is exactly what the scratchpad exists to
-        surface; provenance keeps it but the artifact never shows it."""
-        plan = simple_plan(
-            y_key="hit_ratio",
+    def test_a_derived_value_is_computed_from_inputs_in_the_plans_units(self):
+        """Conversion comes first: a calculation over numbers still in each
+        paper's own unit is arithmetic over incomparable inputs."""
+        plan = ChartPlan(
+            title="Throughput by benchmark",
+            chart_type="bar",
+            x=ChartField(key="benchmark", label="Benchmark"),
+            y=ChartField(key="hit_ratio", label="Tasks per second"),
+            fields=[
+                ChartField(key="benchmark", label="Benchmark"),
+                ChartField(key="hits", label="Tasks"),
+                ChartField(key="total", label="Duration", unit="s"),
+            ],
             calculation=ChartCalculation(
                 label="hit_ratio", spec="hits / total", inputs=["hits", "total"]
             ),
         )
-
-        def fake_compute(rows, specs, paper_titles):
-            for row in rows:
-                row.values[specs[0].label] = DataTableCellValue(
-                    value="0.36", citations=[]
-                )
-            return {
-                "version": 1,
-                "script": "…",
-                "warnings": ["paper-1: total imputed from reported SE"],
-            }
-
-        with patch(
-            "app.llm.chart_operations.extraction.run_computed_columns", fake_compute
-        ):
+        with local_sandbox(), script_writer(RATIO):
             artifact = StubChartOperations(
                 records_json(
                     record(
                         "paper-1",
                         "CoT",
-                        benchmark=("AssistantBench", "AssistantBench: 12 of 33"),
-                        hits=("12", "AssistantBench: 12 of 33"),
-                        total=("33", "AssistantBench: 12 of 33"),
+                        benchmark=("AssistantBench", "33 tasks in 6600 ms"),
+                        hits=("33", "33 tasks in 6600 ms"),
+                        total=(
+                            "6600",
+                            "33 tasks in 6600 ms",
+                            "ms",
+                            "lambda v: v / 1000",
+                        ),
                     ),
                 )
             ).build_chart_artifact(
-                prompt="chart hit ratio",
+                prompt="chart throughput by benchmark",
                 plan=plan,
-                evidence={"paper-1": ["AssistantBench: 12 of 33"]},
+                evidence=mentioning(plan, "paper-1"),
                 papers=[("paper-1", "Chain of Thought")],
                 **DB,
             )
 
         assert artifact is not None
-        self.assertIn("paper-1: total imputed from reported SE", artifact.warnings)
+        self.assertEqual(artifact.records[0].values["hit_ratio"].number, 5.0)
 
 
 class TestExtractionIsPerPaper(unittest.TestCase):
-    """Extraction runs one call per paper, over that paper's own evidence.
-
-    Nothing obliges the model to emit a record per paper, the evidence blob is
-    unbounded, and one truncated or lazy response loses the whole chart. The
-    Data Table path already fans out per paper for exactly this reason
-    (jobs/src/data_table_processor.py).
+    """Extraction runs one call per paper, over that paper alone, so a large
+    corpus cannot crowd out its tail and one failed call costs one paper.
     """
 
     def _big_corpus(self, papers=12, lines=200):
         roster = [(f"paper-{i}", f"Paper {i}") for i in range(papers)]
         evidence = {
             paper_id: [
-                f"{n}: benchmark B{n} reports {n} examples in the held-out split for evaluation"
+                f"{n}: benchmark B{n} reports a score of {n} on the held-out split it evaluates"
                 for n in range(lines)
             ]
             for paper_id, _ in roster
         }
         return roster, evidence
 
-    def test_every_paper_with_evidence_gets_its_own_extraction_call(self):
-        roster, evidence = self._big_corpus()
-        stub = StubChartOperations(records_json())
-        stub.build_chart_artifact(
-            prompt="chart examples per benchmark",
-            plan=simple_plan(),
-            evidence=evidence,
-            papers=roster,
-            **DB,
-        )
-        self.assertEqual(len(stub.calls), len(roster))
-
     def test_one_papers_failure_does_not_lose_the_chart(self):
         good = records_json(
-            record(
-                "one",
-                "?",
-                benchmark=("A", "accuracy was 91%"),
-                score=("91", "accuracy was 91%"),
-            ),
-            record(
-                "three",
-                "?",
-                benchmark=("C", "accuracy was 72%"),
-                score=("72", "accuracy was 72%"),
-            ),
+            point("one", "A", "91", "accuracy was 91%"),
+            point("three", "C", "72", "accuracy was 72%"),
         )
 
         class FlakyExtractor(StubChartOperations):
@@ -1240,11 +1068,7 @@ class TestExtractionIsPerPaper(unittest.TestCase):
         artifact = FlakyExtractor(good).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={
-                "one": ["12: accuracy was 91%"],
-                "two": ["12: accuracy was 80%"],
-                "three": ["12: accuracy was 72%"],
-            },
+            evidence=mentioning(simple_plan(), "one", "two", "three"),
             papers=[
                 ("one", "Paper one"),
                 ("two", "Paper two"),
@@ -1258,7 +1082,7 @@ class TestExtractionIsPerPaper(unittest.TestCase):
         self.assertIn("two", artifact.coverage.excluded)
         self.assertTrue(StubChartOperations.is_chart_ready(artifact))
 
-    def test_no_single_extraction_call_carries_the_whole_corpus(self):
+    def test_each_paper_is_read_in_its_own_bounded_call(self):
         roster, evidence = self._big_corpus()
         stub = StubChartOperations(records_json())
         stub.build_chart_artifact(
@@ -1268,178 +1092,13 @@ class TestExtractionIsPerPaper(unittest.TestCase):
             papers=roster,
             **DB,
         )
+        self.assertEqual(len(stub.calls), len(roster))
         self.assertTrue(
             all(len(documents(call)) == 1 for call in stub.calls),
             "one call carries one paper, so a large corpus cannot crowd out its tail",
         )
         largest = max(len(prompt_text(call)) for call in stub.calls)
         self.assertLess(largest, 60_000, "extraction context must be bounded per call")
-
-
-class TestPlanCoverageIsMeasured(unittest.TestCase):
-    """The planner must not pick a measure only one paper reports.
-
-    Both real-world failures had this shape: "Robust Accuracy" chosen when 1 of
-    18 papers used the phrase and 13 reported "accuracy"; "Odds Ratio for ADHD
-    Diagnosis" chosen when every paper reported an odds ratio.
-    """
-
-    CANDIDATES = json.dumps(
-        {
-            "candidates": [
-                {  # narrow — the phrasing of a single paper, and listed first
-                    "title": "Robust accuracy by model",
-                    "chart_type": "bar",
-                    "x": {"key": "model", "label": "Model"},
-                    "y": {"key": "robust_accuracy", "label": "Robust Accuracy"},
-                    "fields": [],
-                },
-                {  # broad — the measure the corpus shares
-                    "title": "Accuracy by model",
-                    "chart_type": "bar",
-                    "x": {"key": "model", "label": "Model"},
-                    "y": {"key": "accuracy", "label": "Accuracy"},
-                    "fields": [],
-                },
-            ]
-        }
-    )
-
-    CORPUS = {
-        "robust accuracy": {"p1": ["robust accuracy 91%"]},
-        "accuracy": {f"p{i}": ["accuracy 91%"] for i in range(1, 14)},
-        "model": {f"p{i}": ["model GPT-4o"] for i in range(1, 19)},
-    }
-
-    def _search(self, query, **_kwargs):
-        # Mirrors the tool's '|' alternation over phrases.
-        hits: dict[str, list[str]] = {}
-        for term in query.split("|"):
-            for paper_id, lines in self.CORPUS.get(term.strip().lower(), {}).items():
-                hits.setdefault(paper_id, []).extend(lines)
-        return hits
-
-    def test_the_widest_covered_candidate_wins_over_the_first_offered(self):
-        papers = [(f"p{i}", f"Paper {i}") for i in range(1, 19)]
-        with patch(
-            "app.llm.chart_operations.planning.search_all_files",
-            side_effect=self._search,
-        ):
-            plan = (
-                StubChartOperations(self.CANDIDATES)
-                .propose_chart_plan(
-                    "chart models tested vs their relative scores",
-                    papers,
-                    current_user=SimpleNamespace(),
-                    db=SimpleNamespace(),
-                    project_id="project-1",
-                )
-                .plan
-            )
-
-        assert plan is not None
-        self.assertEqual(plan.y.key, "accuracy")
-
-    def test_a_qualified_measure_is_not_inflated_by_its_common_word(self):
-        """The whole trap: 'Robust Accuracy' as robust|accuracy matches every
-        paper that says accuracy, so word-level scoring rates a one-paper field
-        as corpus-wide. Coverage must be measured on the phrase."""
-        papers = [(f"p{i}", f"Paper {i}") for i in range(1, 19)]
-        narrow = ChartPlan(
-            title="Robust accuracy by model",
-            chart_type="bar",
-            x=ChartField(key="model", label="Model"),
-            y=ChartField(key="robust_accuracy", label="Robust Accuracy"),
-            fields=[],
-        )
-        with patch(
-            "app.llm.chart_operations.planning.search_all_files",
-            side_effect=self._search,
-        ):
-            coverage = ChartOperations.measure_plan_coverage(
-                narrow, papers, SimpleNamespace(), SimpleNamespace(), "project-1"
-            )
-        self.assertEqual(coverage, 1)
-
-    def test_a_computed_candidate_needs_every_input_in_the_same_paper(self):
-        """A derived value can only be computed where all its primitives are.
-        Scoring the inputs as an OR would credit a paper supplying one of four
-        counts, and a computed plan would win on coverage it cannot deliver."""
-        papers = [(f"p{i}", f"Paper {i}") for i in range(1, 6)]
-        corpus = {
-            "exposed cases": {"p1": ["x"], "p2": ["x"], "p3": ["x"]},
-            "exposed non cases": {"p1": ["x"], "p2": ["x"]},
-            "unexposed cases": {"p1": ["x"]},
-            "unexposed non cases": {"p1": ["x"], "p2": ["x"], "p4": ["x"]},
-            "outcome": {f"p{i}": ["x"] for i in range(1, 6)},
-        }
-
-        def search(query, **_kwargs):
-            hits: dict[str, list[str]] = {}
-            for term in query.split("|"):
-                for paper_id, lines in corpus.get(term.strip().lower(), {}).items():
-                    hits.setdefault(paper_id, []).extend(lines)
-            return hits
-
-        inputs = [
-            "exposed_cases",
-            "exposed_non_cases",
-            "unexposed_cases",
-            "unexposed_non_cases",
-        ]
-        computed = ChartPlan(
-            title="Odds ratio by outcome",
-            chart_type="bar",
-            x=ChartField(key="outcome", label="Outcome"),
-            y=ChartField(key="odds_ratio", label="Odds Ratio"),
-            fields=[ChartField(key=key, label=key.replace("_", " ")) for key in inputs],
-            calculation=ChartCalculation(
-                label="odds_ratio",
-                spec="(exposed cases / exposed non-cases) / (unexposed cases / unexposed non-cases)",
-                inputs=inputs,
-            ),
-        )
-        with patch(
-            "app.llm.chart_operations.planning.search_all_files", side_effect=search
-        ):
-            coverage = ChartOperations.measure_plan_coverage(
-                computed, papers, SimpleNamespace(), SimpleNamespace(), "project-1"
-            )
-        # Only p1 states all four counts, though p2 states three and p3/p4 one.
-        self.assertEqual(coverage, 1)
-
-    def test_without_a_corpus_to_measure_the_first_candidate_stands(self):
-        plan = (
-            StubChartOperations(self.CANDIDATES)
-            .propose_chart_plan("chart scores", [("p1", "Paper 1")])
-            .plan
-        )
-        assert plan is not None
-        self.assertEqual(plan.y.key, "robust_accuracy")
-
-    def test_the_planner_is_told_what_the_conversation_established(self):
-        """'Chart this relationship' names nothing without the prior turn.
-
-        The turns ride in as conversation history, the same way every other
-        chat call passes them, rather than being flattened into the prompt."""
-        turns = [
-            SimpleNamespace(
-                role="assistant", content="Six papers inspect maternal fever"
-            )
-        ]
-        stub = StubChartOperations(self.CANDIDATES)
-        with patch(
-            "app.llm.chart_operations.planning.message_crud.get_conversation_messages",
-            return_value=turns,
-        ):
-            stub.propose_chart_plan(
-                "can you create a chart that illustrates this relationship quantitatively?",
-                [("p1", "Paper 1")],
-                conversation_id="11111111-1111-1111-1111-111111111111",
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-            )
-        self.assertEqual(stub.calls[-1]["history"], turns)
 
 
 class TestTheScreenDecidesWhatIsOpened(unittest.TestCase):
@@ -1451,26 +1110,6 @@ class TestTheScreenDecidesWhatIsOpened(unittest.TestCase):
     generous: rejecting a paper that mentions neither is safe, and everything
     past that is the reader's job.
     """
-
-    def setUp(self):
-        # This class tests the screen itself, so the module-wide stand-in is
-        # lifted for its duration.
-        patcher = patch(
-            "app.llm.chart_operations.extraction._plan_screen", _real_plan_screen
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def _artifact(self, evidence, papers):
-        artifact = StubChartOperations(records_json()).build_chart_artifact(
-            prompt="chart scores",
-            plan=simple_plan(),
-            evidence=evidence,
-            papers=papers,
-            **DB,
-        )
-        assert artifact is not None
-        return artifact
 
     def test_a_paper_mentioning_neither_field_is_never_opened(self):
         stub = StubChartOperations(records_json())
@@ -1506,13 +1145,8 @@ class TestTheScreenDecidesWhatIsOpened(unittest.TestCase):
         self.assertEqual(len(stub.calls), 1)
 
     def test_every_paper_the_screen_passes_is_read(self):
-        """No ceiling on how many PDFs a chart opens.
-
-        A rank-based cap decides coverage by position in a list whose scores
-        are mostly ties — on a real corpus the 40th and the 56th match scored
-        the same, so which papers reached the chart came down to roster order.
-        The screen is the filter; what it passes gets read.
-        """
+        """No ceiling on how many PDFs a chart opens: a cap would decide
+        coverage by roster position among papers the screen scores alike."""
         roster = [(f"paper-{n}", f"Paper {n}") for n in range(60)]
         stub = StubChartOperations(records_json())
         stub.build_chart_artifact(
@@ -1528,63 +1162,46 @@ class TestTheScreenDecidesWhatIsOpened(unittest.TestCase):
 
         self.assertEqual(len(stub.calls), len(roster))
 
-    def test_an_unscreened_paper_is_reported_as_unmentioned_not_unread(self):
-        artifact = self._artifact(
-            {"two": ["9: this paper is about something else entirely"]},
-            [("two", "Paper two")],
-        )
-        self.assertIn("does not mention", artifact.coverage.excluded["two"])
-
 
 class TestAnUnindexedPaperIsReported(unittest.TestCase):
-    """A shortlisted paper with no stored PDF is an indexing failure.
-
-    Falling back to its extracted text is what put wrong numbers on charts, so
-    it is named instead — the gap belongs in the library, not on the chart.
+    """A shortlisted paper with no stored PDF is reported as such rather than
+    read from its extracted text, where a table's numbers lose their headings.
     """
 
-    def test_a_paper_with_no_pdf_is_excluded_by_name(self):
-        with patch("app.llm.chart_operations.extraction._paper_pdf", return_value=None):
-            artifact = StubChartOperations(records_json()).build_chart_artifact(
+    def test_a_paper_with_no_stored_pdf_is_excluded_by_name(self):
+        def never_stored(db, id, user=None):
+            return SimpleNamespace(title="Paper one", s3_object_key=None)
+
+        stub = StubChartOperations(records_json())
+        with patch.object(paper_crud, "get", never_stored):
+            artifact = stub.build_chart_artifact(
                 prompt="chart scores",
                 plan=simple_plan(),
-                evidence={"one": ["4: benchmark A reports a score of 91"]},
+                evidence=mentioning(simple_plan(), "one"),
                 papers=[("one", "Paper one")],
                 **DB,
             )
 
         assert artifact is not None
+        self.assertEqual(stub.calls, [])
         self.assertIn("no indexed PDF", artifact.coverage.excluded["one"])
         self.assertTrue(
             any("no indexed PDF" in step for step in artifact.extraction_steps)
         )
 
     def test_one_unreadable_paper_does_not_stop_the_others(self):
-        def missing_for_two(paper_id, *_args, **_kwargs):
-            if paper_id == "two":
+        def download(key):
+            if key == "two.pdf":
                 raise RuntimeError("s3 exploded")
-            return b"%PDF-1.4", f"{paper_id}.pdf"
+            return b"%PDF-1.4"
 
-        with patch(
-            "app.llm.chart_operations.extraction._paper_pdf",
-            side_effect=missing_for_two,
-        ):
+        with patch.object(s3_service, "download_bytes", download):
             artifact = StubChartOperations(
-                records_json(
-                    record(
-                        "one",
-                        "Paper one",
-                        benchmark=("A", "a score of 91"),
-                        score=("91", "a score of 91"),
-                    )
-                )
+                records_json(point("one", "A", "91", "a score of 91"))
             ).build_chart_artifact(
                 prompt="chart scores",
                 plan=simple_plan(),
-                evidence={
-                    "one": ["4: benchmark A reports a score of 91"],
-                    "two": ["4: benchmark B reports a score of 80"],
-                },
+                evidence=mentioning(simple_plan(), "one", "two"),
                 papers=[("one", "Paper one"), ("two", "Paper two")],
                 **DB,
             )
@@ -1595,22 +1212,19 @@ class TestAnUnindexedPaperIsReported(unittest.TestCase):
 
 
 class TestThePaperIsWhatIsRead(unittest.TestCase):
-    """Extraction reads the PDF, never the reassembled text.
+    """Extraction reads the PDF, never the retrieved text.
 
-    Retrieval flattens a results table into a caption, a column of row labels
-    and a separate run of numbers per column, so no line pairs an entity with
-    its value. Asking a model to put that back together produced numbers under
-    the wrong heading — a benchmark tested on eight models charted one of them,
-    and the one it charted came from a sentence in the abstract. Retrieval now
-    only decides which papers to open.
+    Text extraction flattens a results table into runs of labels and numbers,
+    so no line pairs an entity with its value. Retrieval only decides which
+    papers to open.
     """
 
-    def test_the_extractor_receives_the_document(self):
+    def test_the_extractor_receives_the_document_and_not_the_retrieved_lines(self):
         stub = StubChartOperations(records_json())
         stub.build_chart_artifact(
             prompt="chart odds ratios by trimester",
             plan=simple_plan(x_key="trimester", y_key="odds_ratio"),
-            evidence={"p1": ["7: third-trimester fever and ADHD (OR = 0.80)"]},
+            evidence={"p1": ["7: odds ratio by trimester of fever (OR = 0.80)"]},
             papers=[("p1", "Paper one")],
             **DB,
         )
@@ -1618,125 +1232,9 @@ class TestThePaperIsWhatIsRead(unittest.TestCase):
         attached = documents(stub.calls[-1])
         self.assertEqual(len(attached), 1)
         self.assertEqual(attached[0].mime_type, "application/pdf")
-
-    def test_gathered_lines_are_not_forwarded_as_the_source(self):
-        """A quote must come from the paper, so the retrieved text is not
-        offered as something to copy from."""
-        stub = StubChartOperations(records_json())
-        stub.build_chart_artifact(
-            prompt="chart odds ratios by trimester",
-            plan=simple_plan(x_key="trimester", y_key="odds_ratio"),
-            evidence={"p1": ["7: third-trimester fever and ADHD (OR = 0.80)"]},
-            papers=[("p1", "Paper one")],
-            **DB,
-        )
-
+        # A quote must come from the paper, so the retrieved lines are not
+        # offered as something to copy from.
         self.assertNotIn("OR = 0.80", stub.last_prompt)
-
-
-class TestBothSurfacesShareOnePath(unittest.TestCase):
-    """Chat and the composer once gathered evidence differently — the composer
-    ran a plan-targeted agent that chat never did — so the same request could
-    chart in one surface and come up empty in the other."""
-
-    class Recorder(StubChartOperations):
-        def __init__(self, *payloads):
-            super().__init__(*payloads)
-            self.investigations: list[bool] = []
-
-        def investigate_chart_fields(self, *, plan=None, **_kwargs):
-            self.investigations.append(plan is not None)
-            return SimpleNamespace(
-                findings="findings",
-                evidence={"p1": ["12: accuracy was 91%"]},
-                trace={"status_messages": ["investigated"]},
-            )
-
-    CANDIDATE = json.dumps(
-        {
-            "candidates": [
-                {
-                    "title": "Score by benchmark",
-                    "chart_type": "bar",
-                    "x": {"key": "benchmark", "label": "Benchmark"},
-                    "y": {"key": "score", "label": "Score"},
-                    "fields": [],
-                }
-            ]
-        }
-    )
-
-    def _run(self, plan):
-        ops = self.Recorder(self.CANDIDATE, records_json())
-        artifact, trace = ops.create_chart_artifact(
-            prompt="chart scores",
-            papers=[("p1", "Paper one")],
-            current_user=SimpleNamespace(),
-            db=SimpleNamespace(),
-            project_id="project-1",
-            plan=plan,
-        )
-        return ops, artifact, trace
-
-    def test_chat_gets_the_plan_targeted_pass_the_composer_always_had(self):
-        ops, _, _ = self._run(plan=None)
-        # Discovery (no plan), then verification against the chosen plan.
-        self.assertEqual(ops.investigations, [False, True])
-
-    def test_a_confirmed_plan_skips_discovery_but_still_verifies(self):
-        ops, _, _ = self._run(plan=simple_plan())
-        self.assertEqual(ops.investigations, [True])
-
-    def test_prior_evidence_is_merged_not_replaced(self):
-        """The chat's own passages decide which papers get opened alongside the
-        investigation's, rather than being dropped in favour of them."""
-        seen: list[list[str]] = []
-        with patch(
-            "app.llm.chart_operations.extraction._plan_screen",
-            side_effect=lambda _plan: lambda lines: seen.append(lines) or len(lines),
-        ):
-            self.Recorder(self.CANDIDATE, records_json()).create_chart_artifact(
-                prompt="chart scores",
-                papers=[("p1", "Paper one")],
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-                plan=simple_plan(),
-                prior_evidence={"p1": ["9: from the chat's own arc"]},
-            )
-
-        screened = [line for lines in seen for line in lines]
-        self.assertIn("9: from the chat's own arc", screened)
-        self.assertIn("12: accuracy was 91%", screened)
-
-    def test_a_single_paper_chart_is_a_valid_outcome(self):
-        """One paper reporting two entities is a chart, not a failure."""
-        artifact = StubChartOperations(
-            records_json(
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("A", "A scored 91%"),
-                    score=("91", "A scored 91%"),
-                ),
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("B", "B scored 72%"),
-                    score=("72", "B scored 72%"),
-                ),
-            )
-        ).build_chart_artifact(
-            prompt="chart scores",
-            plan=simple_plan(),
-            evidence={"p1": ["12: A scored 91%", "13: B scored 72%"]},
-            papers=[("p1", "Paper one"), ("p2", "Paper two")],
-            **DB,
-        )
-
-        assert artifact is not None
-        self.assertEqual(artifact.coverage.included_paper_ids, ["p1"])
-        self.assertTrue(StubChartOperations.is_chart_ready(artifact))
 
 
 class TestSeriesIsExtracted(unittest.TestCase):
@@ -1777,12 +1275,7 @@ class TestSeriesIsExtracted(unittest.TestCase):
         ).build_chart_artifact(
             prompt="chart model scores per benchmark",
             plan=self.PLAN,
-            evidence={
-                "p1": [
-                    "12: GPT-4o scores 65% on WebVoyager",
-                    "13: GPT-4o scores 47% on SWE-bench",
-                ]
-            },
+            evidence=mentioning(self.PLAN, "p1"),
             papers=[("p1", "Paper one")],
             **DB,
         )
@@ -1809,7 +1302,7 @@ class TestSeriesIsExtracted(unittest.TestCase):
         ).build_chart_artifact(
             prompt="chart model scores per benchmark",
             plan=self.PLAN,
-            evidence={"p1": ["12: GPT-4o scores 65% on WebVoyager"]},
+            evidence=mentioning(self.PLAN, "p1"),
             papers=[("p1", "Paper one")],
             **DB,
         )
@@ -1841,28 +1334,15 @@ class TestPaperCanBeTheSeries(unittest.TestCase):
     def test_two_papers_reporting_one_entity_makes_the_study_the_series(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("AssistantBench", "AssistantBench accuracy was 33%"),
-                    score=("33", "AssistantBench accuracy was 33%"),
-                )
+                point("p1", "AssistantBench", "33", "AssistantBench accuracy was 33%")
             ),
             records_json(
-                record(
-                    "p2",
-                    "?",
-                    benchmark=("AssistantBench", "we measured 41% on AssistantBench"),
-                    score=("41", "we measured 41% on AssistantBench"),
-                )
+                point("p2", "AssistantBench", "41", "we measured 41% on AssistantBench")
             ),
         ).build_chart_artifact(
             prompt="chart benchmark accuracy",
             plan=simple_plan(),
-            evidence={
-                "p1": ["AssistantBench accuracy was 33%"],
-                "p2": ["we measured 41% on AssistantBench"],
-            },
+            evidence=mentioning(simple_plan(), "p1", "p2"),
             papers=[("p1", "Paper one"), ("p2", "Paper two")],
             **DB,
         )
@@ -1876,28 +1356,15 @@ class TestPaperCanBeTheSeries(unittest.TestCase):
     def test_one_entity_per_paper_needs_no_study_series(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("AssistantBench", "AssistantBench accuracy was 33%"),
-                    score=("33", "AssistantBench accuracy was 33%"),
-                )
+                point("p1", "AssistantBench", "33", "AssistantBench accuracy was 33%")
             ),
             records_json(
-                record(
-                    "p2",
-                    "?",
-                    benchmark=("WebVoyager", "WebVoyager accuracy was 41%"),
-                    score=("41", "WebVoyager accuracy was 41%"),
-                )
+                point("p2", "WebVoyager", "41", "WebVoyager accuracy was 41%")
             ),
         ).build_chart_artifact(
             prompt="chart benchmark accuracy",
             plan=simple_plan(),
-            evidence={
-                "p1": ["AssistantBench accuracy was 33%"],
-                "p2": ["WebVoyager accuracy was 41%"],
-            },
+            evidence=mentioning(simple_plan(), "p1", "p2"),
             papers=[("p1", "Paper one"), ("p2", "Paper two")],
             **DB,
         )
@@ -1932,10 +1399,7 @@ class TestPaperCanBeTheSeries(unittest.TestCase):
         ).build_chart_artifact(
             prompt="chart model scores per benchmark",
             plan=self.BENCH_PLAN,
-            evidence={
-                "p1": ["GPT-4o scores 65% on WebVoyager"],
-                "p2": ["GPT-4o scores 47% on SWE-bench"],
-            },
+            evidence=mentioning(self.BENCH_PLAN, "p1", "p2"),
             papers=[("p1", "Paper one"), ("p2", "Paper two")],
             **DB,
         )
@@ -1949,28 +1413,17 @@ class TestPaperCanBeTheSeries(unittest.TestCase):
     def test_one_paper_reporting_two_values_for_one_entity_keeps_both(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("AssistantBench", "girls scored 33% on AssistantBench"),
-                    score=("33", "girls scored 33% on AssistantBench"),
+                point(
+                    "p1", "AssistantBench", "33", "girls scored 33% on AssistantBench"
                 ),
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("AssistantBench", "boys scored 41% on AssistantBench"),
-                    score=("41", "boys scored 41% on AssistantBench"),
+                point(
+                    "p1", "AssistantBench", "41", "boys scored 41% on AssistantBench"
                 ),
             )
         ).build_chart_artifact(
             prompt="chart benchmark accuracy",
             plan=simple_plan(),
-            evidence={
-                "p1": [
-                    "girls scored 33% on AssistantBench",
-                    "boys scored 41% on AssistantBench",
-                ]
-            },
+            evidence=mentioning(simple_plan(), "p1"),
             papers=[("p1", "Paper one")],
             **DB,
         )
@@ -1992,27 +1445,17 @@ class TestPaperCanBeTheSeries(unittest.TestCase):
     def test_points_sharing_an_x_are_grouped_by_study(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "p1",
-                    "?",
-                    benchmark=("AssistantBench", "33%"),
-                    score=("33", "33%"),
-                ),
-                record("p1", "?", benchmark=("WebVoyager", "51%"), score=("51", "51%")),
+                point("p1", "AssistantBench", "33", "33%"),
+                point("p1", "WebVoyager", "51", "51%"),
             ),
             records_json(
-                record(
-                    "p2",
-                    "?",
-                    benchmark=("AssistantBench", "41%"),
-                    score=("41", "41%"),
-                ),
-                record("p2", "?", benchmark=("WebVoyager", "62%"), score=("62", "62%")),
+                point("p2", "AssistantBench", "41", "41%"),
+                point("p2", "WebVoyager", "62", "62%"),
             ),
         ).build_chart_artifact(
             prompt="chart benchmark accuracy",
             plan=simple_plan(),
-            evidence={"p1": ["33%", "51%"], "p2": ["41%", "62%"]},
+            evidence=mentioning(simple_plan(), "p1", "p2"),
             papers=[("p1", "Alpha study"), ("p2", "Beta study")],
             **DB,
         )
@@ -2032,119 +1475,19 @@ class TestPaperCanBeTheSeries(unittest.TestCase):
         )
 
 
-class TestOnePaperIsReadOnce(unittest.TestCase):
-    """The same PDF imported twice is one study, not two.
-
-    A duplicate import charted twice: two bars, two extraction calls, and a
-    coverage denominator counting one paper as two. The sweep already holds
-    each paper's text, so identity is the text itself — no title matching and
-    no threshold.
-    """
-
-    def test_a_second_copy_is_reported_and_left_unread(self):
-        with patch(
-            "app.llm.chart_operations.planning.read_file",
-            return_value="Benchmark A reports 100 examples",
-        ):
-            evidence, steps, duplicates = ChartOperations.sweep_plan_evidence(
-                plan=simple_plan(),
-                papers=[("paper-1", "System Card"), ("paper-2", "System Card")],
-                evidence={},
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-            )
-
-        self.assertEqual(duplicates, {"paper-2"})
-        self.assertNotIn("paper-2", evidence)
-        self.assertTrue([step for step in steps if "identical" in step])
-
-    def test_papers_that_merely_share_a_title_are_both_read(self):
-        with patch(
-            "app.llm.chart_operations.planning.read_file",
-            side_effect=lambda paper_id, **_: f"Benchmark A reports {paper_id} examples",
-        ):
-            evidence, _, duplicates = ChartOperations.sweep_plan_evidence(
-                plan=simple_plan(),
-                papers=[("paper-1", "A Study"), ("paper-2", "A Study")],
-                evidence={},
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-            )
-
-        self.assertFalse(duplicates)
-        self.assertEqual(set(evidence), {"paper-1", "paper-2"})
-
-
-def reply(text: str = "", tool_calls: list[ToolCall] | None = None) -> LLMResponse:
-    return LLMResponse(text=text, model="m", provider="gemini", tool_calls=tool_calls)
-
-
 class TestTraceIsSpecific(unittest.TestCase):
     """The trace is how a reader audits an absence, so it has to say what was
     actually searched and found — not name the phases it went through."""
 
-    def test_investigation_steps_name_the_query_and_the_hit_count(self):
-        class Harness(DataTableOperations):
-            def __init__(self):
-                self.responses = [
-                    reply(
-                        tool_calls=[
-                            ToolCall(
-                                name="search_all_files",
-                                args={"query": "benchmark|examples"},
-                                id="call-1",
-                            )
-                        ],
-                        text="",
-                    ),
-                    reply(text="Reported per benchmark."),
-                ]
-
-            def generate_content(self, **_kwargs):
-                return self.responses.pop(0)
-
-        with patch(
-            "app.llm.tools.file_tools.search_all_files",
-            return_value={
-                "paper-1": ["7: Benchmark A uses 100 examples", "9: and 200 more"]
-            },
-        ):
-            investigation = Harness().investigate_fields(
-                prompt="chart examples by benchmark",
-                papers=[("paper-1", "Paper one"), ("paper-2", "Paper two")],
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-                system_prompt="Investigate.",
-                user_message="Investigate chart fields",
-            )
-
-        steps = investigation.trace["status_messages"]
-        self.assertTrue(any("benchmark|examples" in step for step in steps))
-        self.assertTrue(any("2 matching lines in 1 paper" in step for step in steps))
-        self.assertTrue(
-            any("Gathered passages from 1 of 2 papers" in step for step in steps)
-        )
-
     def test_extraction_steps_report_points_per_paper(self):
         artifact = StubChartOperations(
             records_json(
-                record(
-                    "one",
-                    "?",
-                    benchmark=("A", "accuracy was 91%"),
-                    score=("91", "accuracy was 91%"),
-                ),
+                point("one", "A", "91", "accuracy was 91%"),
             )
         ).build_chart_artifact(
             prompt="chart scores",
             plan=simple_plan(),
-            evidence={
-                "one": ["12: accuracy was 91%"],
-                "two": ["12: nothing relevant here"],
-            },
+            evidence=mentioning(simple_plan(), "one", "two"),
             papers=[("one", "Paper one"), ("two", "Paper two")],
             **DB,
         )
@@ -2156,158 +1499,6 @@ class TestTraceIsSpecific(unittest.TestCase):
         self.assertTrue(
             any("1 paper we read reported no usable value" in step for step in steps)
         )
-
-
-class TestInvestigationHarness(unittest.TestCase):
-    def test_investigation_retains_per_paper_source_passages(self):
-        class Harness(DataTableOperations):
-            def __init__(self):
-                self.responses = [
-                    reply(
-                        tool_calls=[
-                            ToolCall(
-                                name="search_all_files",
-                                args={"query": "benchmark|examples"},
-                                id="call-1",
-                            )
-                        ],
-                        text="",
-                    ),
-                    reply(text="The paper reports examples per benchmark."),
-                ]
-
-            def generate_content(self, **_kwargs):
-                return self.responses.pop(0)
-
-        with patch(
-            "app.llm.tools.file_tools.search_all_files",
-            return_value={"paper-1": ["7: Benchmark A uses 100 examples"]},
-        ):
-            investigation = Harness().investigate_fields(
-                prompt="chart examples by benchmark",
-                papers=[("paper-1", "Paper")],
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-                system_prompt="Investigate.",
-                user_message="Investigate chart fields",
-            )
-
-        self.assertEqual(
-            investigation.evidence["paper-1"], ["7: Benchmark A uses 100 examples"]
-        )
-        self.assertIn("reports examples", investigation.findings)
-
-    def test_confirmed_plan_gathers_evidence_for_every_selected_paper(self):
-        """Agent search alone is a side effect of whichever terms it tried, so
-        a paper it never hit would contribute nothing and then be reported as
-        'no chart-ready value found' — indistinguishable from a paper we
-        searched and came up empty. The plan-driven sweep is the floor."""
-
-        class Harness(ChartOperations, DataTableOperations):
-            def __init__(self):
-                self.responses = [
-                    reply(
-                        tool_calls=[
-                            ToolCall(
-                                name="search_all_files",
-                                args={"query": "examples"},
-                                id="call-1",
-                            )
-                        ],
-                        text="",
-                    ),
-                    reply(text="Only paper-1 reports examples."),
-                ]
-
-            def generate_content(self, **_kwargs):
-                return self.responses.pop(0)
-
-        with patch(
-            "app.llm.tools.file_tools.search_all_files",
-            return_value={"paper-1": ["7: Benchmark A uses 100 examples"]},
-        ), patch(
-            "app.llm.chart_operations.planning.read_file",
-            side_effect=lambda paper_id, **_: f"benchmark {paper_id} reports 12 examples",
-        ):
-            investigation = Harness().investigate_chart_fields(
-                prompt="chart examples by benchmark",
-                papers=[("paper-1", "Paper one"), ("paper-2", "Paper two")],
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-                plan=simple_plan(),
-            )
-
-        self.assertEqual(set(investigation.evidence), {"paper-1", "paper-2"})
-
-    def test_a_chat_chart_is_planned_from_the_investigators_whole_report(self):
-        """The planner chooses the axes from what the investigator found, so
-        a report cut short leaves it guessing at the measures it lost."""
-        report = "Most papers report accuracy per benchmark. " * 20 + "F1 is rare."
-
-        class Harness(ChartOperations, DataTableOperations):
-            def __init__(self):
-                self.prompts: list[str] = []
-                self.responses = [
-                    reply(text=report),
-                    reply(text='{"candidates": [], "clarification": "Which?"}'),
-                ]
-
-            def generate_content(self, contents, **_kwargs):
-                self.prompts.append(contents[0].text)
-                return self.responses.pop(0)
-
-        harness = Harness()
-        artifact, trace = harness.create_chart_artifact(
-            prompt="chart the scores",
-            papers=[("paper-1", "Paper one")],
-            current_user=SimpleNamespace(),
-            db=SimpleNamespace(),
-            project_id="project-1",
-        )
-
-        self.assertIsNone(artifact)
-        self.assertIn(report, harness.prompts[1])
-
-    def test_sweep_falls_back_to_the_abstract_so_absence_is_evidenced(self):
-        with patch(
-            "app.llm.chart_operations.planning.read_file",
-            return_value="Nothing relevant here.",
-        ), patch(
-            "app.llm.chart_operations.planning.read_abstract",
-            return_value="Abstract:\n\nWe study retrieval.",
-        ):
-            evidence, _, _ = ChartOperations.sweep_plan_evidence(
-                plan=simple_plan(),
-                papers=[("paper-1", "Paper one")],
-                evidence={},
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-            )
-
-        self.assertIn("We study retrieval.", evidence["paper-1"][0])
-
-    def test_sweep_does_not_duplicate_passages_the_agent_already_found(self):
-        with patch(
-            "app.llm.chart_operations.planning.read_file",
-            return_value="Benchmark A uses 100 examples",
-        ):
-            evidence, _, _ = ChartOperations.sweep_plan_evidence(
-                plan=simple_plan(),
-                papers=[("paper-1", "Paper one")],
-                evidence={"paper-1": ["1: Benchmark A uses 100 examples"]},
-                current_user=SimpleNamespace(),
-                db=SimpleNamespace(),
-                project_id="project-1",
-            )
-
-        self.assertEqual(len(evidence["paper-1"]), 1)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ScopeOperations(StubChartOperations):
@@ -2332,18 +1523,6 @@ class TestScopeIsDecidedBeforeAnythingIsPlanned(unittest.TestCase):
     measure — so a request about one paper has to be narrowed here or it comes
     back as a chart over the whole project.
     """
-
-    def test_a_corpus_wide_request_charts_everything(self):
-        scope = ScopeOperations(
-            json.dumps({"covers": "all_papers", "paper_ids": []})
-        ).resolve("chart accuracy across these papers", ROSTER)
-        self.assertEqual(scope.paper_ids, [])
-
-    def test_a_named_paper_narrows_the_roster(self):
-        scope = ScopeOperations(
-            json.dumps({"covers": "specific_papers", "paper_ids": ["paper-1"]})
-        ).resolve("chart accuracy in WebCoach", ROSTER)
-        self.assertEqual(scope.paper_ids, ["paper-1"])
 
     def test_ids_are_ignored_when_the_request_was_called_corpus_wide(self):
         # `covers` is the decision and the ids only carry it out. Honouring
@@ -2378,7 +1557,319 @@ class TestScopeIsDecidedBeforeAnythingIsPlanned(unittest.TestCase):
         self.assertIn("WebCoach", scope.clarification or "")
 
     def test_an_unreadable_answer_falls_back_to_the_whole_project(self):
-        # The safe default is what the surface did before scope existed.
+        # With no readable answer the request is treated as corpus-wide.
         scope = ScopeOperations("not json at all").resolve("chart accuracy", ROSTER)
         self.assertEqual(scope.paper_ids, [])
         self.assertIsNone(scope.clarification)
+
+
+class TestChartsOverAProject(DatabaseTestCase):
+    """Planning, evidence and the path from a request to a chart, over a
+    project's papers in Postgres.
+
+    Which papers a measure's phrase matches and what each paper's text holds
+    are the database's to say, so the project, its papers and their indexed
+    passages are real rows. The model and the S3 download are the fakes.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        owner = self.make_user()
+        self.user = CurrentUser(id=owner.id, email=str(owner.email), name=owner.name)
+        project = Project(title="Agents", admin_id=owner.id)
+        self.db.add(project)
+        self.db.flush()
+        self.db.add(
+            ProjectRole(
+                project_id=project.id, user_id=owner.id, role=ProjectRoles.ADMIN
+            )
+        )
+        self.db.commit()
+        self.project_id = project.id
+        self.addCleanup(self._delete_project)
+        self.scope = {
+            "current_user": self.user,
+            "db": self.db,
+            "project_id": str(project.id),
+        }
+
+    def _delete_project(self) -> None:
+        self.db.rollback()
+        self.db.query(Project).filter(Project.id == self.project_id).delete()
+        self.db.commit()
+
+    def paper(
+        self, title: str, text: str, abstract: str | None = None
+    ) -> tuple[str, str]:
+        """Add a paper to the project, indexed for search, as its roster entry."""
+        paper = Paper(
+            user_id=self.user.id,
+            title=title,
+            raw_content=text,
+            abstract=abstract,
+            file_url="https://example.com/paper.pdf",
+            s3_object_key=f"papers/{title}.pdf",
+        )
+        self.db.add(paper)
+        self.db.flush()
+        self.db.add(ProjectPaper(project_id=self.project_id, paper_id=paper.id))
+        paper_crud.index_paper_passages(self.db, paper_id=paper.id, raw_content=text)
+        self.db.commit()
+        return str(paper.id), title
+
+    def test_the_candidate_most_papers_can_fill_wins_over_the_first_offered(self):
+        """Coverage is measured on a measure's whole phrase: "Robust Accuracy"
+        searched word by word would match every paper that says accuracy. A
+        paper counts when it names what was measured, too."""
+        papers = [
+            self.paper("Robustness", "We report the robust accuracy of each model."),
+            self.paper("Survey", "Accuracy is reported inconsistently in this field."),
+            *(
+                self.paper(f"Study {n}", f"The accuracy of each model is in Table {n}.")
+                for n in (1, 2, 3)
+            ),
+        ]
+        narrow, broad = (
+            ChartPlan(
+                title=f"{label} by model",
+                chart_type="bar",
+                x=ChartField(key="model", label="Model"),
+                y=ChartField(key=label.lower().replace(" ", "_"), label=label),
+                fields=[],
+            )
+            for label in ("Robust Accuracy", "Accuracy")
+        )
+        candidates = json.dumps(
+            {"candidates": [narrow.model_dump(), broad.model_dump()]}
+        )
+
+        coverage = [
+            ChartOperations.measure_plan_coverage(plan, papers, **self.scope)
+            for plan in (narrow, broad)
+        ]
+        proposal = StubChartOperations(candidates).propose_chart_plan(
+            "chart models tested against their scores", papers, **self.scope
+        )
+
+        self.assertEqual(coverage, [1, 4])
+        assert proposal.plan is not None
+        self.assertEqual(proposal.plan.y.key, "accuracy")
+
+    def test_a_computed_candidate_needs_every_input_in_the_same_paper(self):
+        """A derived value can only be computed where all of its inputs are,
+        so a paper stating some of them does not count toward the plan."""
+        counts = [
+            "exposed cases",
+            "exposed non cases",
+            "unexposed cases",
+            "unexposed non cases",
+        ]
+
+        def stating(*stated: str) -> str:
+            return "\n".join(f"Each outcome had 12 {count}." for count in stated)
+
+        papers = [
+            self.paper("All four counts", stating(*counts)),
+            self.paper("Three of them", stating(*counts[:3])),
+            self.paper("One of them", stating(counts[3])),
+        ]
+        inputs = [count.replace(" ", "_") for count in counts]
+        computed = ChartPlan(
+            title="Odds ratio by outcome",
+            chart_type="bar",
+            x=ChartField(key="outcome", label="Outcome"),
+            y=ChartField(key="odds_ratio", label="Odds Ratio"),
+            fields=[ChartField(key=key, label=key.replace("_", " ")) for key in inputs],
+            calculation=ChartCalculation(
+                label="odds_ratio",
+                spec="(exposed cases / exposed non cases) / (unexposed cases / unexposed non cases)",
+                inputs=inputs,
+            ),
+        )
+
+        coverage = ChartOperations.measure_plan_coverage(computed, papers, **self.scope)
+
+        self.assertEqual(coverage, 1)
+
+    def test_the_sweep_reads_each_distinct_paper_once(self):
+        """The same PDF imported twice is one study. Identity is the paper's
+        text, so papers that only share a title are both read."""
+        first = self.paper("System Card", "Benchmark A reports a score of 91.")
+        copy = self.paper("System Card", "Benchmark A reports a score of 91.")
+        namesake = self.paper("System Card", "Benchmark B reports a score of 72.")
+
+        evidence, steps, duplicates = ChartOperations.sweep_plan_evidence(
+            plan=simple_plan(),
+            papers=[first, copy, namesake],
+            evidence={},
+            **self.scope,
+        )
+
+        self.assertEqual(duplicates, {copy[0]})
+        self.assertEqual(
+            evidence,
+            {
+                first[0]: ["1: Benchmark A reports a score of 91."],
+                namesake[0]: ["1: Benchmark B reports a score of 72."],
+            },
+        )
+        self.assertTrue(any("identical" in step for step in steps))
+
+    def test_the_sweep_leaves_each_paper_with_evidence_of_the_search(self):
+        """A paper matching nothing keeps its abstract, so its absence from
+        the chart is backed by something quotable. A line the agent already
+        found is not gathered twice."""
+        silent = self.paper(
+            "Retrieval", "Nothing relevant here.", abstract="We study retrieval."
+        )
+        found = self.paper("Benchmarks", "Benchmark A uses 100 examples")
+
+        evidence, _, _ = ChartOperations.sweep_plan_evidence(
+            plan=simple_plan(),
+            papers=[silent, found],
+            evidence={found[0]: ["1: Benchmark A uses 100 examples"]},
+            **self.scope,
+        )
+
+        self.assertEqual(
+            evidence,
+            {
+                found[0]: ["1: Benchmark A uses 100 examples"],
+                silent[0]: ["Abstract:\n\nWe study retrieval.\n\n"],
+            },
+        )
+
+    def test_an_investigation_keeps_its_passages_and_says_what_it_searched(self):
+        found = self.paper(
+            "Paper one", "Benchmark A uses 100 examples\nBenchmark B uses 200 of them"
+        )
+        other = self.paper("Paper two", "A survey of retrieval methods.")
+        search = ToolCall(
+            name="search_all_files", args={"query": "benchmark|examples"}, id="call-1"
+        )
+
+        investigation = StubChartOperations(
+            reply(tool_calls=[search]), reply("Reported per benchmark.")
+        ).investigate_fields(
+            prompt="chart examples by benchmark",
+            papers=[found, other],
+            system_prompt="Investigate.",
+            user_message="Investigate chart fields",
+            **self.scope,
+        )
+
+        self.assertEqual(
+            investigation.evidence,
+            {
+                found[0]: [
+                    "1: Benchmark A uses 100 examples",
+                    "2: Benchmark B uses 200 of them",
+                ]
+            },
+        )
+        self.assertIn("Reported per benchmark.", investigation.findings)
+        steps = investigation.trace["status_messages"]
+        self.assertIn(
+            'Searched every paper for "benchmark|examples" — '
+            "2 matching lines in 1 paper",
+            steps,
+        )
+        self.assertTrue(
+            any("Gathered passages from 1 of 2 papers" in step for step in steps)
+        )
+
+    def test_a_confirmed_plan_is_swept_over_papers_the_agent_never_searched(self):
+        searched = self.paper("Paper one", "Benchmark A uses 100 examples")
+        unsearched = self.paper("Paper two", "Benchmark B is run on 12 tasks")
+        search = ToolCall(
+            name="search_all_files", args={"query": "examples"}, id="call-1"
+        )
+
+        investigation = StubChartOperations(
+            reply(tool_calls=[search]), reply("Only one paper reports examples.")
+        ).investigate_chart_fields(
+            prompt="chart examples by benchmark",
+            papers=[searched, unsearched],
+            plan=simple_plan(),
+            **self.scope,
+        )
+
+        self.assertEqual(
+            investigation.evidence[unsearched[0]], ["1: Benchmark B is run on 12 tasks"]
+        )
+        self.assertIn(
+            "1: Benchmark A uses 100 examples", investigation.evidence[searched[0]]
+        )
+
+    def test_a_chat_request_is_investigated_planned_verified_and_extracted(self):
+        report = "Most papers report a score per benchmark. " * 20 + "F1 is rare."
+        one = self.paper("Paper one", "Benchmark A reports a score of 91.")
+        two = self.paper("Paper two", "Benchmark B reports a score of 72.")
+        copy = self.paper("Paper two, again", "Benchmark B reports a score of 72.")
+        operations = StubChartOperations(
+            reply(report),
+            SCORE_BY_BENCHMARK,
+            reply("Both papers report a score per benchmark."),
+            records_json(
+                point(one[0], "A", "91", "Benchmark A reports a score of 91."),
+                point(two[0], "B", "72", "Benchmark B reports a score of 72."),
+                point(copy[0], "B", "72", "Benchmark B reports a score of 72."),
+            ),
+        )
+
+        artifact, _ = operations.create_chart_artifact(
+            prompt="chart the scores", papers=[one, two, copy], **self.scope
+        )
+
+        assert artifact is not None
+        # The plan is chosen from the investigator's whole report.
+        self.assertIn(report, prompt_text(operations.calls[1]))
+        # The agent searched nothing: the sweep over the chosen plan is what
+        # got both papers read.
+        self.assertEqual(
+            [(r.paper_id, r.values["score"].number) for r in artifact.records],
+            [(one[0], 91.0), (two[0], 72.0)],
+        )
+        # A second copy of a paper is not a second study.
+        self.assertEqual(artifact.coverage.searched_paper_ids, [one[0], two[0]])
+
+    def test_a_confirmed_plan_is_extracted_over_what_the_chat_already_gathered(self):
+        """The chat's own passages count toward which papers are opened,
+        beside what the sweep finds."""
+        swept = self.paper("Paper one", "Benchmark A reports a score of 91.")
+        cited = self.paper("Paper two", "Results are in the appendix table.")
+        plan = simple_plan()
+        operations = StubChartOperations(
+            reply("Reported."),
+            records_json(
+                point(swept[0], "A", "91", "Benchmark A reports a score of 91."),
+                point(cited[0], "B", "72", "Benchmark B reports a score of 72."),
+            ),
+        )
+
+        artifact, _ = operations.create_chart_artifact(
+            prompt="chart the scores",
+            papers=[swept, cited],
+            plan=plan,
+            prior_evidence={cited[0]: ["9: benchmark B, with a score of 72"]},
+            **self.scope,
+        )
+
+        assert artifact is not None
+        self.assertEqual(artifact.plan, plan)
+        self.assertEqual(artifact.coverage.included_paper_ids, [swept[0], cited[0]])
+
+    def test_a_request_the_planner_declines_ends_with_its_question(self):
+        one = self.paper("Paper one", "Benchmark A reports a score of 91.")
+        declined = json.dumps({"candidates": [], "clarification": "Which measure?"})
+
+        artifact, trace = StubChartOperations(
+            reply("Nothing stands out."), declined
+        ).create_chart_artifact(prompt="chart these papers", papers=[one], **self.scope)
+
+        self.assertIsNone(artifact)
+        self.assertEqual(trace["clarification"], "Which measure?")
+
+
+if __name__ == "__main__":
+    unittest.main()

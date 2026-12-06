@@ -1,9 +1,9 @@
 """What an artifact is on the wire must survive being stored as columns.
 
-Storage is now a table per kind, and the API still promises the payload it
-always sent. That promise is only kept if writing a payload out to rows and
-reading it back reproduces it exactly, so that is what these assert — with no
-database, because building the ORM objects and reading them back is where the
+Storage is a table per kind, while the API promises one payload shape. That
+promise is only kept if writing a payload out to rows and reading it back
+reproduces it exactly, so that is what these assert — with no database,
+because building the ORM objects and reading them back is where the
 translation happens.
 """
 
@@ -188,8 +188,7 @@ class TestWhatCannotBeStored(unittest.TestCase):
         self.assertIsNone(_build(artifact_payload_adapter.validate_python(payload)))
 
     def test_null_characters_are_stripped_from_a_quote(self):
-        # Postgres cannot store NUL, and quotes lifted out of a PDF carry one
-        # often enough that it used to be handled for the whole JSON blob.
+        # Postgres cannot store NUL, and quotes lifted out of a PDF carry one.
         payload = chart_payload()
         payload["records"][0]["values"]["accuracy"]["quote"] = "GPT-4o\x00 | 0.653"
         returned = round_trip(payload)

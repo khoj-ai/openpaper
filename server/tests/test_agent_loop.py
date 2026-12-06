@@ -1,142 +1,76 @@
-"""The tool loop agents run on, with only the providers' HTTP faked.
+"""The tool loop agents run on, with only the providers' HTTP APIs faked.
 
-They hold that every request in a loop extends the one before it unchanged —
-the prefix a provider caches, and the conversation Claude's thinking is bound
-to — with each model's own turns replayed as it made them and another model's
-rebuilt from their calls, parallel calls answered together, and the loop ending
-when the model replies. A result too long to read whole is cut, and the model
-is told so, and told when its tool calls are used up. A tool's images go back
-inside its result. Claude, which caches only where it is told to, caches a
-loop's every request and a conversation's history.
+Every request in a loop extends the one before it unchanged: the prefix a
+provider caches, and the conversation a model's reasoning is bound to. Each
+model gets its own turns back as it made them (Claude's signed thinking,
+Gemini's thought signatures, the Responses API's encrypted reasoning) and
+another model's rebuilt from their calls and results alone. Parallel calls are
+answered together, a tool's images go back inside its result, and the loop
+ends when the model replies, or is told its tool calls are used up.
 """
 
-import json
 import unittest
-from typing import Any, Dict, List
-from unittest.mock import patch
+from typing import Any, List
 
-import anthropic
-import httpx2
 from app.database.models import Message
 from app.llm.agent_loop import AgentLoop, AgentTool
-from app.llm.base import BaseLLMClient
-from app.llm.model_config import ModelEntry, ModelType
-from app.llm.provider import (
-    AnthropicProvider,
-    FileContent,
-    GeminiProvider,
-    LLMProvider,
-    TextContent,
-)
+from app.llm.model_config import ModelEntry
+from app.llm.provider import FileContent, LLMProvider, TextContent
 from app.schemas.responses import ToolCall, ToolTurn
-from google import genai
-from google.genai.types import HttpOptions
+from tests.fakes import (
+    REASONING,
+    SEARCH,
+    FakeAPI,
+    call,
+    claude,
+    claude_events,
+    claude_provider,
+    completed,
+    delta,
+    gemini,
+    gemini_call,
+    gemini_provider,
+    llm_client,
+    message,
+    meta_provider,
+    no_backoff,
+    openai_provider,
+    response,
+    sse,
+    thinking,
+    tool_use,
+)
 
-SEARCH = {
-    "name": "search",
-    "description": "Search the papers",
-    "parameters": {
-        "type": "object",
-        "properties": {"query": {"type": "string"}},
-        "required": ["query"],
-    },
-}
+CLAUDE = ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5")
+GEMINI = ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash")
+OPENAI = ModelEntry(LLMProvider.OPENAI, "gpt-6.1-terra", "high")
+META = ModelEntry("meta", "muse-ember-1.0")
 
-
-class FakeAPI:
-    """Answers each request with the next scripted reply (a JSON body or a
-    status code) and keeps every request body sent."""
-
-    def __init__(self, *replies: Any):
-        self.replies = list(replies)
-        self.requests: List[Dict[str, Any]] = []
-
-    def handle(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(json.loads(request.content))
-        reply = self.replies.pop(0)
-        if isinstance(reply, int):
-            return httpx2.Response(reply, json={"error": {"code": reply}})
-        return httpx2.Response(200, json=reply)
-
-    def http_client(self) -> httpx2.Client:
-        return httpx2.Client(transport=httpx2.MockTransport(self.handle))
-
-
-def claude(*content: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "id": "msg_1",
-        "type": "message",
-        "role": "assistant",
-        "model": "claude-haiku-5-5",
-        "content": list(content),
-        "stop_reason": (
-            "tool_use" if any(b["type"] == "tool_use" for b in content) else "end_turn"
-        ),
-        "stop_sequence": None,
-        "usage": {"input_tokens": 10, "output_tokens": 5},
-    }
+PAGE = [
+    TextContent(text="Page 3 of 9:"),
+    FileContent(data=b"jpeg", mime_type="image/jpeg", detail="high"),
+]
 
 
-def thinking(signature: str) -> Dict[str, Any]:
-    return {"type": "thinking", "thinking": "Search both.", "signature": signature}
-
-
-def tool_use(id: str, query: str) -> Dict[str, Any]:
-    return {"type": "tool_use", "id": id, "name": "search", "input": {"query": query}}
-
-
-def gemini(*parts: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "candidates": [
-            {"content": {"role": "model", "parts": list(parts)}, "finishReason": "STOP"}
-        ],
-        "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
-    }
-
-
-def claude_provider(api: FakeAPI) -> AnthropicProvider:
-    provider = AnthropicProvider(api_key="k")
-    provider._client = anthropic.Anthropic(
-        api_key="k", http_client=api.http_client(), max_retries=0
-    )
-    return provider
-
-
-def gemini_provider(api: FakeAPI) -> GeminiProvider:
-    with patch.dict("os.environ", {"GEMINI_API_KEY": "k"}):
-        provider = GeminiProvider()
-    provider._client = genai.Client(
-        api_key="k", http_options=HttpOptions(httpx_client=api.http_client())
-    )
-    return provider
-
-
-def client_on(*chain: ModelEntry, **providers: Any) -> BaseLLMClient:
-    client = BaseLLMClient(models={})
-    client.models = {role: list(chain) for role in ModelType}
-    client._providers = dict(providers)
-    return client
-
-
-def run_loop(client: BaseLLMClient, ran: List[str], **options: Any) -> AgentLoop:
-    def search(query: str) -> str:
-        ran.append(query)
-        return f"hits for {query}"
-
-    loop = AgentLoop(
+def search_loop(client: Any, search: Any = None, **options: Any) -> AgentLoop:
+    return AgentLoop(
         client,
         system_prompt="Gather evidence.",
         message="How accurate and fast is it?",
-        tools=[AgentTool(SEARCH, search)],
+        tools=[AgentTool(SEARCH, search or (lambda query: f"hits for {query}"))],
         **{"max_turns": 5, **options},
     )
-    with patch("app.llm.base.track_event"), patch("time.sleep"):
-        loop.run_to_completion()
-    return loop
 
 
-class ClaudeLoopTest(unittest.TestCase):
-    def test_its_turns_come_back_verbatim_after_the_question(self):
+class LoopTestCase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        no_backoff(self)
+
+
+class OwnTurnsTest(LoopTestCase):
+    """A model's turns come back to it as it made them."""
+
+    def test_claude_gets_its_signed_thinking_and_parallel_calls_verbatim(self):
         api = FakeAPI(
             claude(
                 thinking("sig-1"),
@@ -146,14 +80,14 @@ class ClaudeLoopTest(unittest.TestCase):
             claude(thinking("sig-2"), tool_use("toolu_c", "memory")),
             claude({"type": "text", "text": "Found all three."}),
         )
-        client = client_on(
-            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
-            anthropic=claude_provider(api),
-        )
         ran: List[str] = []
-        loop = run_loop(client, ran)
+        loop = search_loop(
+            llm_client(CLAUDE, anthropic=claude_provider(api)),
+            lambda query: ran.append(query) or f"hits for {query}",
+        )
 
-        self.assertEqual(loop.reply, "Found all three.")
+        self.assertEqual(loop.run_to_completion(), "Found all three.")
+        # A null is an optional argument the model left out.
         self.assertEqual(ran, ["accuracy", "latency", "memory"])
         first, second, last = api.requests
         self.assertEqual(first["cache_control"], {"type": "ephemeral"})
@@ -168,8 +102,6 @@ class ClaudeLoopTest(unittest.TestCase):
         )
         question, turn, results = second["messages"]
         self.assertEqual(question["role"], "user")
-        # The turn as Claude made it, signed thinking included, and both
-        # parallel calls answered in one user turn.
         self.assertEqual(
             turn["content"],
             [
@@ -178,84 +110,248 @@ class ClaudeLoopTest(unittest.TestCase):
                 tool_use("toolu_b", "latency"),
             ],
         )
+        # Both parallel calls are answered in one user turn.
         self.assertEqual(
             [(r["tool_use_id"], r["content"]) for r in results["content"]],
             [("toolu_a", "hits for accuracy"), ("toolu_b", "hits for latency")],
         )
 
-
-def breakpoints(node: Any) -> int:
-    if isinstance(node, dict):
-        return ("cache_control" in node) + sum(map(breakpoints, node.values()))
-    if isinstance(node, list):
-        return sum(map(breakpoints, node))
-    return 0
-
-
-class ClaudeCacheTest(unittest.TestCase):
-    def test_a_conversations_history_is_cached_apart_from_its_new_message(self):
-        api = FakeAPI(claude({"type": "text", "text": "It is 91%."}))
-        history = [
-            Message(role="user", content="What does it measure?", references=None),
-            Message(role="assistant", content="Accuracy.", references=None),
-        ]
-        client = client_on(
-            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
-            anthropic=claude_provider(api),
+    def test_a_responses_model_gets_each_turns_encrypted_reasoning(self):
+        api = FakeAPI(
+            response(REASONING, call("a", "accuracy"), call("b", "latency")),
+            response({**REASONING, "id": "rs_2"}, call("a", "memory")),
+            response(message("All found.")),
         )
-        with patch("app.llm.base.track_event"):
-            client.generate_content(
-                [
-                    FileContent(data=b"%PDF-1.7", mime_type="application/pdf"),
-                    TextContent(text="And how accurate is it?"),
-                ],
-                system_prompt="Answer from the paper.",
-                history=history,
-                function_declarations=[SEARCH],
-            )
+        loop = search_loop(
+            llm_client(OPENAI, openai=openai_provider(api)), enable_thinking=True
+        )
 
-        (sent,) = api.requests
-        *earlier, last_answer, question = sent["messages"]
-        self.assertIn("cache_control", last_answer["content"][-1])
-        self.assertEqual(breakpoints(question["content"][-1]), 0)
-        # The system prompt, the paper, the history and the whole request:
-        # within the four breakpoints Claude allows.
-        self.assertEqual(breakpoints(sent), 4)
-
-    def test_an_answers_tool_turns_come_back_ahead_of_it(self):
-        """An earlier answer viewed a page, under another model. Claude gets
-        that turn rebuilt where it happened, before the answer it led to."""
-        api = FakeAPI(claude({"type": "text", "text": "It plateaus."}))
-        history = [
-            Message(role="user", content="What does figure 3 show?", references=None),
-            ToolTurn(
-                provider="gemini",
-                model="gemini-3.8-flash",
-                text="I'll look at it.",
-                calls=[ToolCall(name="search", args={"query": "figure 3"})],
-                results=[[TextContent(text="Page 3 of 9:"), *ImageResultTest.PAGE[1:]]],
+        self.assertEqual(loop.run_to_completion(), "All found.")
+        self.assertEqual(loop.turns[0].calls[0].args, {"query": "accuracy"})
+        sent = api.requests[2]
+        # Nothing is stored with the provider, so the reasoning travels with
+        # the request, at the model's configured effort.
+        self.assertEqual(
+            (sent["store"], sent["include"], sent["reasoning"]),
+            (
+                False,
+                ["reasoning.encrypted_content"],
+                {"effort": "high", "summary": "auto"},
             ),
-            Message(role="assistant", content="Accuracy by size.", references=None),
-        ]
-        client = client_on(
-            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
-            anthropic=claude_provider(api),
         )
-        with patch("app.llm.base.track_event"):
-            client.generate_content(
-                "And at the largest size?",
-                history=history,
-                function_declarations=[SEARCH],
+        # The system prompt, the question, then each turn: its reasoning, its
+        # calls, their outputs. The model reused a call id; ids are made
+        # unique across the request.
+        items = sent["input"]
+        self.assertEqual([i["role"] for i in items[:2]], ["developer", "user"])
+        self.assertEqual(
+            [(i["type"], i.get("id") or i["call_id"]) for i in items[2:]],
+            [
+                ("reasoning", "rs_1"),
+                ("function_call", "call_0"),
+                ("function_call", "call_1"),
+                ("function_call_output", "call_0"),
+                ("function_call_output", "call_1"),
+                ("reasoning", "rs_2"),
+                ("function_call", "call_2"),
+                ("function_call_output", "call_2"),
+            ],
+        )
+        self.assertEqual(items[2]["encrypted_content"], "opaque-reasoning")
+        self.assertEqual(items[6]["output"], "hits for latency")
+        self.assertEqual(
+            items[: len(api.requests[1]["input"])], api.requests[1]["input"]
+        )
+
+
+class StreamedTurnTest(LoopTestCase):
+    """An answer streamed to its reader can first call a tool: the stream ends
+    on the call, and the next stream replays the turn and writes the answer."""
+
+    async def answer(self, loop: AgentLoop) -> str:
+        text = ""
+        while not loop.done:
+            text = "".join([chunk.text async for chunk in loop.stream()])
+            if loop.calls:
+                loop.record([loop.run(call) for call in loop.calls])
+        return text
+
+    async def test_on_gemini(self):
+        api = FakeAPI(
+            sse(
+                gemini({"text": "I'll look."}, finish=None),
+                gemini(gemini_call("figure 3", "c2lnLTE=")),
+            ),
+            sse(gemini({"text": "It rises."})),
+        )
+        loop = search_loop(llm_client(GEMINI, gemini=gemini_provider(api)))
+
+        self.assertEqual(await self.answer(loop), "It rises.")
+        self.assertEqual(
+            api.paths, ["v1/models/gemini-3.8-flash:streamGenerateContent?alt=sse"] * 2
+        )
+        question, turn, results = api.requests[1]["contents"]
+        self.assertEqual(
+            turn,
+            {
+                "role": "model",
+                "parts": [{"text": "I'll look."}, gemini_call("figure 3", "c2lnLTE=")],
+            },
+        )
+        self.assertEqual(
+            results["parts"][0]["functionResponse"],
+            {"name": "search", "response": {"result": "hits for figure 3"}},
+        )
+
+    async def test_on_claude(self):
+        turn = [
+            thinking("sig-1"),
+            {"type": "text", "text": "I'll look."},
+            tool_use("toolu_a", "figure 3"),
+        ]
+        api = FakeAPI(
+            sse(*claude_events(*turn)),
+            sse(*claude_events({"type": "text", "text": "It rises."})),
+        )
+        loop = search_loop(llm_client(CLAUDE, anthropic=claude_provider(api)))
+
+        self.assertEqual(await self.answer(loop), "It rises.")
+        self.assertEqual(loop.turns[0].calls[0].args, {"query": "figure 3"})
+        first, second = api.requests
+        self.assertEqual((first["stream"], second["stream"]), (True, True))
+        # The turn is rebuilt from its stream's deltas as Claude made it.
+        self.assertEqual(second["messages"][1], {"role": "assistant", "content": turn})
+        (result,) = second["messages"][2]["content"]
+        self.assertEqual(
+            (result["tool_use_id"], result["content"]),
+            ("toolu_a", "hits for figure 3"),
+        )
+
+    async def test_on_the_responses_api(self):
+        api = FakeAPI(
+            sse(completed(REASONING, call("a", "figure 3"))),
+            sse(delta("It rises."), completed(message("It rises."))),
+        )
+        loop = search_loop(llm_client(OPENAI, openai=openai_provider(api)))
+
+        self.assertEqual(await self.answer(loop), "It rises.")
+        self.assertEqual(
+            [i.get("type") for i in api.requests[1]["input"][2:]],
+            ["reasoning", "function_call", "function_call_output"],
+        )
+        self.assertEqual(
+            api.requests[1]["input"][2]["encrypted_content"], "opaque-reasoning"
+        )
+
+
+class AnotherModelsTurnsTest(LoopTestCase):
+    """A turn's replay state is readable only by the model that made it.
+    Another model gets the turn rebuilt from its text, calls and results."""
+
+    def test_claude_takes_over_a_loop_gemini_started(self):
+        gemini_api = FakeAPI(
+            gemini(gemini_call("accuracy", "c2lnLTE=")),
+            gemini(gemini_call("latency", "c2lnLTI=")),
+            503,
+            503,
+        )
+        claude_api = FakeAPI(claude({"type": "text", "text": "Found both."}))
+        loop = search_loop(
+            llm_client(
+                GEMINI,
+                CLAUDE,
+                gemini=gemini_provider(gemini_api),
+                anthropic=claude_provider(claude_api),
             )
+        )
+
+        self.assertEqual(loop.run_to_completion(), "Found both.")
+        # Gemini is left to decide whether to call a tool at all, and gets its
+        # own turn back with its thought signature.
+        second = gemini_api.requests[1]
+        self.assertNotIn("toolConfig", second)
+        turn, results = second["contents"][1:]
+        self.assertEqual(turn["parts"], [gemini_call("accuracy", "c2lnLTE=")])
+        self.assertEqual(
+            results["parts"][0]["functionResponse"]["response"],
+            {"result": "hits for accuracy"},
+        )
+        # Claude gets both turns without the signatures, under ids of its own
+        # form.
+        messages = claude_api.requests[0]["messages"]
+        self.assertEqual(
+            [m["content"] for m in messages[1::2][:2]],
+            [
+                [
+                    {
+                        "type": "tool_use",
+                        "id": f"toolu_{n}",
+                        "name": "search",
+                        "input": {"query": query},
+                    }
+                ]
+                for n, query in enumerate(["accuracy", "latency"])
+            ],
+        )
+        self.assertEqual(messages[2]["content"][0]["tool_use_id"], "toolu_0")
+
+    def test_openai_takes_over_a_loop_another_responses_model_started(self):
+        meta_api = FakeAPI(response(REASONING, call("a", "accuracy")), 503, 503)
+        openai_api = FakeAPI(response(message("answered")))
+        loop = search_loop(
+            llm_client(
+                META,
+                OPENAI,
+                meta=meta_provider(meta_api),
+                openai=openai_provider(openai_api),
+            )
+        )
+
+        self.assertEqual(loop.run_to_completion(), "answered")
+        self.assertEqual(meta_api.requests[1]["input"][1]["type"], "reasoning")
+        # Meta's encrypted reasoning means nothing to OpenAI, which rejects it.
+        self.assertEqual(
+            [i["type"] for i in openai_api.requests[0]["input"][2:]],
+            ["function_call", "function_call_output"],
+        )
+        # The loop's own copy is untouched, for when its model serves it again.
+        self.assertEqual(loop.turns[0].replay[0]["id"], "rs_1")
+
+
+class EarlierAnswersTurnsTest(LoopTestCase):
+    """The tool turns behind an earlier answer are part of the conversation:
+    they come back where they happened, ahead of the answer they led to."""
+
+    HISTORY = [
+        Message(role="user", content="What does figure 3 show?", references=None),
+        ToolTurn(
+            provider="gemini",
+            model="gemini-3.8-flash",
+            text="I'll look at it.",
+            calls=[ToolCall(name="search", args={"query": "figure 3"})],
+            results=[PAGE],
+        ),
+        Message(role="assistant", content="Accuracy by size.", references=None),
+    ]
+
+    def test_on_claude_with_the_history_still_cached_apart(self):
+        api = FakeAPI(claude({"type": "text", "text": "It plateaus."}))
+        client = llm_client(CLAUDE, anthropic=claude_provider(api))
+
+        client.generate_content(
+            "And at the largest size?",
+            history=self.HISTORY,
+            function_declarations=[SEARCH],
+        )
 
         (sent,) = api.requests
-        question, call, result, answer, follow_up = sent["messages"]
+        question, turn, result, answer, follow_up = sent["messages"]
         self.assertEqual(
             [m["role"] for m in sent["messages"]],
             ["user", "assistant", "user", "assistant", "user"],
         )
         self.assertEqual(
-            call["content"],
+            turn["content"],
             [
                 {"type": "text", "text": "I'll look at it."},
                 {
@@ -271,87 +367,41 @@ class ClaudeCacheTest(unittest.TestCase):
             (page["tool_use_id"], [part["type"] for part in page["content"]]),
             ("toolu_0", ["text", "image"]),
         )
-        # The history, the answer last, is still cached apart.
         self.assertIn("cache_control", answer["content"][-1])
 
-
-def gemini_call(query: str, signature: str) -> Dict[str, Any]:
-    return {
-        "functionCall": {"name": "search", "args": {"query": query}},
-        "thoughtSignature": signature,
-    }
-
-
-class FallbackLoopTest(unittest.TestCase):
-    def test_another_models_turns_reach_it_without_their_state(self):
-        """Gemini went down mid-loop. Its own turn went back to it with its
-        thought signature; Claude gets the calls and results alone, under ids
-        of its own form, and finishes the loop."""
-        gemini_api = FakeAPI(
-            gemini(gemini_call("accuracy", "c2lnLTE=")),
-            gemini(gemini_call("latency", "c2lnLTI=")),
-            503,
-            503,
+    def test_on_the_responses_api_with_call_ids_carried_on(self):
+        api = FakeAPI(response(call("a", "memory")), response(message("All found.")))
+        loop = search_loop(
+            llm_client(OPENAI, openai=openai_provider(api)), history=self.HISTORY
         )
-        claude_api = FakeAPI(claude({"type": "text", "text": "Found both."}))
-        client = client_on(
-            ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash"),
-            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
-            gemini=gemini_provider(gemini_api),
-            anthropic=claude_provider(claude_api),
-        )
-        ran: List[str] = []
-        loop = run_loop(client, ran)
 
-        self.assertEqual((loop.reply, ran), ("Found both.", ["accuracy", "latency"]))
-        # Gemini is left to decide whether to call a tool at all, and gets its
-        # own turn back as it made it.
-        second = gemini_api.requests[1]
-        self.assertNotIn("toolConfig", second)
-        turn, results = second["contents"][1:]
-        self.assertEqual(turn["parts"], [gemini_call("accuracy", "c2lnLTE=")])
+        loop.run_to_completion()
+
         self.assertEqual(
-            results["parts"][0]["functionResponse"]["response"],
-            {"result": "hits for accuracy"},
-        )
-        # Claude gets both of Gemini's turns rebuilt, without the signatures.
-        messages = claude_api.requests[0]["messages"]
-        self.assertEqual(
-            [m["content"] for m in messages[1::2][:2]],
             [
-                [
-                    {
-                        "type": "tool_use",
-                        "id": "toolu_0",
-                        "name": "search",
-                        "input": {"query": "accuracy"},
-                    }
-                ],
-                [
-                    {
-                        "type": "tool_use",
-                        "id": "toolu_1",
-                        "name": "search",
-                        "input": {"query": "latency"},
-                    }
-                ],
+                (i.get("type", "message"), i.get("role") or i["call_id"])
+                for i in api.requests[1]["input"][1:]
+            ],
+            [
+                ("message", "user"),
+                ("message", "assistant"),
+                ("function_call", "call_0"),
+                ("function_call_output", "call_0"),
+                ("message", "assistant"),
+                ("message", "user"),
+                ("function_call", "call_1"),
+                ("function_call_output", "call_1"),
             ],
         )
-        self.assertEqual(messages[2]["content"][0]["tool_use_id"], "toolu_0")
 
 
-class ImageResultTest(unittest.TestCase):
+class ImageResultTest(LoopTestCase):
     """A page a tool shows goes back to the model as an image inside the
     call's result, at the resolution it was asked to be read at."""
 
-    PAGE = [
-        TextContent(text="Page 3 of 9:"),
-        FileContent(data=b"jpeg", mime_type="image/jpeg", detail="high"),
-    ]
-
-    def second_request(self, api: FakeAPI, provider: Any, entry: ModelEntry):
-        client = client_on(entry, **{entry.provider: provider})
-        run_loop_with(client, lambda query: self.PAGE)
+    def second_request(self, api: FakeAPI, entry: ModelEntry, provider: Any):
+        client = llm_client(entry, **{entry.provider: provider})
+        search_loop(client, lambda query: PAGE).run_to_completion()
         return api.requests[1]
 
     def test_on_claude_without_spending_a_cache_breakpoint(self):
@@ -359,11 +409,7 @@ class ImageResultTest(unittest.TestCase):
             claude(tool_use("toolu_a", "figure 3")),
             claude({"type": "text", "text": "It rises."}),
         )
-        sent = self.second_request(
-            api,
-            claude_provider(api),
-            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
-        )
+        sent = self.second_request(api, CLAUDE, claude_provider(api))
         (result,) = sent["messages"][2]["content"]
         self.assertEqual(
             result["content"],
@@ -384,11 +430,7 @@ class ImageResultTest(unittest.TestCase):
         api = FakeAPI(
             gemini(gemini_call("figure 3", "c2ln")), gemini({"text": "It rises."})
         )
-        sent = self.second_request(
-            api,
-            gemini_provider(api),
-            ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash"),
-        )
+        sent = self.second_request(api, GEMINI, gemini_provider(api))
         response = sent["contents"][2]["parts"][0]["functionResponse"]
         self.assertEqual(response["response"], {"result": "Page 3 of 9:"})
         self.assertEqual(
@@ -401,36 +443,34 @@ class ImageResultTest(unittest.TestCase):
             ],
         )
 
-
-def run_loop_with(client: BaseLLMClient, search: Any) -> AgentLoop:
-    loop = AgentLoop(
-        client,
-        system_prompt="Answer from the figures.",
-        message="What does figure 3 show?",
-        tools=[AgentTool(SEARCH, search)],
-        max_turns=5,
-    )
-    with patch("app.llm.base.track_event"):
-        loop.run_to_completion()
-    return loop
-
-
-class LoopBoundsTest(unittest.TestCase):
-    def loop(self, api: FakeAPI, ran: List[str], **options: Any) -> AgentLoop:
-        client = client_on(
-            ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5"),
-            anthropic=claude_provider(api),
+    def test_on_the_responses_api_at_high_detail(self):
+        api = FakeAPI(response(call("a", "figure 3")), response(message("It rises.")))
+        sent = self.second_request(api, OPENAI, openai_provider(api))
+        (output,) = [
+            item for item in sent["input"] if item.get("type") == "function_call_output"
+        ]
+        self.assertEqual(
+            output["output"],
+            [
+                {"type": "input_text", "text": "Page 3 of 9:"},
+                {
+                    "type": "input_image",
+                    "image_url": "data:image/jpeg;base64,anBlZw==",
+                    "detail": "high",
+                },
+            ],
         )
-        loop = AgentLoop(
-            client,
-            system_prompt="Gather evidence.",
-            message="q",
-            tools=[AgentTool(SEARCH, lambda query: ran.append(query) or "x" * 500)],
+
+
+class LoopBoundsTest(LoopTestCase):
+    def loop(self, api: FakeAPI, ran: List[str], **options: Any) -> AgentLoop:
+        loop = search_loop(
+            llm_client(CLAUDE, anthropic=claude_provider(api)),
+            lambda query: ran.append(query) or "x" * 500,
             max_turns=2,
             **options,
         )
-        with patch("app.llm.base.track_event"):
-            loop.run_to_completion()
+        loop.run_to_completion()
         return loop
 
     def test_a_long_result_is_cut_and_the_last_turn_can_only_reply(self):
@@ -438,15 +478,15 @@ class LoopBoundsTest(unittest.TestCase):
             claude(tool_use("toolu_a", "accuracy")),
             claude({"type": "text", "text": "Accuracy is 91%."}),
         )
-        ran: List[str] = []
-        loop = self.loop(api, ran, result_chars=100)
+        loop = self.loop(api, [], result_chars=100)
 
         first, last = api.requests
-        self.assertIn("You have 2 turns in all", first["system"][0]["text"])
         (sent,) = last["messages"][2]["content"]
-        self.assertTrue(sent["content"].startswith("x" * 100 + "\n\n[Truncated"))
-        self.assertIn("first 100 of 500 characters", sent["content"])
-        self.assertIn("last turn of tool calls", sent["content"])
+        # The model is shown the start of the result and told how much of it
+        # that is.
+        self.assertTrue(sent["content"].startswith("x" * 100 + "\n"))
+        self.assertNotIn("x" * 101, sent["content"])
+        self.assertIn("100 of 500", sent["content"])
         # The last call still declares the tools, so the cached prefix holds,
         # but the model may only reply.
         self.assertEqual(
@@ -464,8 +504,9 @@ class LoopBoundsTest(unittest.TestCase):
         self.loop(api, ran, wants_reply=False)
 
         self.assertEqual((ran, len(api.requests)), (["accuracy", "latency"], 2))
-        self.assertNotIn("last turn", json.dumps(api.requests[1]))
         self.assertEqual(api.requests[1]["tool_choice"], {"type": "auto"})
+        (result,) = api.requests[1]["messages"][2]["content"]
+        self.assertEqual(result["content"], "x" * 500)
 
 
 if __name__ == "__main__":

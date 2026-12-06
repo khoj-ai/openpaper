@@ -2,8 +2,6 @@
 
 `claim` is a conditional UPDATE, and the property that matters — exactly one of
 several concurrent callbacks may talk to Google — only exists at the database.
-Mocking the session would assert nothing, so these run against the configured
-Postgres and skip when it isn't reachable.
 """
 
 import datetime
@@ -11,36 +9,23 @@ import secrets
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-from sqlalchemy import text
-
-try:
-    from app.database.crud.google_oauth_crud import (
-        ClaimOutcome,
-        google_oauth_state_crud,
-    )
-    from app.database.database import SessionLocal, engine
-    from app.database.models import GoogleOAuthState
-
-    with engine.connect() as probe:
-        probe.execute(text("SELECT 1 FROM google_oauth_state LIMIT 1"))
-    DB_AVAILABLE = True
-except Exception:  # pragma: no cover - depends on the developer's environment
-    DB_AVAILABLE = False
+from app.database.crud.google_oauth_crud import ClaimOutcome, google_oauth_state_crud
+from app.database.database import SessionLocal
+from app.database.models import GoogleOAuthState
+from tests.db import DatabaseTestCase
 
 
-@unittest.skipUnless(DB_AVAILABLE, "requires a migrated Postgres")
-class TestClaim(unittest.TestCase):
+class TestClaim(DatabaseTestCase):
     def setUp(self) -> None:
-        self.db = SessionLocal()
+        super().setUp()
         self.state = f"test-{secrets.token_urlsafe(16)}"
-        self.addCleanup(self._cleanup)
+        self.addCleanup(self._delete_states)
 
-    def _cleanup(self) -> None:
+    def _delete_states(self) -> None:
         self.db.query(GoogleOAuthState).filter(
             GoogleOAuthState.state.like("test-%")
         ).delete(synchronize_session=False)
         self.db.commit()
-        self.db.close()
 
     def test_first_claim_wins_second_is_a_replay(self) -> None:
         google_oauth_state_crud.create(self.db, state=self.state)

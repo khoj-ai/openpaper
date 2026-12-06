@@ -1,324 +1,221 @@
-import json
+"""Syncing annotations from Zotero into the papers imported from it.
+
+A sync adds the annotations made in Zotero since the last one as highlights,
+each once, and tells the user why a paper could not be synced. Only papers
+imported from a PDF attachment have annotations to sync. The API client
+underneath retries what another attempt could fix and nothing else.
+"""
+
 import unittest
-from datetime import datetime, timezone
-from typing import Any, Dict
-from unittest.mock import MagicMock, patch
-from uuid import UUID, uuid4
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 import requests
 from app.api import zotero_import_api
-from app.database.models import ZoteroImportSource, ZoteroImportStatus
-from app.services import zotero_import as zotero_import_module
+from app.database.crud.zotero_crud import zotero_crud
+from app.database.crud.zotero_import_crud import zotero_import_crud
+from app.database.models import Highlight, Paper, ZoteroImportSource, ZoteroImportStatus
+from app.integrations.zotero_api import ZoteroApiClient
+from app.schemas.user import CurrentUser
 from app.services.zotero_import import (
     ATTACHMENT_MISSING_MESSAGE,
     SYNC_FAILED_MESSAGE,
     ZOTERO_ACCESS_DENIED_MESSAGE,
-    _normalize_payload_item,
-    _page_from_annotation,
-    _serialize_annotations_payload,
-    _sync_item,
     sync_batch,
 )
+from tests.zotero_fake import (
+    ZOTERO_USER_ID,
+    FakeZotero,
+    ZoteroTestCase,
+    article,
+    highlight,
+    pdf,
+)
+
+QUOTE = "We propose the Transformer, based solely on attention."
 
 
-class TestZoteroAnnotationPayload(unittest.TestCase):
-    def test_serialize_annotations_payload_keeps_keys(self) -> None:
-        payload = _serialize_annotations_payload(
-            [
-                {"key": "ANN1", "data": {"annotationText": "hello"}},
-                {"key": "", "data": {"annotationText": "skip me"}},
-            ]
-        )
-        self.assertEqual(
-            payload,
-            [{"key": "ANN1", "data": {"annotationText": "hello"}}],
-        )
-
-    def test_normalize_payload_item_new_format(self) -> None:
-        result = _normalize_payload_item(
-            {"key": "ANN1", "data": {"annotationText": "hello"}}
-        )
-        self.assertEqual(result, ("ANN1", {"annotationText": "hello"}))
-
-    def test_normalize_payload_item_legacy_data_only_without_key(self) -> None:
-        self.assertIsNone(
-            _normalize_payload_item(
-                {"annotationText": "legacy", "annotationType": "highlight"}
-            )
-        )
-
-    def test_page_from_annotation_prefers_pdf_page_index_over_printed_label(
-        self,
-    ) -> None:
-        data = {
-            "annotationPageLabel": "583",
-            "annotationPosition": json.dumps({"pageIndex": 0, "rects": [[0, 0, 1, 1]]}),
-        }
-        self.assertEqual(_page_from_annotation(data), 1)
+def ago(**elapsed: float) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(**elapsed)
 
 
-class TestZoteroSyncItem(unittest.TestCase):
-    def setUp(self) -> None:
-        self.paper_id = uuid4()
-        self.import_row = MagicMock()
-        self.import_row.paper_id = self.paper_id
-        self.import_row.zotero_item_key = "ITEM1"
-        self.import_row.zotero_attachment_key = "ATT1"
+class SyncTestCase(ZoteroTestCase):
+    def linked(
+        self, user: CurrentUser, key: str = "ITEM1", *annotations: dict, **record
+    ) -> Paper:
+        """A paper imported from the item's PDF, which Zotero still holds."""
+        paper = self.paper(user, title=f"Paper {key}")
+        self.imported(user, key, paper, **record)
+        self.zotero.add(article(key), file=pdf(), annotations=annotations)
+        return paper
 
-        self.paper = MagicMock()
-        self.paper.id = self.paper_id
-        self.paper.s3_object_key = "uploads/test.pdf"
-
-        self.user = MagicMock()
-        self.client = MagicMock()
-
-    @patch.object(zotero_import_module, "zotero_import_crud")
-    @patch.object(zotero_import_module, "highlight_crud")
-    @patch.object(zotero_import_module, "paper_crud")
-    def test_sync_appends_new_annotation(
-        self,
-        mock_paper_crud: MagicMock,
-        mock_highlight_crud: MagicMock,
-        mock_import_crud: MagicMock,
-    ) -> None:
-        mock_paper_crud.get.return_value = self.paper
-        mock_paper_crud.read_raw_document_content.return_value = MagicMock(
-            raw_content="hello world",
-            page_offsets={1: (0, 11)},
-        )
-        mock_highlight_crud.get_zotero_annotation_keys_for_paper.return_value = set()
-        self.client.get_linked_attachment_children.return_value = []
-        self.client.get_annotations_for_attachment.return_value = [
-            {
-                "key": "ANN1",
-                "data": {
-                    "annotationType": "highlight",
-                    "annotationText": "hello",
-                    "annotationPosition": '{"pageIndex": 0, "rects": [[0,0,1,1]]}',
-                },
-            }
-        ]
-
-        with (
-            patch.object(
-                zotero_import_module,
-                "_get_page_dims_for_paper",
-                return_value={0: (612.0, 792.0)},
-            ),
-            patch.object(
-                zotero_import_module,
-                "_try_backfill_or_apply_annotation",
-                return_value=True,
-            ) as mock_apply,
-        ):
-            result = _sync_item(
-                MagicMock(),
-                client=self.client,
-                import_row=self.import_row,
-                user=self.user,
-            )
-
-        self.assertEqual(result["new_annotations_count"], 1)
-        mock_apply.assert_called_once()
-        mock_import_crud.update_after_sync.assert_called_once()
-
-    @patch.object(zotero_import_module, "zotero_import_crud")
-    @patch.object(zotero_import_module, "highlight_crud")
-    @patch.object(zotero_import_module, "paper_crud")
-    def test_sync_is_idempotent(
-        self,
-        mock_paper_crud: MagicMock,
-        mock_highlight_crud: MagicMock,
-        mock_import_crud: MagicMock,
-    ) -> None:
-        mock_paper_crud.get.return_value = self.paper
-        mock_highlight_crud.get_zotero_annotation_keys_for_paper.return_value = {"ANN1"}
-        self.client.get_linked_attachment_children.return_value = []
-        self.client.get_annotations_for_attachment.return_value = [
-            {
-                "key": "ANN1",
-                "data": {"annotationType": "highlight", "annotationText": "hello"},
-            }
-        ]
-
-        with patch.object(
-            zotero_import_module, "_try_backfill_or_apply_annotation"
-        ) as mock_apply:
-            result = _sync_item(
-                MagicMock(),
-                client=self.client,
-                import_row=self.import_row,
-                user=self.user,
-            )
-
-        self.assertEqual(result["new_annotations_count"], 0)
-        mock_apply.assert_not_called()
-        mock_import_crud.update_after_sync.assert_called_once()
-
-    @patch.object(zotero_import_module, "highlight_crud")
-    def test_backfill_sets_key_without_creating_highlight(
-        self, mock_highlight_crud: MagicMock
-    ) -> None:
-        db = MagicMock()
-        candidate = MagicMock()
-        mock_highlight_crud.find_backfill_candidate.return_value = candidate
-
-        applied = zotero_import_module._try_backfill_or_apply_annotation(
-            db,
-            paper_id=self.paper_id,
-            user=self.user,
-            zotero_annotation_key="ANN1",
-            ann_data={"annotationType": "highlight", "annotationText": "hello"},
-            raw_content="hello world",
-            page_offsets={1: (0, 11)},
-        )
-
-        self.assertTrue(applied)
-        mock_highlight_crud.set_zotero_annotation_key.assert_called_once_with(
-            db,
-            highlight=candidate,
-            zotero_annotation_key="ANN1",
-        )
-
-
-class TestZoteroImportCrudFilters(unittest.TestCase):
-    def test_list_syncable_excludes_url_imports(self) -> None:
-        from app.database.crud.zotero_import_crud import zotero_import_crud
-
-        db = MagicMock()
-        query = db.query.return_value
-        join = query.join.return_value
-        filter_result = join.filter.return_value
-        order = filter_result.order_by.return_value
-        order.limit.return_value.all.return_value = []
-
-        user_id = uuid4()
-        zotero_import_crud.list_syncable_by_user(db, user_id=user_id, limit=10)
-
-        join.filter.assert_called_once()
-        filter_args = join.filter.call_args[0]
-        self.assertTrue(len(filter_args) > 0)
-
-
-class TestSyncBatch(unittest.IsolatedAsyncioTestCase):
-    @patch.object(zotero_import_module, "_sync_item")
-    @patch.object(zotero_import_module, "zotero_import_crud")
-    @patch.object(zotero_import_module, "zotero_crud")
-    async def test_sync_batch_aggregates_results(
-        self,
-        mock_zotero_crud: MagicMock,
-        mock_import_crud: MagicMock,
-        mock_sync_item: MagicMock,
-    ) -> None:
-        mock_zotero_crud.get_by_user_id.return_value = MagicMock(
-            zotero_user_id="123", api_key="key"
-        )
-        import_row = MagicMock(zotero_item_key="ITEM1")
-        mock_import_crud.list_syncable_by_user.return_value = [(import_row, "Paper")]
-        mock_sync_item.return_value = {
-            "zotero_item_key": "ITEM1",
-            "paper_id": str(uuid4()),
-            "new_annotations_count": 2,
-        }
-
-        result = await sync_batch(MagicMock(), user=MagicMock(), limit=50)
-
-        self.assertEqual(result["synced_papers_count"], 1)
-        self.assertEqual(result["new_annotations_count"], 2)
-
-
-class TestManualZoteroSync(unittest.IsolatedAsyncioTestCase):
-    """Zotero is faked at the HTTP layer; the endpoint, client and sync are real."""
-
-    def setUp(self) -> None:
-        self.paper = MagicMock(id=uuid4())
-        # attachment key -> (item key, paper title, Zotero status)
-        self.items = {
-            "GONE": ("ITEM_GONE", "Removed Attachment", 404),
-            "DENIED": ("ITEM_DENIED", "Revoked Key", 403),
-            "BAD": ("ITEM_BAD", "Bad Request", 400),
-        }
-
-    def _fake_request(
-        self, method: str, url: str, **kwargs: object
-    ) -> requests.Response:
-        attachment_key = url.rsplit("/items/", 1)[1].split("/", 1)[0]
-        status = self.items[attachment_key][2]
-        response = requests.Response()
-        response.url = url
-        response.status_code = status
-        response._content = b"[]" if status == 200 else b"Error"
-        return response
-
-    async def _sync(self) -> Dict[str, Any]:
-        connection = MagicMock(zotero_user_id="123", api_key="key")
-        rows = [
-            (
-                MagicMock(
-                    zotero_item_key=item_key,
-                    zotero_attachment_key=attachment_key,
-                    paper_id=self.paper.id,
-                ),
-                title,
-            )
-            for attachment_key, (item_key, title, _) in self.items.items()
-        ]
-        with (
-            patch.object(requests.Session, "request", self._fake_request),
-            patch.object(zotero_import_api, "zotero_crud") as api_zotero_crud,
-            patch.object(zotero_import_module, "zotero_crud") as zotero_crud,
-            patch.object(zotero_import_module, "zotero_import_crud") as import_crud,
-            patch.object(zotero_import_module, "paper_crud") as paper_crud,
-            patch.object(zotero_import_module, "highlight_crud") as highlight_crud,
-        ):
-            api_zotero_crud.get_by_user_id.return_value = connection
-            zotero_crud.get_by_user_id.return_value = connection
-            import_crud.list_syncable_by_user.return_value = rows
-            paper_crud.get.return_value = self.paper
-            highlight_crud.get_zotero_annotation_keys_for_paper.return_value = set()
-            response = await zotero_import_api.zotero_sync(
-                current_user=MagicMock(), db=MagicMock()
-            )
+    async def sync(self, user: CurrentUser) -> dict:
+        response = await zotero_import_api.zotero_sync(current_user=user, db=self.db)
         return response.model_dump()
 
-    async def test_each_failure_reaches_the_user_with_its_reason(self) -> None:
-        with self.assertLogs(level="INFO") as logs:
-            result = await self._sync()
+    def highlights(self, paper: Paper) -> list[Highlight]:
+        self.db.expire_all()
+        return self.db.query(Highlight).filter(Highlight.paper_id == paper.id).all()
 
-        self.assertCountEqual(
-            result["errors"],
-            [
-                {
-                    "zotero_item_key": "ITEM_GONE",
-                    "title": "Removed Attachment",
-                    "error": ATTACHMENT_MISSING_MESSAGE,
-                },
-                {
-                    "zotero_item_key": "ITEM_DENIED",
-                    "title": "Revoked Key",
-                    "error": ZOTERO_ACCESS_DENIED_MESSAGE,
-                },
-                {
-                    "zotero_item_key": "ITEM_BAD",
-                    "title": "Bad Request",
-                    "error": SYNC_FAILED_MESSAGE,
-                },
-            ],
+
+class TestAnnotationSync(SyncTestCase):
+    async def test_annotations_made_in_zotero_become_highlights_once(self) -> None:
+        user = self.connected_user()
+        paper = self.linked(
+            user, "ITEM1", highlight("ANN1", QUOTE, annotationComment="Key claim.")
         )
-        # A removed attachment is the user's to fix; every other failure alerts.
-        error_records = [r.getMessage() for r in logs.records if r.levelname == "ERROR"]
-        self.assertEqual(len(error_records), 2)
-        self.assertFalse(any("ITEM_GONE" in m for m in error_records))
 
-    async def test_restored_attachment_syncs_again(self) -> None:
-        await self._sync()
-        self.items["GONE"] = ("ITEM_GONE", "Removed Attachment", 200)
+        first = await self.sync(user)
+        again = await self.sync(user)
+        self.zotero.children["ITEM1-PDF"].append(
+            highlight("ANN2", "Attention mechanisms relate positions")
+        )
+        later = await self.sync(user)
 
-        result = await self._sync()
+        self.assertEqual(
+            [r["new_annotations_count"] for r in (first, again, later)], [1, 0, 1]
+        )
+        made = {h.zotero_annotation_key: h for h in self.highlights(paper)}
+        self.assertEqual(set(made), {"ANN1", "ANN2"})
+        self.assertEqual((made["ANN1"].raw_text, made["ANN1"].page_number), (QUOTE, 1))
+        self.assertEqual([a.content for a in made["ANN1"].annotations], ["Key claim."])
 
-        failed = {e["zotero_item_key"] for e in result["errors"]}
-        self.assertEqual(failed, {"ITEM_DENIED", "ITEM_BAD"})
-        self.assertEqual(result["synced_papers_count"], 1)
+    async def test_a_highlight_the_user_already_made_is_not_duplicated(self) -> None:
+        # The same passage highlighted on both sides is one highlight, which
+        # takes the Zotero annotation's key so later syncs leave it alone.
+        user = self.connected_user()
+        paper = self.linked(user, "ITEM1", highlight("ANN1", QUOTE))
+        self.db.add(
+            Highlight(paper_id=paper.id, user_id=user.id, raw_text=QUOTE, page_number=1)
+        )
+        self.db.commit()
+
+        await self.sync(user)
+
+        self.assertEqual(
+            [h.zotero_annotation_key for h in self.highlights(paper)], ["ANN1"]
+        )
+
+    async def test_a_paper_that_cannot_sync_says_why_and_resumes(self) -> None:
+        user = self.connected_user()
+        self.linked(user, "FINE", highlight("ANN1", QUOTE))
+        for key in ("GONE", "DENIED", "BROKEN"):
+            self.linked(user, key)
+        # The user removed the attachment from their Zotero library.
+        removed = self.zotero.children.pop("GONE-PDF")
+        self.zotero.failing["DENIED-PDF"] = 403
+        self.zotero.failing["BROKEN-PDF"] = 400
+
+        result = await self.sync(user)
+
+        self.assertEqual(
+            {e["title"]: e["error"] for e in result["errors"]},
+            {
+                "Paper GONE": ATTACHMENT_MISSING_MESSAGE,
+                "Paper DENIED": ZOTERO_ACCESS_DENIED_MESSAGE,
+                "Paper BROKEN": SYNC_FAILED_MESSAGE,
+            },
+        )
+        # The papers that can sync still do.
+        self.assertEqual(
+            (result["synced_papers_count"], result["new_annotations_count"]), (1, 1)
+        )
+
+        self.zotero.children["GONE-PDF"] = removed
+        restored = await self.sync(user)
+
+        self.assertEqual(
+            {e["zotero_item_key"] for e in restored["errors"]}, {"DENIED", "BROKEN"}
+        )
+        self.assertEqual(restored["synced_papers_count"], 2)
+
+    async def test_only_finished_imports_of_a_pdf_attachment_are_synced(self) -> None:
+        user, stranger = self.connected_user(), self.connected_user()
+        self.linked(user, "RECENT", last_synced_at=ago(hours=1))
+        self.linked(user, "NEVER")
+        self.linked(user, "STALE", last_synced_at=ago(days=2))
+        # None of these has annotations in Zotero to bring in.
+        self.linked(
+            user,
+            "FROM-URL",
+            import_source=ZoteroImportSource.URL,
+            zotero_attachment_key=None,
+        )
+        self.linked(user, "IN-PROGRESS", status=ZoteroImportStatus.PROCESSING)
+        self.linked(user, "FAILED", status=ZoteroImportStatus.FAILED)
+        self.imported(user, "PAPER-DELETED", None)
+        self.linked(stranger, "THEIRS")
+
+        result = await sync_batch(self.db, user=user, limit=50)
+
+        # The longest unsynced first, so a library larger than one sync's
+        # limit is worked through over successive syncs.
+        self.assertEqual(
+            [synced["zotero_item_key"] for synced in result["synced"]],
+            ["NEVER", "STALE", "RECENT"],
+        )
+        self.assertEqual(result["errors"], [])
+
+
+class TestDueForPeriodicSync(SyncTestCase):
+    def test_users_with_a_connection_and_an_import_gone_a_day_unsynced(self) -> None:
+        users = {
+            name: self.connected_user()
+            for name in ("never", "stale", "fresh", "disconnected", "url-only")
+        }
+        self.linked(users["never"])
+        self.linked(users["stale"], last_synced_at=ago(hours=25))
+        self.linked(users["fresh"], last_synced_at=ago(hours=1))
+        # Imported papers outlive the connection they came through.
+        self.linked(users["disconnected"])
+        zotero_crud.delete_by_user_id(self.db, user_id=users["disconnected"].id)
+        self.linked(
+            users["url-only"],
+            import_source=ZoteroImportSource.URL,
+            zotero_attachment_key=None,
+        )
+
+        due = set(zotero_import_crud.list_user_ids_due_for_sync(self.db))
+
+        self.assertEqual(
+            due & {user.id for user in users.values()},
+            {users["never"].id, users["stale"].id},
+        )
+
+
+class TestRequestRetries(unittest.TestCase):
+    def setUp(self) -> None:
+        self.zotero = FakeZotero()
+        self.zotero.add(article("ITEM1"), file=pdf())
+        for patcher in (
+            patch.object(requests.Session, "request", self.zotero.request),
+            patch("app.integrations.zotero_api.time.sleep"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.client = ZoteroApiClient(zotero_user_id=ZOTERO_USER_ID, api_key="key")
+
+    def test_a_failure_another_attempt_could_clear_is_retried(self) -> None:
+        for failures in ([503, 429], [requests.ConnectionError("connection reset")]):
+            with self.subTest(failures=failures):
+                self.zotero.failing["ITEM1"] = list(failures)
+
+                children = self.client.get_children("ITEM1")
+
+                self.assertEqual([child["key"] for child in children], ["ITEM1-PDF"])
+
+    def test_a_request_zotero_refuses_is_not_sent_again(self) -> None:
+        # Retrying a refusal only slows an import down: a 404 is how Zotero
+        # answers for every attachment whose file it never stored.
+        for status in (403, 404):
+            with self.subTest(status=status):
+                self.zotero.failing["ITEM1"] = status
+                self.zotero.requested.clear()
+
+                with self.assertRaises(requests.HTTPError):
+                    self.client.get_children("ITEM1")
+
+                self.assertEqual(len(self.zotero.requested), 1)
 
 
 if __name__ == "__main__":

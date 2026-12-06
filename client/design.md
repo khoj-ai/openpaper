@@ -81,6 +81,12 @@ src/
 - A feature component used in one route → `components/<Name>.tsx`.
 - A feature with several files → `components/<feature>/`.
 - A shared type → `src/lib/schema.ts`.
+- A unit test → beside the module it tests, as `<name>.test.ts`.
+
+**Checks.** `yarn lint`, `yarn typecheck` and `yarn test` run on every pull request.
+Tests are for pure logic with no DOM or React in it, such as matching a citation's quote
+to a page's text. They run on Node's built-in test runner (`node:test`, `node:assert`),
+with `tsx` loading the TypeScript. Components are not unit tested.
 
 ---
 

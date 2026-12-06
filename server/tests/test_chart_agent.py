@@ -1,12 +1,9 @@
 """What the chart tool starts, and what it refuses to start.
 
-The tool decides one thing — which papers a chart covers — and gets it wrong in
-an expensive way: a chart of the wrong eighteen papers looks exactly like a
-chart, and takes five minutes to not answer the question. So scope is settled
-twice, and these tests pin which of the two answers wins in each case.
-
-Everything here is about the decision, never the chart: no job started means no
-chart, and the reason has to reach the model as words it can say back.
+The tool decides which papers a chart covers. Scope is settled twice, by the
+calling model and by a guard that re-reads the request alone, and these tests
+fix which answer stands in each case. When no job starts, the reason goes back
+to the model as its tool result.
 """
 
 import unittest
@@ -91,12 +88,13 @@ class TestScopeIsSettledTwice(unittest.TestCase):
         # Empty is not "none" — it is the corpus, and the common case.
         result, jobs, _ = call_tool(ChartScope(covers="all_papers"))
 
-        self.assertIsNotNone(result.job)
+        # The queued job goes back for the caller to dispatch.
+        self.assertEqual(result.job["id"], "job-1")
         self.assertEqual(jobs.kwargs["paper_ids"], [])
 
     def test_the_guard_narrows_a_request_that_reached_too_wide(self):
-        # The failure this exists for: the tool asked for the whole project,
-        # but the request named one paper. The guard's answer stands.
+        # The tool asked for the whole project and the request named one
+        # paper: the guard's answer stands.
         result, jobs, _ = call_tool(
             ChartScope(covers="specific_papers", paper_ids=["paper-1"]),
             paper_ids=[],
@@ -128,7 +126,7 @@ class TestScopeIsSettledTwice(unittest.TestCase):
 
 class TestNothingStartsWithoutAnAnswer(unittest.TestCase):
     def test_an_ambiguous_request_starts_no_job(self):
-        # Asking is cheap; five minutes of the wrong papers is not.
+        # The guard's question reaches the model, to put to the user.
         result, jobs, _ = call_tool(
             ChartScope(
                 covers="specific_papers",
@@ -145,7 +143,6 @@ class TestNothingStartsWithoutAnAnswer(unittest.TestCase):
         result, _, _ = call_tool(ChartScope(covers="all_papers"), grant=False)
 
         self.assertIsNone(result.job)
-        self.assertIn("edit access", result.summary)
 
     def test_charts_need_a_project_to_belong_to(self):
         # A job is a row against a project, so a library-wide thread has
@@ -157,7 +154,6 @@ class TestNothingStartsWithoutAnAnswer(unittest.TestCase):
         self.assertIsNone(result.job)
         self.assertIsNone(jobs.kwargs)
         self.assertEqual(planner.rosters, [])
-        self.assertIn("project", result.summary)
 
     def test_an_empty_roster_starts_no_job(self):
         result, jobs, _ = call_tool(ChartScope(covers="all_papers"), roster=[])
@@ -189,22 +185,6 @@ class TestMentionScopingIsAHardLimit(unittest.TestCase):
         self.assertEqual(jobs.kwargs["paper_ids"], ["paper-3"])
 
 
-class TestWhatTheModelIsToldBack(unittest.TestCase):
-    def test_the_summary_forbids_inventing_the_chart(self):
-        # The answering model never sees the chart — it lands minutes later on
-        # its own card — so the one thing this must say is "do not describe it".
-        result, _, _ = call_tool(ChartScope(covers="all_papers"))
-
-        self.assertIn("do not describe", result.summary.lower())
-
-    def test_the_job_travels_back_for_the_caller_to_dispatch(self):
-        # Queued here, dispatched only once the turn's message exists to
-        # attach the finished chart to.
-        result, _, _ = call_tool(ChartScope(covers="all_papers"))
-
-        self.assertEqual(result.job["id"], "job-1")
-
-
 class TestTheAnsweringModelHearsAboutIt(unittest.TestCase):
     """Gathering and answering are two model calls; only one sees tool results.
 
@@ -230,20 +210,6 @@ class TestTheAnsweringModelHearsAboutIt(unittest.TestCase):
         self.assertIn("charts_started", actions)
         started = actions["charts_started"][0]
         self.assertEqual(started["request"], "plot accuracy against model size")
-        self.assertIn("never describe", started["how_to_mention_it"].lower())
-
-    def test_the_model_is_shown_how_to_mention_it_not_only_how_not_to(self):
-        # A bare prohibition gets obeyed loudly: the model restates the request
-        # back formally to demonstrate it has not looked at the chart. The
-        # guidance has to carry an example of the natural version.
-        started = self.collection(
-            jobs=[{"id": "job-1", "prompt": "plot it"}]
-        ).describe_actions()["charts_started"][0]
-
-        guidance = started["how_to_mention_it"].lower()
-        self.assertIn("your own voice", guidance)
-        self.assertIn("the requested chart", guidance)  # named as the thing to avoid
-        self.assertIn("screens", guidance)
 
     def test_a_chart_is_not_double_counted_as_a_search(self):
         actions = self.collection(

@@ -86,9 +86,11 @@ uv run python -m unittest discover -s tests
 uv run python -m unittest tests.test_zotero_sync
 
 # A single test case or method
-uv run python -m unittest tests.test_zotero_sync.TestZoteroAnnotationPayload
-uv run python -m unittest tests.test_zotero_sync.TestZoteroAnnotationPayload.test_serialize_annotations_payload_keeps_keys
+uv run python -m unittest tests.test_zotero_sync.TestAnnotationSync
+uv run python -m unittest tests.test_zotero_sync.TestAnnotationSync.test_annotations_made_in_zotero_become_highlights_once
 ```
+
+Tests built on `tests/db.py` assert behavior that only exists in SQL, so they run against the Postgres in `DATABASE_URL` and delete the rows they create. Locally they skip when that database is unreachable or not migrated to head. CI runs them against a fresh Postgres and fails instead of skipping.
 
 ## Chat with Knowledge Base
 
