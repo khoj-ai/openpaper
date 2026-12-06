@@ -63,6 +63,7 @@ from app.services.zotero_import import (
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import ObjectDeletedError
 
 logger = logging.getLogger(__name__)
 
@@ -313,6 +314,12 @@ def post_process_paper(
                     db=db, paper=paper, user=job_user, force=True, agentic=True
                 )
                 doi = str(paper.doi) if paper.doi else None
+        except ObjectDeletedError:
+            db.rollback()
+            logger.warning(
+                f"Paper {paper_id} was deleted while hydrating metadata; skipping"
+            )
+            return
         except Exception as e:
             db.rollback()
             logger.error(

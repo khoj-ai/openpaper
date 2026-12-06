@@ -7,11 +7,16 @@ indexed once processing ends. Each of those writes has to fail soft, and leave
 its session usable for whatever the caller does next.
 """
 
+import logging
 import unittest
+from unittest.mock import patch
 
+from app.api import webhook_api
 from app.database.crud.paper_crud import paper_crud
 from app.database.database import SessionLocal
 from app.database.models import Paper, PaperPassage, PaperTag
+from app.helpers import metadata_hydration
+from app.schemas.user import CurrentUser
 from sqlalchemy import event, text
 from tests.db import DatabaseTestCase
 
@@ -92,6 +97,36 @@ class TestPaperDeletedByAnotherTransaction(DatabaseTestCase):
             },
             {kept.id},
         )
+
+    def test_post_process_skips_cleanly_when_deleted_during_hydration(self) -> None:
+        job_user = CurrentUser(
+            id=self.user.id,
+            email=self.user.email,
+            name=self.user.name,
+            is_admin=False,
+        )
+
+        def delete_during_lookup(*_args, **_kwargs) -> str:
+            self.delete_elsewhere()
+            return "10.1000/gone"
+
+        with (
+            patch.object(metadata_hydration, "get_doi", side_effect=delete_during_lookup),
+            patch.object(webhook_api, "track_event") as track,
+            self.assertLogs(webhook_api.logger, level=logging.WARNING) as captured,
+        ):
+            webhook_api.post_process_paper(
+                paper_id=self.paper_id,
+                raw_content="one\ntwo\nthree",
+                title="A",
+                authors=[],
+                job_user=job_user,
+            )
+
+        self.assertFalse(
+            any(rec.levelno >= logging.ERROR for rec in captured.records)
+        )
+        track.assert_not_called()
 
 
 if __name__ == "__main__":
