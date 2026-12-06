@@ -18,7 +18,6 @@ from app.database.crud.audio_overview_crud import (
 )
 from app.database.models import AudioOverview, AudioOverviewJob, JobStatus, Paper
 from app.llm.operations import operations
-from app.llm.speech import speaker
 from app.schemas.responses import AudioOverviewForLLM
 from app.schemas.user import CurrentUser
 from app.tasks.audio_overview import generate_audio_overview
@@ -49,12 +48,13 @@ class TestAudioOverviewFailureHandling(DatabaseTestCase):
         for patcher in (
             patch.object(operations, "create_narrative_summary", return_value=summary),
             # What the provider raises when it won't return a synthesis this long.
-            patch.object(
-                speaker,
-                "generate_speech_from_text",
-                side_effect=Exception(
-                    "audio response exceeds the provider's length limit"
-                ),
+            patch(
+                "app.tasks.audio_overview.speaker",
+                **{
+                    "generate_speech_from_text.side_effect": Exception(
+                        "audio response exceeds the provider's length limit"
+                    )
+                },
             ),
             patch("app.database.telemetry.POSTHOG_API_KEY", None),
         ):
