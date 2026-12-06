@@ -1,7 +1,5 @@
 import os
-import random
-import string
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from app.auth.dependencies import SESSION_COOKIE_NAME
@@ -82,46 +80,3 @@ def normalize_email(raw: str) -> Optional[str]:
         return str(_email_validator.validate_python(raw.strip())).lower()
     except ValidationError:
         return None
-
-
-def generate_verification_code() -> str:
-    """
-    Generate a 6-digit verification code.
-
-    Returns:
-        str: A 6-digit numeric verification code
-    """
-    return "".join(random.choices(string.digits, k=6))
-
-
-def is_verification_code_valid(
-    expires_at: datetime, provided: str, actual: str
-) -> bool:
-    """
-    Check if a verification code is still valid (not expired).
-
-    Args:
-        expires_at: The expiration datetime of the verification code
-        provided: The verification code provided by the user
-        actual: The actual verification code to compare against
-
-    Returns:
-        bool: True if the code is still valid, False otherwise
-    """
-    if not expires_at:
-        return False
-
-    if provided != actual:
-        return False
-
-    return datetime.now(timezone.utc) < expires_at
-
-
-def get_verification_code_expiry() -> datetime:
-    """
-    Get the expiry time for a new verification code (10 minutes from now).
-
-    Returns:
-        datetime: The expiry time for the verification code
-    """
-    return datetime.now(timezone.utc) + timedelta(minutes=10)

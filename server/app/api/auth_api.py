@@ -10,14 +10,10 @@ from typing import Optional, cast
 from app.auth.dependencies import get_admin_user, get_current_user, get_required_user
 from app.auth.email import email_auth_client
 from app.auth.google import GoogleTokenError, google_auth_client
-from app.auth.utils import (
-    clear_session_cookie,
-    is_verification_code_valid,
-    normalize_email,
-    set_session_cookie,
-)
+from app.auth.utils import clear_session_cookie, normalize_email, set_session_cookie
 from app.auth.zotero import zotero_auth_client
 from app.database.crud.annotation_crud import annotation_crud
+from app.database.crud.email_signin_crud import email_signin_crud
 from app.database.crud.google_oauth_crud import ClaimOutcome, google_oauth_state_crud
 from app.database.crud.highlight_crud import highlight_crud
 from app.database.crud.message_crud import message_crud
@@ -530,19 +526,20 @@ class EmailVerifyRequest(BaseModel):
     code: str
 
 
+DIFFERENT_PROVIDER_MESSAGE = "This email is already associated with a different sign-in method. Please use your original sign-in method."
+INVALID_CODE_MESSAGE = "Invalid or expired verification code"
+
+
 @auth_router.post("/email/signin", response_model=AuthResponse)
 def email_signin(
     request: EmailSignInRequest,
     db: Session = Depends(get_db),
 ):
     """
-    Initiate email sign-in by sending a 6-digit verification code.
-    Creates user if they don't exist.
+    Initiate email sign-in by sending a 6-digit verification code. The account
+    for a new address is created once the code is verified.
     """
     try:
-        # Validate before anything else: sign-in creates the account, so an
-        # address the mail provider will reject only ever leaves a junk user
-        # behind.
         email = normalize_email(request.email)
 
         if not email:
@@ -551,60 +548,34 @@ def email_signin(
                 message="Please enter a valid email address.",
             )
 
-        # Check if user exists with email auth provider
-        db_user = user_crud.get_by_email_and_provider(db, email=email, provider="email")
+        db_user = user_crud.get_by_email(db, email=email)
 
-        # Check if user exists with a different provider
-        user_with_different_provider = user_crud.get_by_email(db, email=email)
+        if db_user and db_user.auth_provider != "email":
+            return AuthResponse(success=False, message=DIFFERENT_PROVIDER_MESSAGE)
 
-        if user_with_different_provider and not db_user:
-            # User exists but with a different provider
-            return AuthResponse(
-                success=False,
-                message="This email is already associated with a different sign-in method. Please use your original sign-in method.",
-            )
+        # This route is unauthenticated, so it is the only place pending
+        # sign-ins build up. Clearing them here keeps the table bounded.
+        email_signin_crud.delete_stale(db)
+        code = email_signin_crud.issue_code(db, email=email)
 
-        newly_created = False
-
-        # If user doesn't exist, create them
-        if not db_user:
-            db_user = user_crud.create_email_user(db, email=email)
-            logger.info(f"Created new email user: {email}")
-            newly_created = True
-
-            # Check for suspected signup abuse
-            try:
-                abuse_matches = check_signup_abuse(db, db_user)
-                if abuse_matches:
-                    send_abuse_alert(db_user, abuse_matches)
-            except Exception as e:
-                logger.error(f"Error during abuse check: {e}", exc_info=True)
-
-        # Generate verification code
-        code, expires_at = email_auth_client.generate_verification_data()
-
-        # Update user with verification code
-        user_crud.update_verification_code(
-            db, user=db_user, code=code, expires_at=expires_at
-        )
-
-        # Send verification email
-        success = email_auth_client.send_verification_code(email, code)
-
-        if success:
-            track_event("email_signin_initiated", user_id=str(db_user.id))
-            needs_name = not newly_created and not db_user.name
-            return AuthResponse(
-                success=True,
-                message="Verification code sent to your email",
-                newly_created=newly_created,
-                needs_name=bool(needs_name),
-            )
-        else:
+        if not email_auth_client.send_verification_code(email, code):
+            db.rollback()
             return AuthResponse(
                 success=False,
                 message="Failed to send verification code. Please try again.",
             )
+        db.commit()
+
+        track_event(
+            "email_signin_initiated",
+            user_id=str(db_user.id) if db_user else None,
+        )
+        return AuthResponse(
+            success=True,
+            message="Verification code sent to your email",
+            newly_created=db_user is None,
+            needs_name=bool(db_user and not db_user.name),
+        )
 
     except Exception as e:
         logger.error(f"Error during email sign-in: {e}", exc_info=True)
@@ -620,24 +591,21 @@ def email_set_name(
     db: Session = Depends(get_db),
 ):
     """
-    Set name for email user if they don't have one.
+    Hold the name for an email sign-in in progress. It is applied when the code
+    is verified, to a new account or to an existing one without a name.
     """
     try:
-        email = request.email.lower().strip()
+        email = normalize_email(request.email)
+        name = request.name.strip()
 
-        # Check if user exists with email auth provider
-        db_user = user_crud.get_by_email_and_provider(db, email=email, provider="email")
+        if not email or not name:
+            return AuthResponse(success=False, message="Please enter your name.")
 
-        if not db_user:
-            return AuthResponse(success=False, message="User not found")
-
-        if db_user.name:
-            return AuthResponse(success=True, message="Name already set", user=db_user)
-
-        # Update user with name
-        user_crud.update(
-            db, db_obj=db_user, obj_in=UserUpdate(name=request.name), user=db_user
-        )
+        if not email_signin_crud.set_name(db, email=email, name=name):
+            return AuthResponse(
+                success=False,
+                message="Your verification code has expired. Please request a new one.",
+            )
 
         return AuthResponse(success=True, message="Name set successfully")
 
@@ -656,41 +624,49 @@ def email_verify(
     db: Session = Depends(get_db),
 ):
     """
-    Verify email with 6-digit code and create session.
+    Verify email with 6-digit code and create session, and the account if the
+    address is new.
     """
     try:
-
-        email = request.email.lower().strip()
-        code = request.code.strip()
-
-        # Find user with email auth provider
-        db_user = user_crud.get_by_email_and_provider(db, email=email, provider="email")
-
-        if not db_user:
-            return AuthResponse(success=False, message="User not found")
-
-        new_user = db_user.is_email_verified == False
-
-        # Check if verification code matches and is not expired
-        verification_token = str(db_user.email_verification_token)
-        verification_expires = datetime.fromisoformat(
-            str(db_user.email_verification_expires_at)
+        email = normalize_email(request.email)
+        signin = (
+            email_signin_crud.redeem(db, email=email, code=request.code.strip())
+            if email
+            else None
         )
 
-        if (
-            not verification_token
-            or not verification_expires
-            or not is_verification_code_valid(
-                verification_expires, code, verification_token
-            )
-        ):
+        if not email or not signin:
+            return AuthResponse(success=False, message=INVALID_CODE_MESSAGE)
 
-            return AuthResponse(
-                success=False, message="Invalid or expired verification code"
-            )
+        db_user = user_crud.get_by_email(db, email=email)
 
-        # Mark email as verified and clear verification code
-        user_crud.verify_email(db, user=db_user)
+        # The address signed up with Google since its code was sent.
+        if db_user and db_user.auth_provider != "email":
+            return AuthResponse(success=False, message=DIFFERENT_PROVIDER_MESSAGE)
+
+        new_user = db_user is None or not db_user.is_email_verified
+        if db_user is None:
+            db_user = user_crud.create_email_user(db, email=email, name=signin.name)
+            logger.info(f"Created new email user: {email}")
+
+            try:
+                abuse_matches = check_signup_abuse(db, db_user)
+                if abuse_matches:
+                    send_abuse_alert(db_user, abuse_matches)
+            except Exception as e:
+                logger.error(f"Error during abuse check: {e}", exc_info=True)
+        else:
+            if signin.name and not db_user.name:
+                user_crud.update(
+                    db,
+                    db_obj=db_user,
+                    obj_in=UserUpdate(name=signin.name),
+                    user=db_user,
+                )
+            # Earlier sign-ins created the account before the address was
+            # verified; its first verified sign-in completes it.
+            if not db_user.is_email_verified:
+                user_crud.verify_email(db, user=db_user)
 
         # Create a new session
         user_agent = http_request.headers.get("user-agent")
@@ -708,10 +684,9 @@ def email_verify(
 
         if new_user:
             redirect_url += "&welcome=true"
-            add_to_default_audience(email=email, name=None)
-            send_onboarding_email(
-                email=str(db_user.email), name=str(db_user.name) or None
-            )
+            name = str(db_user.name) if db_user.name else None
+            add_to_default_audience(email=email, name=name)
+            send_onboarding_email(email=email, name=name)
 
             # Check if newly created user has any pending project invitations. If so, send out the invitations.
             pending_invitations = (

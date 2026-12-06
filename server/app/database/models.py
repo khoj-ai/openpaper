@@ -145,10 +145,6 @@ class User(Base):
     is_email_verified = Column(
         Boolean, default=False, nullable=False
     )  # Track if email is verified
-    email_verification_token = Column(String, nullable=True)  # Store 6-digit code
-    email_verification_expires_at = Column(
-        DateTime(timezone=True), nullable=True
-    )  # Expiry time
 
     # Optional profile information
     locale = Column(String, nullable=True)
@@ -305,6 +301,24 @@ class GoogleOAuthState(Base):
     was_new_user = Column(Boolean, nullable=False, default=False)
 
     session = relationship("Session")
+
+
+class EmailSignIn(Base):
+    """An email sign-in waiting on its code, one per address.
+
+    Holds what the account needs until the address is proven: the code, and
+    the name a new user gives before verifying. The account itself is only
+    created once the code checks out, so an address nobody can read never
+    becomes a user.
+    """
+
+    __tablename__ = "email_signins"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email = Column(String, unique=True, nullable=False, index=True)
+    code = Column(String, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    name = Column(String, nullable=True)
 
 
 class ZoteroOAuthPending(Base):

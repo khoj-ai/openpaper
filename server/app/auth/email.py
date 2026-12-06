@@ -1,9 +1,7 @@
 import logging
 import os
-from datetime import datetime
 from typing import Optional
 
-from app.auth.utils import generate_verification_code, get_verification_code_expiry
 from app.helpers.email import load_email_template, send_email
 from dotenv import load_dotenv
 
@@ -57,17 +55,6 @@ class EmailAuthClient:
         except Exception as e:
             logger.error(f"Error sending verification code to {email}: {str(e)}")
             return False
-
-    def generate_verification_data(self) -> tuple[str, datetime]:
-        """
-        Generate verification code and expiry datetime.
-
-        Returns:
-            tuple: (verification_code, expires_at_datetime)
-        """
-        code = generate_verification_code()
-        expires_at = get_verification_code_expiry()
-        return code, expires_at
 
 
 # Global instance
