@@ -14,6 +14,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import stripe
 from app.api.subscription import config, webhook
 from app.database.models import (
     Referral,
@@ -162,6 +163,22 @@ class TestSubscriptionLifecycle(StripeWebhookTestCase):
         )
         self.assertEqual(self.plan(user), SubscriptionPlan.RESEARCHER)
         self.assertEqual(self.emailed(), [user.email])
+
+    def test_a_customer_checkout_never_recorded_is_matched_by_email(self) -> None:
+        user = self.make_user()
+
+        with patch(
+            "stripe.Customer.retrieve",
+            return_value=stripe.Customer.construct_from(
+                {"id": self.customer, "email": user.email}, "sk_test"
+            ),
+        ):
+            self.deliver(
+                subscription_event("created", self.subscription_id, self.customer)
+            )
+
+        self.assertEqual(self.subscription(user).stripe_customer_id, self.customer)
+        self.assertEqual(self.plan(user), SubscriptionPlan.RESEARCHER)
 
     def test_a_subscription_to_a_price_that_is_not_ours_changes_nothing(self) -> None:
         user = self.checked_out()
