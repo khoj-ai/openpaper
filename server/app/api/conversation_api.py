@@ -53,7 +53,7 @@ def rename_conversation(
 
 
 @conversation_router.get("/everything")
-async def get_everything_conversations(
+def get_everything_conversations(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -85,7 +85,7 @@ async def get_everything_conversations(
 
 
 @conversation_router.get("/share/{share_paper_id}")
-async def get_shared_paper_conversation(
+def get_shared_paper_conversation(
     share_paper_id: str,
     page: int = 1,
     page_size: int = 10,
@@ -139,7 +139,7 @@ async def get_shared_paper_conversation(
 
 
 @conversation_router.get("/{conversation_id}")
-async def get_conversation(
+def get_conversation(
     conversation_id: str,
     page: int = 1,
     page_size: int = 10,
@@ -185,7 +185,7 @@ async def get_conversation(
 
 
 @conversation_router.post("/paper/{paper_id}")
-async def create_conversation(
+def create_conversation(
     paper_id: str,
     title: str | None = None,
     db: Session = Depends(get_db),
@@ -222,7 +222,7 @@ async def create_conversation(
 
 
 @conversation_router.post("/everything")
-async def create_everything_conversation(
+def create_everything_conversation(
     title: str | None = None,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -256,7 +256,7 @@ async def create_everything_conversation(
 
 
 @conversation_router.patch("/{conversation_id}")
-async def update_conversation(
+def update_conversation(
     conversation_id: str,
     title: str,
     db: Session = Depends(get_db),
@@ -294,7 +294,7 @@ async def update_conversation(
 
 
 @conversation_router.delete("/{conversation_id}")
-async def delete_conversation(
+def delete_conversation(
     conversation_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

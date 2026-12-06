@@ -44,7 +44,7 @@ class UpdateHighlightRequest(BaseModel):
 
 
 @highlight_router.post("")
-async def create_highlight(
+def create_highlight(
     request: CreateHighlightRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -84,7 +84,7 @@ async def create_highlight(
 
 
 @highlight_router.get("/{paper_id}")
-async def get_document_highlights(
+def get_document_highlights(
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -107,7 +107,7 @@ async def get_document_highlights(
 
 
 @highlight_router.delete("/{highlight_id}")
-async def delete_highlight(
+def delete_highlight(
     highlight_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -144,7 +144,7 @@ async def delete_highlight(
 
 
 @highlight_router.patch("/{highlight_id}")
-async def update_highlight(
+def update_highlight(
     highlight_id: str,
     request: UpdateHighlightRequest,
     db: Session = Depends(get_db),

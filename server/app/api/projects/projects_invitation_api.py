@@ -32,7 +32,7 @@ class BulkInviteRequest(BaseModel):
 
 
 @router.get("/user")
-async def get_user_invitations(
+def get_user_invitations(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -58,7 +58,7 @@ async def get_user_invitations(
 
 
 @router.get("/{project_id}")
-async def get_project_invitations(
+def get_project_invitations(
     project_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -83,7 +83,7 @@ async def get_project_invitations(
 
 
 @router.post("/{project_id}/invite")
-async def invite_user_to_project(
+def invite_user_to_project(
     project_id: str,
     request: BulkInviteRequest,
     db: Session = Depends(get_db),
@@ -179,7 +179,7 @@ async def invite_user_to_project(
 
 
 @router.post("/modify/{invitation_id}/accept")
-async def accept_invitation(
+def accept_invitation(
     invitation_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -236,7 +236,7 @@ async def accept_invitation(
 
 
 @router.post("/modify/{invitation_id}/reject")
-async def reject_invitation(
+def reject_invitation(
     invitation_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -272,7 +272,7 @@ async def reject_invitation(
 
 
 @router.delete("/modify/{invitation_id}/retract")
-async def retract_invitation(
+def retract_invitation(
     invitation_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

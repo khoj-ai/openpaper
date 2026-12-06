@@ -17,7 +17,7 @@ search_router = APIRouter()
 
 
 @search_router.get("/")
-async def search_knowledge_base_endpoint(
+def search_knowledge_base_endpoint(
     q: str = Query(..., description="Search query string"),
     limit: int = Query(
         50, ge=1, le=100, description="Maximum number of papers to return"
@@ -90,7 +90,7 @@ async def search_knowledge_base_endpoint(
 
 
 @search_router.get("/stats")
-async def get_search_stats(
+def get_search_stats(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

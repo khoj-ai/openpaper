@@ -32,7 +32,7 @@ class AttributeRequest(BaseModel):
 
 
 @router.get("/me")
-async def get_my_referral_info(
+def get_my_referral_info(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -42,7 +42,7 @@ async def get_my_referral_info(
 
 
 @router.post("/attribute")
-async def attribute(
+def attribute(
     request: AttributeRequest,
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
@@ -82,7 +82,7 @@ async def attribute(
 
 
 @router.get("/balance")
-async def get_balance(
+def get_balance(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -104,7 +104,7 @@ async def get_balance(
 
 
 @router.get("/toast-status")
-async def get_toast_status(
+def get_toast_status(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -119,7 +119,7 @@ async def get_toast_status(
 
 
 @router.post("/toast-seen")
-async def mark_toast_seen(
+def mark_toast_seen(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):

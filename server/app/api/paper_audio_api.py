@@ -51,7 +51,7 @@ class AudioOverviewCreateRequest(BaseModel):
 
 
 @paper_audio_router.post("/")
-async def create_audio_overview(
+def create_audio_overview(
     request: Request,
     id: str,
     audio_request: AudioOverviewCreateRequest,
@@ -121,7 +121,7 @@ async def create_audio_overview(
 
 
 @paper_audio_router.get("/{id}/status")
-async def get_audio_overview_job_status(
+def get_audio_overview_job_status(
     request: Request,
     id: str,
     db: Session = Depends(get_db),
@@ -170,7 +170,7 @@ async def get_audio_overview_job_status(
 
 
 @paper_audio_router.get("/all/{id}")
-async def get_audio_overviews_by_paper_id(
+def get_audio_overviews_by_paper_id(
     request: Request,
     id: str,
     db: Session = Depends(get_db),
@@ -200,7 +200,7 @@ async def get_audio_overviews_by_paper_id(
 
 
 @paper_audio_router.get("/file/{audio_overview_id}")
-async def get_audio_overview_by_id(
+def get_audio_overview_by_id(
     request: Request,
     audio_overview_id: str,
     db: Session = Depends(get_db),
@@ -239,7 +239,7 @@ async def get_audio_overview_by_id(
 
 
 @paper_audio_router.get("/{id}/file")
-async def get_mrc_audio_overview_file(
+def get_mrc_audio_overview_file(
     request: Request,
     id: str,
     db: Session = Depends(get_db),

@@ -111,7 +111,7 @@ async def discover_search(
 
 
 @discover_router.get("/history")
-async def discover_history(
+def discover_history(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -139,7 +139,7 @@ async def discover_sources():
 
 
 @discover_router.get("/{search_id}")
-async def discover_get(
+def discover_get(
     search_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

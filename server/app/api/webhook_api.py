@@ -385,7 +385,7 @@ class PdfProcessingWebhookData(BaseModel):
 
 
 @webhook_router.post("/paper-processing/{job_id}")
-async def handle_paper_processing_webhook(
+def handle_paper_processing_webhook(
     job_id: str,
     webhook_data: PdfProcessingWebhookData,
     background_tasks: BackgroundTasks,
@@ -973,7 +973,7 @@ def handle_data_table_processing_webhook(
 
 
 @webhook_router.post("/internal/referral-settle/{referral_id}")
-async def settle_referral(referral_id: str, db: Session = Depends(get_db)):
+def settle_referral(referral_id: str, db: Session = Depends(get_db)):
     """
     Internal callback fired by the jobs service when a referral credit hold
     has elapsed. Idempotent — re-runs on the same referral are no-ops.
@@ -1075,7 +1075,7 @@ async def settle_referral(referral_id: str, db: Session = Depends(get_db)):
 
 
 @webhook_router.post("/internal/zotero-sync-all")
-async def trigger_zotero_sync_all(
+def trigger_zotero_sync_all(
     request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),

@@ -186,7 +186,7 @@ def create_checkout_session(
 
 
 @router.get("/session-status")
-async def session_status(
+def session_status(
     session_id: str,
     db: Session = Depends(get_db),
 ):

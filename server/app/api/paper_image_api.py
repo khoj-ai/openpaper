@@ -18,7 +18,7 @@ paper_image_router = APIRouter()
 
 
 @paper_image_router.get("/paper/{paper_id}")
-async def get_paper_images_with_presigned_urls(
+def get_paper_images_with_presigned_urls(
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -77,7 +77,7 @@ async def get_paper_images_with_presigned_urls(
 
 
 @paper_image_router.get("/{image_id}")
-async def get_paper_image_by_id(
+def get_paper_image_by_id(
     image_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -107,7 +107,7 @@ async def get_paper_image_by_id(
 
 
 @paper_image_router.get("/{image_id}/with_url")
-async def get_paper_image_with_presigned_url(
+def get_paper_image_with_presigned_url(
     image_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

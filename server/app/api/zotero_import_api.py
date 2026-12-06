@@ -166,7 +166,7 @@ def _zotero_import_status_items(
 
 
 @zotero_router.get("/import/status", response_model=ZoteroImportStatusListResponse)
-async def zotero_import_status_list(
+def zotero_import_status_list(
     item_keys: Optional[List[str]] = Query(None),
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),

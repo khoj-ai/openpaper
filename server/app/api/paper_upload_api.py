@@ -76,7 +76,7 @@ def refuse_upload_into_project(
 
 
 @paper_upload_router.get("/status/{job_id}")
-async def get_upload_status(
+def get_upload_status(
     job_id: str,
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
