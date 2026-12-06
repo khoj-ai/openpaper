@@ -61,7 +61,8 @@ async def generate_audio_overview(
     try:
 
         # Update job status to running
-        audio_overview_job_crud.update_status(
+        await asyncio.to_thread(
+            audio_overview_job_crud.update_status,
             db,
             job_id=audio_overview_job_id,
             status=JobStatus.RUNNING,
@@ -80,12 +81,15 @@ async def generate_audio_overview(
 
         if paper_id:
             # Get paper details for title
-            paper = paper_crud.get(db, id=str(paper_id), user=user)
+            paper = await asyncio.to_thread(
+                paper_crud.get, db, id=str(paper_id), user=user
+            )
             if not paper:
                 raise ValueError(f"Paper with ID {paper_id} not found")
             conversable_title = str(paper.title) or "Untitled Paper"
 
-            audio_overview_job_crud.update_status_message(
+            await asyncio.to_thread(
+                audio_overview_job_crud.update_status_message,
                 db,
                 job_id=audio_overview_job_id,
                 status_message="Analyzing paper",
@@ -103,7 +107,9 @@ async def generate_audio_overview(
                 db=db,
             )
         elif project_id:
-            project = project_crud.get(db, id=str(project_id), user=user)
+            project = await asyncio.to_thread(
+                project_crud.get, db, id=str(project_id), user=user
+            )
 
             if not project:
                 raise ValueError(f"Project with ID {project_id} not found")
@@ -111,7 +117,8 @@ async def generate_audio_overview(
                 f"{project.title} - {project.description}" or "Untitled Project"
             )
 
-            audio_overview_job_crud.update_status_message(
+            await asyncio.to_thread(
+                audio_overview_job_crud.update_status_message,
                 db,
                 job_id=audio_overview_job_id,
                 status_message="Searching and analyzing papers",
@@ -135,7 +142,8 @@ async def generate_audio_overview(
             f"Generated narrative summary ({len(narrative_summary.summary)} characters)"
         )
 
-        audio_overview_job_crud.update_status_message(
+        await asyncio.to_thread(
+            audio_overview_job_crud.update_status_message,
             db,
             job_id=audio_overview_job_id,
             status_message="Transcript generated",
@@ -161,7 +169,8 @@ async def generate_audio_overview(
         ).strip()
 
         # Step 2: Convert summary to speech
-        audio_overview_job_crud.update_status_message(
+        await asyncio.to_thread(
+            audio_overview_job_crud.update_status_message,
             db,
             job_id=audio_overview_job_id,
             status_message="Converting to audio",
@@ -183,7 +192,8 @@ async def generate_audio_overview(
 
         logger.info(f"Generated speech audio: {object_key}")
 
-        audio_overview_job_crud.update_status_message(
+        await asyncio.to_thread(
+            audio_overview_job_crud.update_status_message,
             db,
             job_id=audio_overview_job_id,
             status_message="Saving audio overview",
@@ -202,7 +212,8 @@ async def generate_audio_overview(
             title=narrative_summary.title or conversable_title,
         )
 
-        audio_overview = audio_overview_crud.create(
+        audio_overview = await asyncio.to_thread(
+            audio_overview_crud.create,
             db,
             obj_in=audio_overview_data,
             current_user=user,
@@ -211,7 +222,8 @@ async def generate_audio_overview(
         logger.info(f"Created AudioOverview record: {audio_overview.id}")
 
         # Step 4: Update job status to completed
-        audio_overview_job_crud.update_status(
+        await asyncio.to_thread(
+            audio_overview_job_crud.update_status,
             db,
             job_id=audio_overview_job_id,
             status=JobStatus.COMPLETED,
@@ -241,7 +253,8 @@ async def generate_audio_overview(
 
         # Update job status to failed
         try:
-            audio_overview_job_crud.update_status(
+            await asyncio.to_thread(
+                audio_overview_job_crud.update_status,
                 db,
                 job_id=audio_overview_job_id,
                 status=JobStatus.FAILED,

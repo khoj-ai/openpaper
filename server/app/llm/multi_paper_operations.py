@@ -310,14 +310,21 @@ class MultiPaperOperations(EvidenceOperations):
 
         # Get paper metadata for context
         if project_id:
-            project = project_crud.get(db, id=project_id, user=current_user)
+            project = await asyncio.to_thread(
+                project_crud.get, db, id=project_id, user=current_user
+            )
             if not project:
                 raise ValueError("Project not found.")
-            all_papers = project_paper_crud.get_all_papers_by_project_id(
-                db, project_id=uuid.UUID(project_id), user=current_user
+            all_papers = await asyncio.to_thread(
+                project_paper_crud.get_all_papers_by_project_id,
+                db,
+                project_id=uuid.UUID(project_id),
+                user=current_user,
             )
         else:
-            all_papers = paper_crud.get_all_available_papers(db, user=current_user)
+            all_papers = await asyncio.to_thread(
+                paper_crud.get_all_available_papers, db, user=current_user
+            )
 
         paper_metadata = {
             str(paper.id): {
