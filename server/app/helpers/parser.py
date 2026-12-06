@@ -1,4 +1,3 @@
-import asyncio
 import io
 import logging
 from datetime import datetime
@@ -56,9 +55,7 @@ def _detect_pdf_mime_type(pdf_bytes: bytes) -> bool:
     return marker_count >= 2
 
 
-async def validate_pdf_content(
-    pdf_bytes: bytes, source: str = "upload"
-) -> tuple[bool, str]:
+def validate_pdf_content(pdf_bytes: bytes, source: str = "upload") -> tuple[bool, str]:
     """
     Perform lightweight validation on PDF content.
     Returns (is_valid, error_message).
@@ -132,16 +129,14 @@ def _download_capped(url: str, max_bytes: int) -> bytes | None:
     return b"".join(chunks)
 
 
-async def validate_url_and_fetch_pdf(url: str) -> tuple[bool, bytes, str]:
+def validate_url_and_fetch_pdf(url: str) -> tuple[bool, bytes, str]:
     """
     Validate URL and fetch PDF content with additional checks.
     Returns (is_valid, pdf_bytes, error_message).
     """
     try:
         # Make HEAD request first to check content type without downloading
-        head_response = await asyncio.to_thread(
-            requests.head, str(url), timeout=10, allow_redirects=True
-        )
+        head_response = requests.head(str(url), timeout=10, allow_redirects=True)
 
         # Check if we were redirected to a non-PDF URL
         if head_response.url != str(url):
@@ -162,14 +157,12 @@ async def validate_url_and_fetch_pdf(url: str) -> tuple[bool, bytes, str]:
             if size_mb < 0.001:  # Less than 1KB
                 return False, b"", "File too small to be a valid PDF"
 
-        pdf_bytes = await asyncio.to_thread(
-            _download_capped, str(url), MAX_UPLOAD_SIZE_MB * 1024 * 1024
-        )
+        pdf_bytes = _download_capped(str(url), MAX_UPLOAD_SIZE_MB * 1024 * 1024)
         if pdf_bytes is None:
             return False, b"", f"File too large (max {MAX_UPLOAD_SIZE_MB}MB)"
 
         # Validate the downloaded content
-        is_valid, error_msg = await validate_pdf_content(pdf_bytes, "URL")
+        is_valid, error_msg = validate_pdf_content(pdf_bytes, "URL")
         if not is_valid:
             return False, b"", error_msg
 

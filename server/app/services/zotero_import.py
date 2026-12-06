@@ -531,7 +531,9 @@ async def _resolve_pdf_bytes(
                 pdf_bytes = await asyncio.to_thread(
                     client.download_attachment_file, attachment_key
                 )
-                is_valid, err = await validate_pdf_content(pdf_bytes, source="zotero")
+                is_valid, err = await asyncio.to_thread(
+                    validate_pdf_content, pdf_bytes, source="zotero"
+                )
                 if is_valid:
                     attachment_children = await asyncio.to_thread(
                         client.get_children, attachment_key
@@ -580,7 +582,9 @@ async def _resolve_pdf_bytes(
 
     urls = list(client.resolve_item_urls(data))
     for url in urls:
-        is_valid, pdf_bytes, err = await validate_url_and_fetch_pdf(url)
+        is_valid, pdf_bytes, err = await asyncio.to_thread(
+            validate_url_and_fetch_pdf, url
+        )
         if is_valid and pdf_bytes:
             return pdf_bytes, ZoteroImportSource.URL, None, url, [], None
 
@@ -814,8 +818,8 @@ async def _import_one_paper(
         # asynchronously by the jobs worker (with LLM metadata extraction
         # skipped), so we no longer extract them server-side here.
         safe_filename = f"zotero-{item_key}.pdf"
-        s3_object_key, file_url = await s3_service.upload_file(
-            BytesIO(pdf_bytes), safe_filename
+        s3_object_key, file_url = await asyncio.to_thread(
+            s3_service.upload_file, BytesIO(pdf_bytes), safe_filename
         )
 
         # Create the paper up front with Zotero's authoritative metadata. The
