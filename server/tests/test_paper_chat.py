@@ -5,8 +5,12 @@ The model reads the paper's text, page by page, from its system prompt, and
 views a page when the question needs it seen, the answer going on once it has.
 A scan, whose PDF holds no text, is read as the PDF, as is a PDF the reader
 fails on or can't finish in time.
+
+Through the route, with the database real, a turn holds no connection while
+the model answers, and saves the turn once it has.
 """
 
+import asyncio
 import json
 import random
 import unittest
@@ -14,15 +18,24 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import pymupdf
-from app.database.models import Message
+from app.auth.dependencies import SESSION_COOKIE_NAME
+from app.database.crud.user_crud import user as user_crud
+from app.database.database import engine
+from app.database.models import ConversableType, Conversation, Message, Paper
 from app.helpers import pdf_pages
+from app.helpers.s3 import s3_service
 from app.llm import paper_operations
-from app.llm.model_config import ModelEntry
+from app.llm.model_config import ModelEntry, ModelType
+from app.llm.operations import operations as app_operations
 from app.llm.paper_operations import PaperOperations
 from app.llm.provider import FileContent, StreamChunk
+from app.main import app
 from app.schemas.responses import ToolCall
+from tests.db import DatabaseTestCase
 from tests.fakes import llm_client
+from tests.zotero_fake import FakeS3
 
 ANSWER = (
     "Accuracy rises with model size [^1].\n"
@@ -33,7 +46,8 @@ ANSWER = (
 
 class ScriptedProvider:
     """Streams each turn as scripted, its text a line at a time and then the
-    calls it ends on, and keeps what each stream was sent."""
+    calls it ends on, and keeps what each stream was sent, and how many of
+    the pool's connections were out as it began."""
 
     def __init__(self, *turns: tuple[str, list[ToolCall]]):
         self.turns = list(turns)
@@ -43,7 +57,13 @@ class ScriptedProvider:
         self, model, message, history, system_prompt, file=None, **kwargs
     ):
         self.streams.append(
-            {"history": history, "system_prompt": system_prompt, "file": file, **kwargs}
+            {
+                "history": history,
+                "system_prompt": system_prompt,
+                "file": file,
+                "connections_out": engine.pool.checkedout(),
+                **kwargs,
+            }
         )
         text, calls = self.turns.pop(0)
         for line in text.splitlines(keepends=True):
@@ -99,7 +119,6 @@ async def chat(
                 conversation_id=str(uuid4()),
                 question="How does accuracy change with size?",
                 current_user=SimpleNamespace(id="user-1"),
-                db=None,
             )
         ]
 
@@ -232,6 +251,72 @@ class TextFirstTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(slow.streams[0]["file"].data, paper)
         self.assertIsNone(then.streams[0]["file"])
         self.assertIn(prose(2).splitlines()[0], then.streams[0]["system_prompt"])
+
+
+class ChatRouteTest(DatabaseTestCase):
+    def test_the_model_answers_with_no_connection_held(self):
+        user = self.make_user()
+        token = str(user_crud.create_session(self.db, user_id=user.id).token)
+        paper = Paper(
+            user_id=user.id,
+            title="Scaling study",
+            file_url="https://example.com/s.pdf",
+            s3_object_key="papers/s.pdf",
+        )
+        self.db.add(paper)
+        self.db.flush()
+        conversation = Conversation(
+            user_id=user.id,
+            conversable_id=paper.id,
+            conversable_type=ConversableType.PAPER,
+        )
+        self.db.add(conversation)
+        self.db.commit()
+        paper_id, conversation_id = str(paper.id), conversation.id
+        # Nor does the test's own session hold one.
+        self.db.close()
+
+        s3 = FakeS3()
+        s3.objects["papers/s.pdf"] = pdf(
+            prose(1), "Figure 2: Accuracy by model size", prose(2)
+        )
+        provider = ScriptedProvider(
+            ("", [ToolCall(name="view_pages", args={"pages": [2]})]),
+            (ANSWER, []),
+        )
+
+        async def post() -> httpx.Response:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                cookies={SESSION_COOKIE_NAME: token},
+            ) as client:
+                return await client.post(
+                    "/api/message/chat/paper",
+                    json={
+                        "paper_id": paper_id,
+                        "conversation_id": str(conversation_id),
+                        "user_query": "How does accuracy change with size?",
+                    },
+                )
+
+        with patch.object(s3_service, "s3_client", s3), patch.object(
+            app_operations,
+            "models",
+            {role: [ModelEntry("gemini", "m")] for role in ModelType},
+        ), patch.object(app_operations, "_providers", {"gemini": provider}):
+            response = asyncio.run(post())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([s["connections_out"] for s in provider.streams], [0, 0])
+        saved = (
+            self.db.query(Message)
+            .filter_by(conversation_id=conversation_id)
+            .order_by(Message.sequence)
+            .all()
+        )
+        self.assertEqual([m.role for m in saved], ["user", "assistant"])
+        self.assertEqual(saved[1].content, ANSWER.split("---")[0])
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ from app.database.crud.projects.project_conversation_crud import (
 )
 from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
-from app.database.database import get_db
+from app.database.database import get_db, run_in_session
 from app.database.models import Annotation, ConversableType, Conversation, Project
 from app.database.telemetry import track_event
 from app.llm.citation_handler import CitationHandler
@@ -794,7 +794,7 @@ class ChatMessageRequest(BaseModel):
 
 
 @message_router.post("/chat/paper")
-async def chat_message_stream(
+def chat_message_stream(
     request: ChatMessageRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -807,6 +807,9 @@ async def chat_message_stream(
     - concise: Short and to the point
     - detailed: Comprehensive and thorough
     """
+    # FastAPI closes the request session only once the response is sent, so
+    # return its connection now rather than hold it while the answer streams.
+    db.close()
     try:
 
         async def response_generator():
@@ -824,7 +827,6 @@ async def chat_message_stream(
                     current_user=current_user,
                     user_references=request.user_references,
                     response_style=request.style,
-                    db=db,
                 )
 
                 async for chunk in _stream_chat_chunks(
@@ -873,7 +875,7 @@ async def chat_message_stream(
                     else None
                 )
 
-                def save_turn() -> None:
+                def save_turn(db: Session) -> None:
                     message_crud.create(
                         db,
                         obj_in=MessageCreate(
@@ -896,7 +898,7 @@ async def chat_message_stream(
                         user=current_user,
                     )
 
-                await asyncio.to_thread(save_turn)
+                await asyncio.to_thread(run_in_session, save_turn)
 
                 # Track chat message event
                 track_event(

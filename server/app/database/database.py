@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from typing import Any, Callable, TypeVar
 
 from app.database.config import Settings
 from sqlalchemy import create_engine
@@ -27,6 +28,8 @@ SessionLocal: sessionmaker[Session] = sessionmaker(
 
 Base = declarative_base()
 
+T = TypeVar("T")
+
 
 # Dependency for FastAPI
 def get_db():
@@ -44,3 +47,16 @@ async def aget_db():
         yield db
     finally:
         db.close()
+
+
+def run_in_session(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
+    """Call fn with a session of its own as `db`, closed as soon as it returns.
+
+    For work that waits on something slow, such as a model, between its
+    database calls: each call borrows a pooled connection only while it runs,
+    rather than holding one idle in a transaction through the wait. What fn
+    returns is detached. Attributes it loaded stay readable; a relationship or
+    column it did not load raises instead of querying.
+    """
+    with SessionLocal() as db:
+        return fn(*args, db=db, **kwargs)
