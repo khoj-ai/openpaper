@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 from unittest.mock import patch
 
+import requests
 from app.database.crud.email_signin_crud import (
     MAX_SENDS_PER_WINDOW,
     MAX_VERIFY_ATTEMPTS,
@@ -270,6 +271,39 @@ class TestEmailSignInThrottles(EmailSignInCase):
 
         self.assertEqual(signin.verify_attempts, MAX_VERIFY_ATTEMPTS)
         self.assertIsNone(email_signin_crud.redeem(self.db, email=email, code=code))
+
+
+def _siteverify(success: bool) -> requests.Response:
+    response = requests.Response()
+    response.status_code = 200
+    response._content = f'{{"success": {str(success).lower()}}}'.encode()
+    return response
+
+
+class TestEmailSignInTurnstile(EmailSignInCase):
+    """Cloudflare's siteverify endpoint is faked at HTTP."""
+
+    def test_configured_turnstile_gates_sending_a_code(self) -> None:
+        email = self.new_address()
+        self.start_patch(patch("app.auth.turnstile.TURNSTILE_SECRET_KEY", "secret"))
+        siteverify = self.start_patch(patch("requests.post"))
+
+        siteverify.return_value = _siteverify(success=False)
+        for token in (None, "forged"):
+            with self.subTest(token=token):
+                refused = self.post("signin", email=email, turnstile_token=token)
+
+                self.assertFalse(refused["success"])
+                self.assertIn("human", refused["message"])
+
+        self.assertEqual(self.codes_sent_to(email), [])
+
+        siteverify.return_value = _siteverify(success=True)
+        passed = self.post("signin", email=email, turnstile_token="solved")
+
+        self.assertTrue(passed["success"])
+        self.assertEqual(len(self.codes_sent_to(email)), 1)
+        self.assertEqual(siteverify.call_args.kwargs["data"]["response"], "solved")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ from typing import Optional, cast
 from app.auth.dependencies import get_admin_user, get_current_user, get_required_user
 from app.auth.email import email_auth_client
 from app.auth.google import GoogleTokenError, google_auth_client
+from app.auth.turnstile import passes_turnstile
 from app.auth.utils import clear_session_cookie, normalize_email, set_session_cookie
 from app.auth.zotero import zotero_auth_client
 from app.database.crud.annotation_crud import annotation_crud
@@ -503,6 +504,7 @@ class EmailSignInRequest(BaseModel):
     """Request model for email sign-in."""
 
     email: str
+    turnstile_token: Optional[str] = None
 
 
 class EmailSetNameRequest(BaseModel):
@@ -546,6 +548,12 @@ def email_signin(
             return AuthResponse(
                 success=False,
                 message="Please enter a valid email address.",
+            )
+
+        if not passes_turnstile(request.turnstile_token):
+            return AuthResponse(
+                success=False,
+                message="We couldn't verify you're human. Please try again.",
             )
 
         db_user = user_crud.get_by_email(db, email=email)

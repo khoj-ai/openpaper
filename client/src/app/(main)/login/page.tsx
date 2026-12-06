@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { fetchFromApi } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
+import TurnstileChallenge, { TURNSTILE_SITE_KEY } from "@/components/TurnstileChallenge";
 
 const REFERRAL_STORAGE_KEY = 'op_ref';
 const REFERRAL_MANUAL_FLAG_KEY = 'op_ref_via_manual';
@@ -38,6 +39,10 @@ function LoginContent() {
 	const [referralCode, setReferralCode] = useState('');
 	const [referralOpen, setReferralOpen] = useState(false);
 	const [referralApplied, setReferralApplied] = useState(false);
+	const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+	// Bumped after each sign-in request to remount the challenge, as its
+	// token is single use.
+	const [turnstileAttempt, setTurnstileAttempt] = useState(0);
 
 	useEffect(() => {
 		const storedProvider = localStorage.getItem('signin-provider');
@@ -124,7 +129,7 @@ function LoginContent() {
 		try {
 			const data = await fetchFromApi('/api/auth/email/signin', {
 				method: 'POST',
-				body: JSON.stringify({ email }),
+				body: JSON.stringify({ email, turnstile_token: turnstileToken }),
 			});
 			if (data.success) {
 				setError(null);
@@ -144,6 +149,8 @@ function LoginContent() {
 			}
 		} finally {
 			setIsEmailLoading(false);
+			setTurnstileToken(null);
+			setTurnstileAttempt((attempt) => attempt + 1);
 		}
 	};
 
@@ -343,10 +350,17 @@ function LoginContent() {
 										disabled={isEmailLoading}
 										required
 									/>
+									{TURNSTILE_SITE_KEY && (
+										<TurnstileChallenge
+											key={turnstileAttempt}
+											siteKey={TURNSTILE_SITE_KEY}
+											onToken={setTurnstileToken}
+										/>
+									)}
 									<Button
 										type="submit"
 										className="w-full"
-										disabled={isEmailLoading || !email}
+										disabled={isEmailLoading || !email || (!!TURNSTILE_SITE_KEY && !turnstileToken)}
 									>
 										{isEmailLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Continue with Email"}
 										{!isEmailLoading && lastUsedProvider === 'email' && <Badge variant="secondary" className="ml-auto">Last Used</Badge>}
