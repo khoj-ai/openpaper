@@ -90,7 +90,7 @@ async def get_me(
 
 
 @auth_router.patch("/profile", response_model=AuthResponse)
-async def update_profile(
+def update_profile(
     request: ProfileUpdateRequest,
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
@@ -133,7 +133,7 @@ async def update_profile(
 
 
 @auth_router.get("/topics")
-async def get_topics(
+def get_topics(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -153,7 +153,7 @@ async def get_topics(
 
 
 @auth_router.get("/logout")
-async def logout(
+def logout(
     response: Response,
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
@@ -199,7 +199,7 @@ def _signed_in_redirect(session: DBSession, welcome: bool) -> RedirectResponse:
 
 
 @auth_router.get("/google/login")
-async def google_login(db: Session = Depends(get_db)):
+def google_login(db: Session = Depends(get_db)):
     """Start Google OAuth flow."""
     # This route is unauthenticated, so it is the only place state rows build
     # up. Clearing them here keeps the table bounded without a separate job.
@@ -216,7 +216,7 @@ async def google_login(db: Session = Depends(get_db)):
 
 
 @auth_router.get("/google/callback", response_class=RedirectResponse)
-async def google_callback(
+def google_callback(
     request: Request,
     code: Optional[str] = Query(None),
     state: Optional[str] = Query(None),
@@ -394,7 +394,7 @@ async def google_callback(
 
 
 @auth_router.get("/zotero/connect", response_model=ZoteroConnectResponse)
-async def zotero_connect(
+def zotero_connect(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -419,7 +419,7 @@ async def zotero_connect(
 
 
 @auth_router.get("/zotero/callback", response_class=RedirectResponse)
-async def zotero_callback(
+def zotero_callback(
     oauth_token: str = Query(...),
     oauth_verifier: str = Query(...),
     db: Session = Depends(get_db),
@@ -465,7 +465,7 @@ async def zotero_callback(
 
 
 @auth_router.get("/zotero/status", response_model=ZoteroStatusResponse)
-async def zotero_status(
+def zotero_status(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -484,7 +484,7 @@ async def zotero_status(
 
 
 @auth_router.delete("/zotero/disconnect", response_model=ZoteroDisconnectResponse)
-async def zotero_disconnect(
+def zotero_disconnect(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -531,7 +531,7 @@ class EmailVerifyRequest(BaseModel):
 
 
 @auth_router.post("/email/signin", response_model=AuthResponse)
-async def email_signin(
+def email_signin(
     request: EmailSignInRequest,
     db: Session = Depends(get_db),
 ):
@@ -615,7 +615,7 @@ async def email_signin(
 
 
 @auth_router.post("/email/fullname", response_model=AuthResponse)
-async def email_set_name(
+def email_set_name(
     request: EmailSetNameRequest,
     db: Session = Depends(get_db),
 ):
@@ -650,7 +650,7 @@ async def email_set_name(
 
 
 @auth_router.post("/email/verify", response_model=AuthResponse)
-async def email_verify(
+def email_verify(
     request: EmailVerifyRequest,
     http_request: Request,
     db: Session = Depends(get_db),
@@ -765,7 +765,7 @@ async def email_verify(
 
 
 @auth_router.post("/admin/block", response_model=AuthResponse)
-async def block_user(
+def block_user(
     request: BlockUserRequest,
     admin_user: CurrentUser = Depends(get_admin_user),
     db: Session = Depends(get_db),

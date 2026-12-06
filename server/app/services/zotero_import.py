@@ -1,7 +1,7 @@
-import asyncio
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any, Dict, List, Literal, Optional, Tuple, TypedDict, Union, cast
@@ -491,7 +491,7 @@ def _try_backfill_or_apply_annotation(
     )
 
 
-async def _resolve_pdf_bytes(
+def _resolve_pdf_bytes(
     client: ZoteroApiClient,
     item: Dict[str, Any],
 ) -> Tuple[
@@ -508,7 +508,7 @@ async def _resolve_pdf_bytes(
     """
     item_key = item.get("key", "")
     data = item.get("data", {})
-    children = await asyncio.to_thread(client.get_children, item_key)
+    children = client.get_children(item_key)
     pdf_attachment = client.find_pdf_attachment(children)
 
     failure_reason: Optional[str] = None
@@ -528,14 +528,10 @@ async def _resolve_pdf_bytes(
             )
         else:
             try:
-                pdf_bytes = await asyncio.to_thread(
-                    client.download_attachment_file, attachment_key
-                )
-                is_valid, err = await validate_pdf_content(pdf_bytes, source="zotero")
+                pdf_bytes = client.download_attachment_file(attachment_key)
+                is_valid, err = validate_pdf_content(pdf_bytes, source="zotero")
                 if is_valid:
-                    attachment_children = await asyncio.to_thread(
-                        client.get_children, attachment_key
-                    )
+                    attachment_children = client.get_children(attachment_key)
                     annotations = client.get_annotations_for_attachment(
                         attachment_children
                     )
@@ -580,7 +576,7 @@ async def _resolve_pdf_bytes(
 
     urls = list(client.resolve_item_urls(data))
     for url in urls:
-        is_valid, pdf_bytes, err = await validate_url_and_fetch_pdf(url)
+        is_valid, pdf_bytes, err = validate_url_and_fetch_pdf(url)
         if is_valid and pdf_bytes:
             return pdf_bytes, ZoteroImportSource.URL, None, url, [], None
 
@@ -619,7 +615,7 @@ def _resolve_zotero_attachment_info(
     return ZoteroImportSource.URL, None, source_url, []
 
 
-async def _link_zotero_item_to_existing_paper(
+def _link_zotero_item_to_existing_paper(
     db: Session,
     *,
     client: ZoteroApiClient,
@@ -629,8 +625,8 @@ async def _link_zotero_item_to_existing_paper(
     user: CurrentUser,
 ) -> None:
     """Link a Zotero item to an existing paper and merge any new annotations."""
-    import_source, attachment_key, source_url, annotations = await asyncio.to_thread(
-        _resolve_zotero_attachment_info, client, item
+    import_source, attachment_key, source_url, annotations = (
+        _resolve_zotero_attachment_info(client, item)
     )
     annotation_payload = (
         _serialize_annotations_payload(annotations) if annotations else None
@@ -657,9 +653,7 @@ async def _link_zotero_item_to_existing_paper(
         and annotations
         and paper.raw_content
     ):
-        await asyncio.to_thread(
-            _sync_item, db, client=client, import_row=import_row, user=user
-        )
+        _sync_item(db, client=client, import_row=import_row, user=user)
 
 
 def _apply_zotero_tags(
@@ -733,7 +727,7 @@ def _apply_metadata_from_zotero(
     )
 
 
-async def _import_one_paper(
+def _import_one_paper(
     item: Dict[str, Any],
     *,
     user: CurrentUser,
@@ -773,7 +767,7 @@ async def _import_one_paper(
             source_url,
             annotations,
             failure_reason,
-        ) = await _resolve_pdf_bytes(client, item)
+        ) = _resolve_pdf_bytes(client, item)
         if not pdf_bytes:
             if import_row:
                 zotero_import_crud.update_status(
@@ -814,7 +808,7 @@ async def _import_one_paper(
         # asynchronously by the jobs worker (with LLM metadata extraction
         # skipped), so we no longer extract them server-side here.
         safe_filename = f"zotero-{item_key}.pdf"
-        s3_object_key, file_url = await s3_service.upload_file(
+        s3_object_key, file_url = s3_service.upload_file(
             BytesIO(pdf_bytes), safe_filename
         )
 
@@ -868,8 +862,7 @@ async def _import_one_paper(
 
         # Hand off to the jobs worker for preview + text extraction (no LLM).
         paper_upload_job_crud.mark_as_running(db=db, job_id=upload_job_id, user=user)
-        task_id = await asyncio.to_thread(
-            jobs_client.submit_pdf_processing_job,
+        task_id = jobs_client.submit_pdf_processing_job(
             s3_object_key,
             upload_job_id,
             True,  # skip_metadata_extraction
@@ -1037,7 +1030,7 @@ def list_library(
     return {"items": result, "remaining_slots": remaining}
 
 
-async def _discover_candidates_by_keys(
+def _discover_candidates_by_keys(
     db: Session,
     *,
     client: ZoteroApiClient,
@@ -1069,7 +1062,7 @@ async def _discover_candidates_by_keys(
             )
         return candidates, deferred_links, skipped_already_imported, errors
 
-    items = await asyncio.to_thread(client.get_items_by_keys, item_keys)
+    items = client.get_items_by_keys(item_keys)
 
     for item in items:
         if len(candidates) >= max_new:
@@ -1108,7 +1101,7 @@ async def _discover_candidates_by_keys(
         if doi:
             target_paper = paper_crud.get_by_doi_for_user(db, user_id=user.id, doi=doi)
             if target_paper:
-                await _link_zotero_item_to_existing_paper(
+                _link_zotero_item_to_existing_paper(
                     db,
                     client=client,
                     item=item,
@@ -1132,7 +1125,7 @@ async def _discover_candidates_by_keys(
     return candidates, deferred_links, skipped_already_imported, errors
 
 
-async def import_batch(
+def import_batch(
     db: Session,
     *,
     user: CurrentUser,
@@ -1159,30 +1152,25 @@ async def import_batch(
     )
 
     candidates, deferred_links, skipped_already_imported, errors = (
-        await _discover_candidates_by_keys(
-            db, client=client, user=user, item_keys=item_keys
-        )
+        _discover_candidates_by_keys(db, client=client, user=user, item_keys=item_keys)
     )
 
     imported: List[Dict[str, Any]] = []
     imported_via_url = 0
 
     if candidates:
-        sem = asyncio.Semaphore(ZOTERO_IMPORT_CONCURRENCY)
-
-        async def run_one(item: Dict[str, Any]) -> ImportOneResult:
-            async with sem:
-                return await _import_one_paper(
+        with ThreadPoolExecutor(max_workers=ZOTERO_IMPORT_CONCURRENCY) as pool:
+            futures = [
+                pool.submit(
+                    _import_one_paper,
                     item,
                     user=user,
                     zotero_user_id=str(connection.zotero_user_id),
                     api_key=str(connection.api_key),
                 )
-
-        raw_results = await asyncio.gather(
-            *[run_one(item) for item in candidates],
-            return_exceptions=True,
-        )
+                for item in candidates
+            ]
+        raw_results = [future.exception() or future.result() for future in futures]
 
         item_key_to_paper_id: Dict[str, str] = {}
         for i, raw in enumerate(raw_results):
@@ -1231,7 +1219,7 @@ async def import_batch(
             paper = paper_crud.get(db, id=first_paper_id, user=user)
             if not paper:
                 continue
-            await _link_zotero_item_to_existing_paper(
+            _link_zotero_item_to_existing_paper(
                 db,
                 client=client,
                 item=item,
@@ -1407,7 +1395,7 @@ def _sync_failure_message(error: Exception) -> str:
     return SYNC_FAILED_MESSAGE
 
 
-async def sync_batch(
+def sync_batch(
     db: Session,
     *,
     user: CurrentUser,
@@ -1433,9 +1421,7 @@ async def sync_batch(
 
     for import_row, title in syncable:
         try:
-            result = await asyncio.to_thread(
-                _sync_item, db, client=client, import_row=import_row, user=user
-            )
+            result = _sync_item(db, client=client, import_row=import_row, user=user)
             synced.append(result)
             new_annotations_count += result["new_annotations_count"]
         except ZoteroAttachmentMissingError:
@@ -1487,7 +1473,7 @@ async def sync_batch(
     }
 
 
-async def auto_import_new_papers(
+def auto_import_new_papers(
     db: Session,
     *,
     user: CurrentUser,
@@ -1512,7 +1498,7 @@ async def auto_import_new_papers(
         )
         return {"auto_imported_count": 0, "skipped_limit_reached": False}
 
-    library = await asyncio.to_thread(list_library, db, user=user, limit=100)
+    library = list_library(db, user=user, limit=100)
     candidate_items = [
         item for item in library["items"] if not item["already_imported"]
     ]
@@ -1545,7 +1531,7 @@ async def auto_import_new_papers(
     if not keys_to_import:
         return {"auto_imported_count": 0, "skipped_limit_reached": True}
 
-    result = await import_batch(db, user=user, item_keys=keys_to_import)
+    result = import_batch(db, user=user, item_keys=keys_to_import)
     return {
         "auto_imported_count": result.get("imported_count", 0),
         "skipped_limit_reached": len(new_keys) > len(keys_to_import),

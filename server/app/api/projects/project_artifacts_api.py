@@ -16,7 +16,7 @@ project_artifacts_router = APIRouter()
 
 
 @project_artifacts_router.get("/{project_id}/{artifact_id}")
-async def get_project_chart_artifact(
+def get_project_chart_artifact(
     request: Request,
     project_id: str,
     artifact_id: str,
@@ -58,7 +58,7 @@ async def get_project_chart_artifact(
 
 
 @project_artifacts_router.get("/{project_id}")
-async def get_project_artifacts(
+def get_project_artifacts(
     request: Request,
     project_id: str,
     db: Session = Depends(get_db),

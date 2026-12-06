@@ -35,7 +35,7 @@ class ForkPaperFromProjectRequest(BaseModel):
 
 
 @project_papers_router.post("/fork")
-async def fork_paper_from_project(
+def fork_paper_from_project(
     request: ForkPaperFromProjectRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -121,7 +121,7 @@ async def fork_paper_from_project(
 
 
 @project_papers_router.get("/forked/{parent_paper_id}")
-async def get_forked_paper(
+def get_forked_paper(
     parent_paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -173,7 +173,7 @@ class AddPaperToProjectRequest(BaseModel):
 
 
 @project_papers_router.post("/{project_id}")
-async def add_paper_to_project(
+def add_paper_to_project(
     project_id: str,
     request: AddPaperToProjectRequest,
     db: Session = Depends(get_db),
@@ -225,7 +225,7 @@ async def add_paper_to_project(
 
 
 @project_papers_router.get("/{project_id}")
-async def get_project_papers(
+def get_project_papers(
     project_id: str,
     load_urls: bool = False,
     db: Session = Depends(get_db),
@@ -288,7 +288,7 @@ async def get_project_papers(
 
 
 @project_papers_router.get("/{project_id}/pending-jobs")
-async def get_project_pending_jobs(
+def get_project_pending_jobs(
     project_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -331,7 +331,7 @@ async def get_project_pending_jobs(
 
 
 @project_papers_router.get("/{project_id}/{paper_id}/file-url")
-async def get_project_paper_file_url(
+def get_project_paper_file_url(
     project_id: str,
     paper_id: str,
     db: Session = Depends(get_db),
@@ -387,7 +387,7 @@ async def get_project_paper_file_url(
 
 
 @project_papers_router.get("/from/{paper_id}")
-async def get_projects_from_paper_id(
+def get_projects_from_paper_id(
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -412,7 +412,7 @@ async def get_projects_from_paper_id(
 
 
 @project_papers_router.delete("/{project_id}/{project_paper_id}")
-async def remove_paper_from_project(
+def remove_paper_from_project(
     project_id: str,
     project_paper_id: str,
     db: Session = Depends(get_db),

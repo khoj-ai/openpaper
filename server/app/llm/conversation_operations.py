@@ -1,11 +1,11 @@
 import logging
 import uuid
-from typing import Any, Optional, Union
+from typing import Any, List, Union
 
 from app.database.crud.conversation_crud import ConversationUpdate, conversation_crud
 from app.database.crud.message_crud import message_crud
-from app.database.database import get_db
-from app.database.models import Conversation
+from app.database.database import run_in_session
+from app.database.models import Message
 from app.llm.agent_loop import AgentLoop, AgentTool
 from app.llm.base import BaseLLMClient
 from app.llm.model_config import ModelType
@@ -22,7 +22,6 @@ from app.llm.prompts import (
 from app.llm.provider import TextContent
 from app.llm.tools.file_tools import SearchMatches, paper_tools
 from app.schemas.user import CurrentUser
-from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
@@ -72,22 +71,22 @@ class ConversationOperations(BaseLLMClient):
         self,
         conversation_id: str,
         user: CurrentUser,
-        db: Session = Depends(get_db),
     ) -> Union[str, None]:
         """
         Rename a conversation based on its chat history
         """
         casted_uuid = uuid.UUID(conversation_id)
-        conversation: Optional[Conversation] = conversation_crud.get_conversation_by_id(
-            db, conversation_id=casted_uuid, user_id=user.id
-        )
 
-        if not conversation:
-            raise ValueError(f"Conversation with ID {conversation_id} not found.")
+        def load(db: Session) -> List[Message]:
+            if not conversation_crud.get_conversation_by_id(
+                db, conversation_id=casted_uuid, user_id=user.id
+            ):
+                raise ValueError(f"Conversation with ID {conversation_id} not found.")
+            return message_crud.get_conversation_messages(
+                db, conversation_id=casted_uuid, current_user=user
+            )
 
-        chat_history = message_crud.get_conversation_messages(
-            db, conversation_id=casted_uuid, current_user=user
-        )
+        chat_history = run_in_session(load)
 
         if not chat_history:
             logger.warning(
@@ -118,16 +117,21 @@ class ConversationOperations(BaseLLMClient):
 
         if response and response.text:
             new_title = response.text.strip()
-            new_conversation = ConversationUpdate(
-                title=new_title,
-            )
-            conversation_crud.update(
-                db,
-                db_obj=conversation,
-                obj_in=new_conversation,
-                user=user,
-            )
-            return response.text.strip()
+
+            def save(db: Session) -> None:
+                conversation = conversation_crud.get_conversation_by_id(
+                    db, conversation_id=casted_uuid, user_id=user.id
+                )
+                if conversation:
+                    conversation_crud.update(
+                        db,
+                        db_obj=conversation,
+                        obj_in=ConversationUpdate(title=new_title),
+                        user=user,
+                    )
+
+            run_in_session(save)
+            return new_title
         else:
             logger.error(
                 f"Failed to generate a new title for conversation {conversation_id}."

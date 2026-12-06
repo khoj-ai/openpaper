@@ -6,8 +6,12 @@ system prompt where later turns read it from the cache, and gathering only
 takes the actions the request asks for. A larger set is searched, and the
 answer gets the passages found. Pages gathering views reach the answer as
 images. The answer's citations each name the paper their passage is in.
+
+Through the route, with the database real, no connection is held while the
+models run, and the turn is saved once it has been answered.
 """
 
+import asyncio
 import json
 import unittest
 from datetime import datetime
@@ -15,21 +19,31 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import pymupdf
+from app.auth.dependencies import SESSION_COOKIE_NAME
+from app.database.crud.paper_crud import paper_crud
+from app.database.crud.user_crud import user as user_crud
+from app.database.database import engine
+from app.database.models import ConversableType, Conversation, Message, Paper
 from app.llm import evidence_operations
 from app.llm.evidence_operations import FULL_TEXT_CHARS
-from app.llm.model_config import ModelEntry
+from app.llm.model_config import ModelEntry, ModelType
 from app.llm.multi_paper_operations import MultiPaperOperations
+from app.llm.operations import operations as app_operations
 from app.llm.provider import FileContent, LLMResponse, StreamChunk, SupplementaryContent
 from app.schemas.message import EvidenceSummaryResponse
+from app.main import app
 from app.schemas.responses import ToolCall
+from tests.db import DatabaseTestCase
 from tests.fakes import llm_client
 
 
 class RecordingProvider:
     """Makes the scripted tool calls, one turn each, then answers every call
-    without one, and keeps what it was sent. Asked to compact evidence, it
-    returns the summaries it was given."""
+    without one, and keeps what it was sent, and how many of the pool's
+    connections were out at each call. Asked to compact evidence, it returns
+    the summaries it was given."""
 
     def __init__(
         self,
@@ -42,8 +56,10 @@ class RecordingProvider:
         self.summaries = summaries or {}
         self.generated: list[dict] = []
         self.streamed: list[dict] = []
+        self.connections_out: list[int] = []
 
     def generate_content(self, model, contents, **kwargs):
+        self.connections_out.append(engine.pool.checkedout())
         self.generated.append(kwargs)
         if kwargs.get("schema") is EvidenceSummaryResponse:
             papers = [
@@ -61,6 +77,7 @@ class RecordingProvider:
     async def send_message_stream(
         self, model, message, history, system_prompt, file=None, **kwargs
     ):
+        self.connections_out.append(engine.pool.checkedout())
         self.streamed.append({"message": message, "system_prompt": system_prompt})
         for line in self.answer.splitlines(keepends=True):
             yield StreamChunk(text=line, model=model, provider="gemini")
@@ -109,7 +126,6 @@ async def chat_turn(
             question="What do they agree on?",
             current_user=user,
             conversation_id=conversation_id,
-            db=None,
         ):
             if chunk["type"] == "evidence_gathered":
                 evidence = chunk["content"]
@@ -121,7 +137,6 @@ async def chat_turn(
                 current_user=user,
                 all_papers=papers,
                 evidence_gathered=evidence,
-                db=None,
             )
         ]
     return provider, answered
@@ -281,6 +296,85 @@ class ViewedPagesTest(unittest.IsolatedAsyncioTestCase):
             {(image.mime_type, image.detail) for image in images},
             {("image/jpeg", "high")},
         )
+
+
+class ChatRouteTest(DatabaseTestCase):
+    def test_the_models_run_with_no_connection_held(self):
+        user = self.make_user()
+        token = str(user_crud.create_session(self.db, user_id=user.id).token)
+        # Too long to read whole, so gathering searches them.
+        for n in (1, 2):
+            text = "\n".join(
+                f"Trial {line} of study {n}: accuracy rose with model size."
+                for line in range(FULL_TEXT_CHARS // 80)
+            )
+            paper = Paper(
+                user_id=user.id,
+                title=f"Study {n}",
+                file_url=f"https://example.com/{n}.pdf",
+                raw_content=text,
+            )
+            self.db.add(paper)
+            self.db.flush()
+            paper_crud.index_paper_passages(self.db, paper_id=paper.id, raw_content=text)
+        conversation = Conversation(
+            user_id=user.id, conversable_type=ConversableType.EVERYTHING
+        )
+        self.db.add(conversation)
+        self.db.commit()
+        conversation_id = conversation.id
+        # Nor does the test's own session hold one.
+        self.db.close()
+        provider = RecordingProvider(
+            [ToolCall(name="search_all_files", args={"query": "accuracy"})],
+            answer="Both studies saw accuracy rise with size.",
+        )
+
+        async def post() -> httpx.Response:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                cookies={SESSION_COOKIE_NAME: token},
+            ) as client:
+                return await client.post(
+                    "/api/message/chat/everything",
+                    json={
+                        "conversation_id": str(conversation_id),
+                        "user_query": "How does accuracy change with size?",
+                    },
+                )
+
+        with patch.object(
+            app_operations,
+            "models",
+            {role: [ModelEntry("gemini", "m")] for role in ModelType},
+        ), patch.object(app_operations, "_providers", {"gemini": provider}):
+            response = asyncio.run(post())
+
+        self.assertEqual(response.status_code, 200)
+        # Searching, then answering, then naming the conversation.
+        self.assertEqual(provider.connections_out, [0, 0, 0, 0])
+        (evidence,) = [
+            part.content
+            for part in provider.streamed[0]["message"]
+            if isinstance(part, SupplementaryContent)
+            and part.label == "collected_evidence"
+        ]
+        self.assertIn("accuracy rose with model size", evidence)
+        saved = (
+            self.db.query(Message)
+            .filter_by(conversation_id=conversation_id)
+            .order_by(Message.sequence)
+            .all()
+        )
+        self.assertEqual(
+            [(m.role, m.content) for m in saved],
+            [
+                ("user", "How does accuracy change with size?"),
+                ("assistant", "Both studies saw accuracy rise with size."),
+            ],
+        )
+        self.assertEqual(self.db.get(Conversation, conversation_id).title, "DONE")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
+import asyncio
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
@@ -53,13 +55,29 @@ from fastapi.middleware.cors import CORSMiddleware
 
 logger = logging.getLogger(__name__)
 
+# Threads behind asyncio.to_thread. Python's default, min(32, CPUs + 4), is six
+# on a two-CPU host, and a model call, speech synthesis or a search API can
+# hold one of those threads for a minute or more. A short database read would
+# queue behind them, and with it the request waiting on that read.
+DEFAULT_EXECUTOR_THREADS = 24
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(
+        ThreadPoolExecutor(
+            max_workers=DEFAULT_EXECUTOR_THREADS, thread_name_prefix="to_thread"
+        )
+    )
     watchdog = LoopWatchdog()
     watchdog.start()
-    yield
-    watchdog.stop()
+    try:
+        yield
+    finally:
+        watchdog.stop()
+        # Lets calls already running finish, without blocking the loop.
+        await loop.shutdown_default_executor()
 
 
 _debug = os.getenv("DEBUG", "False").lower() in ("true", "1", "t")

@@ -33,7 +33,7 @@ class CreateOnboardingRequest(BaseModel):
 
 
 @onboarding_router.post("")
-async def create_onboarding(
+def create_onboarding(
     request: CreateOnboardingRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

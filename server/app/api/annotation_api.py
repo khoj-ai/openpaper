@@ -33,7 +33,7 @@ class UpdateAnnotationRequest(BaseModel):
 
 
 @annotation_router.post("")
-async def create_annotation(
+def create_annotation(
     request: CreateAnnotationRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -73,7 +73,7 @@ async def create_annotation(
 
 
 @annotation_router.get("/{paper_id}")
-async def get_document_annotations(
+def get_document_annotations(
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -96,7 +96,7 @@ async def get_document_annotations(
 
 
 @annotation_router.delete("/{annotation_id}")
-async def delete_annotation(
+def delete_annotation(
     annotation_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -135,7 +135,7 @@ async def delete_annotation(
 
 
 @annotation_router.patch("/{annotation_id}")
-async def update_annotation(
+def update_annotation(
     annotation_id: str,
     request: UpdateAnnotationRequest,
     db: Session = Depends(get_db),

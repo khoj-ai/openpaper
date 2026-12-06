@@ -11,8 +11,8 @@ from app.database.crud.message_crud import message_crud
 from app.database.crud.paper_crud import paper_crud
 from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
-from app.database.database import get_db
-from app.database.models import Paper
+from app.database.database import run_in_session
+from app.database.models import Message, Paper
 from app.database.telemetry import track_event
 from app.llm.agent_loop import AgentLoop, AgentTool, is_content
 from app.llm.base import BaseLLMClient
@@ -49,7 +49,6 @@ from app.schemas.message import (
 )
 from app.schemas.responses import ToolCall
 from app.schemas.user import CurrentUser
-from fastapi import Depends
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -180,6 +179,12 @@ def _collecting(
     return AgentTool(tool.declaration, run)
 
 
+def _in_own_session(tool: AgentTool) -> AgentTool:
+    """The tool, each call given a session of its own as `db`, closed when the
+    call returns."""
+    return AgentTool(tool.declaration, lambda **args: run_in_session(tool.run, **args))
+
+
 async def _heartbeats(
     future: "asyncio.Future[Any]", status: str
 ) -> AsyncGenerator[Dict[str, str], None]:
@@ -206,7 +211,6 @@ class EvidenceOperations(BaseLLMClient):
         user_references: Optional[Sequence[str]] = None,
         project_id: Optional[str] = None,
         restrict_to_paper_ids: Optional[List[str]] = None,
-        db: Session = Depends(get_db),
     ) -> AsyncGenerator[
         Mapping[str, Union[str, Dict[str, List[str]], EvidenceCollection]], None
     ]:
@@ -215,34 +219,43 @@ class EvidenceOperations(BaseLLMClient):
         This function will interact with the LLM to gather relevant information
         and citations from the user's knowledge base.
         """
-        conversation_history = (
-            message_crud.get_conversation_messages(
-                db,
-                conversation_id=uuid.UUID(conversation_id),
-                current_user=current_user,
-                page_size=MULTI_PAPER_HISTORY_MESSAGES,
+
+        def load(
+            db: Session,
+        ) -> tuple[List[Message], Optional[str], List[Paper]]:
+            history = (
+                message_crud.get_conversation_messages(
+                    db,
+                    conversation_id=uuid.UUID(conversation_id),
+                    current_user=current_user,
+                    page_size=MULTI_PAPER_HISTORY_MESSAGES,
+                )
+                if conversation_id
+                else []
             )
-            if conversation_id
-            else []
+            if not project_id:
+                return (
+                    history,
+                    None,
+                    paper_crud.get_all_available_papers(db, user=current_user),
+                )
+            project = project_crud.get(db, id=project_id, user=current_user)
+            if not project:
+                raise ValueError("Project not found.")
+            return (
+                history,
+                str(project.title),
+                project_paper_crud.get_all_papers_by_project_id(
+                    db, project_id=uuid.UUID(project_id), user=current_user
+                ),
+            )
+
+        conversation_history, project_title, all_papers = await asyncio.to_thread(
+            run_in_session, load
         )
 
         # Initialize evidence collection
         evidence_collection = EvidenceCollection()
-
-        project_title: Optional[str] = None
-        if project_id:
-            project = project_crud.get(db, id=project_id, user=current_user)
-            if not project:
-                raise ValueError("Project not found.")
-            project_title = str(project.title)
-            all_papers = project_paper_crud.get_all_papers_by_project_id(
-                db, project_id=uuid.UUID(project_id), user=current_user
-            )
-        else:
-            all_papers = paper_crud.get_all_available_papers(
-                db,
-                user=current_user,
-            )
 
         # @-mention scoping: hard-limit the available papers to the mentioned
         # set. Withholding out-of-scope papers from the roster means the model
@@ -263,9 +276,10 @@ class EvidenceOperations(BaseLLMClient):
 
         titles = {str(paper.id): str(paper.title or "Untitled") for paper in all_papers}
 
+        # The tools read with a session of their own per call (see
+        # _in_own_session), rather than one held through the model's turns.
         context: Dict[str, Any] = dict(
             current_user=current_user,
-            db=db,
             project_id=project_id,
             restrict_to_paper_ids=restrict_to_paper_ids,
         )
@@ -312,7 +326,10 @@ class EvidenceOperations(BaseLLMClient):
                 ),
             ),
             message=[TextContent(text=message.format(question=question))],
-            tools=[_collecting(tool, evidence_collection, titles) for tool in tools],
+            tools=[
+                _collecting(_in_own_session(tool), evidence_collection, titles)
+                for tool in tools
+            ],
             history=conversation_history,
             model_type=ModelType.FAST,
             enable_thinking=True,
@@ -401,10 +418,11 @@ class EvidenceOperations(BaseLLMClient):
                     logger.info(f"Fallback search with keywords: {keywords}")
 
                     for keyword in keywords:
-                        search_results = search_all_matches(
+                        search_results = await asyncio.to_thread(
+                            run_in_session,
+                            search_all_matches,
                             query=keyword,
                             current_user=current_user,
-                            db=db,
                             project_id=project_id,
                             restrict_to_paper_ids=restrict_to_paper_ids,
                         )

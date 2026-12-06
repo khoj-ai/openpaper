@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -37,9 +36,13 @@ CLAWBACK_WINDOW_SECONDS = 14 * 24 * 60 * 60
 router = APIRouter()
 
 
+async def _raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
 @router.post("/stripe")
-async def handle_stripe_webhook(
-    request: Request,
+def handle_stripe_webhook(
+    payload: bytes = Depends(_raw_body),
     stripe_signature: str = Header(None),
     db: Session = Depends(get_db),
 ):
@@ -50,7 +53,6 @@ async def handle_stripe_webhook(
             status_code=500, detail="Stripe webhook secret not configured"
         )
 
-    payload = await request.body()
     try:
         event = stripe.Webhook.construct_event(
             payload, stripe_signature, STRIPE_WEBHOOK_SECRET
@@ -84,10 +86,8 @@ async def handle_stripe_webhook(
             return {"success": False}
 
         # Team subscriptions are handled on their own; everything else is a
-        # personal subscription. Errors here propagate so Stripe retries. The
-        # team handler queries the database and sends email, so it runs in a
-        # thread to keep the event loop free.
-        if await asyncio.to_thread(handle_team_stripe_event, db, event):
+        # personal subscription. Errors here propagate so Stripe retries.
+        if handle_team_stripe_event(db, event):
             return {"success": True}
 
         if event_type == "checkout.session.completed":

@@ -27,7 +27,7 @@ class CreateProjectConversationRequest(BaseModel):
 
 
 @project_conversations_router.post("/{project_id}")
-async def create_project_conversation(
+def create_project_conversation(
     project_id: str,
     request: CreateProjectConversationRequest,
     db: Session = Depends(get_db),
@@ -68,7 +68,7 @@ async def create_project_conversation(
 
 
 @project_conversations_router.get("/{project_id}")
-async def get_project_conversations(
+def get_project_conversations(
     project_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -105,7 +105,7 @@ async def get_project_conversations(
 
 
 @project_conversations_router.get("/{project_id}/{conversation_id}")
-async def get_project_conversation(
+def get_project_conversation(
     project_id: str,
     conversation_id: str,
     page: int = 1,

@@ -12,7 +12,7 @@ import os
 import secrets
 import unittest
 import uuid
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from app.api import webhook_api
 from app.database.database import engine
@@ -255,7 +255,7 @@ class TestPeriodicZoteroSyncAuth(DatabaseTestCase):
         """Call the endpoint. Returns its status and whether a sync started."""
         headers = {"Authorization": presented} if presented is not None else {}
         with patch.dict(os.environ), patch.object(
-            webhook_api, "_run_zotero_sync_all", new_callable=AsyncMock
+            webhook_api, "_run_zotero_sync_all"
         ) as sync:
             os.environ.pop("JOBS_INTERNAL_SECRET", None)
             if configured:

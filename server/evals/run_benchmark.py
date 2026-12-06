@@ -419,7 +419,6 @@ async def run_single_question(
         current_user=current_user,
         response_style="normal",
         model_type=model_type,
-        db=db,
     ):
         if isinstance(chunk, dict):
             if chunk.get("type") == "content":

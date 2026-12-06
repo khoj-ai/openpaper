@@ -5,7 +5,6 @@ This client connects to the Celery broker to submit PDF processing tasks
 to the separate jobs service worker, and uses the HTTP API to check task status.
 """
 
-import asyncio
 import logging
 import time
 from io import BytesIO
@@ -295,7 +294,7 @@ class JobsClient:
                 "error": f"Unexpected error cancelling task: {str(e)}",
             }
 
-    async def submit_pdf_processing_job_with_upload(
+    def submit_pdf_processing_job_with_upload(
         self,
         pdf_bytes: bytes,
         paper_upload_job: PaperUploadJob,
@@ -348,7 +347,7 @@ class JobsClient:
 
             # Start timer for S3 upload
             upload_start_time = time.time()
-            s3_object_key, file_url = await s3_service.upload_file(file_obj, filename)
+            s3_object_key, file_url = s3_service.upload_file(file_obj, filename)
             upload_end_time = time.time()
             upload_duration = upload_end_time - upload_start_time
 
@@ -406,9 +405,7 @@ class JobsClient:
             db_committed = True
 
             # Submit processing job with S3 object key
-            task_id = await asyncio.to_thread(
-                self.submit_pdf_processing_job, s3_object_key, job_id
-            )
+            task_id = self.submit_pdf_processing_job(s3_object_key, job_id)
 
             return task_id
 

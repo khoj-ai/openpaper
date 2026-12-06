@@ -76,7 +76,7 @@ def refuse_upload_into_project(
 
 
 @paper_upload_router.get("/status/{job_id}")
-async def get_upload_status(
+def get_upload_status(
     job_id: str,
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
@@ -157,7 +157,7 @@ async def get_upload_status(
 
 
 @paper_upload_router.post("/from-url/")
-async def upload_pdf_from_url(
+def upload_pdf_from_url(
     request: UploadFromUrlSchema,
     background_tasks: BackgroundTasks,
     current_user: CurrentUser = Depends(get_required_user),
@@ -172,7 +172,7 @@ async def upload_pdf_from_url(
         return refusal
 
     # Check subscription limits before proceeding
-    err_message = await check_subscription_limits(current_user, db, project_id)
+    err_message = check_subscription_limits(current_user, db, project_id)
     if err_message:
         return JSONResponse(
             status_code=403,
@@ -184,7 +184,7 @@ async def upload_pdf_from_url(
 
     # Validate the URL and fetch PDF content
     url = str(request.url)
-    is_valid, pdf_bytes, error_message = await validate_url_and_fetch_pdf(url)
+    is_valid, pdf_bytes, error_message = validate_url_and_fetch_pdf(url)
     if not is_valid:
         return JSONResponse(status_code=400, content={"message": error_message})
 
@@ -229,7 +229,7 @@ async def upload_pdf_from_url(
 
 
 @paper_upload_router.post("/")
-async def upload_pdf(
+def upload_pdf(
     request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
@@ -245,7 +245,7 @@ async def upload_pdf(
         return refusal
 
     # Check subscription limits before proceeding
-    err_message = await check_subscription_limits(current_user, db, project_id)
+    err_message = check_subscription_limits(current_user, db, project_id)
     if err_message:
         return JSONResponse(
             status_code=403,
@@ -257,7 +257,7 @@ async def upload_pdf(
 
     # Read the file contents BEFORE adding to background task. We need this because the UploadFile object becomes inaccessible after the request is processed.
     try:
-        file_contents = await file.read()
+        file_contents = file.file.read()
         filename = file.filename
     except Exception as e:
         logger.error(f"Error reading uploaded file: {str(e)}", exc_info=True)
@@ -266,7 +266,7 @@ async def upload_pdf(
         )
 
     # Validate PDF content
-    is_valid, error_message = await validate_pdf_content(file_contents, source="upload")
+    is_valid, error_message = validate_pdf_content(file_contents, source="upload")
     if not is_valid:
         return JSONResponse(status_code=400, content={"message": error_message})
 
@@ -307,7 +307,7 @@ async def upload_pdf(
     )
 
 
-async def check_subscription_limits(
+def check_subscription_limits(
     current_user: CurrentUser,
     db: Session,
     project_id: Optional[UUID] = None,
@@ -338,7 +338,7 @@ async def check_subscription_limits(
     return None
 
 
-async def upload_raw_file_microservice(
+def upload_raw_file_microservice(
     file_contents: bytes,
     filename: str,
     paper_upload_job: PaperUploadJob,
@@ -358,7 +358,7 @@ async def upload_raw_file_microservice(
 
     try:
         # Submit to microservice
-        task_id = await jobs_client.submit_pdf_processing_job_with_upload(
+        task_id = jobs_client.submit_pdf_processing_job_with_upload(
             pdf_bytes=file_contents,
             paper_upload_job=paper_upload_job,
             db=db,

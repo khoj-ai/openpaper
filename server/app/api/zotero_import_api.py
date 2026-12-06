@@ -57,7 +57,7 @@ def zotero_library(
 
 
 @zotero_router.post("/import", response_model=ZoteroImportResponse)
-async def zotero_import(
+def zotero_import(
     request: ZoteroImportRequest,
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
@@ -78,7 +78,7 @@ async def zotero_import(
         )
 
     try:
-        result = await import_batch(db, user=current_user, item_keys=request.item_keys)
+        result = import_batch(db, user=current_user, item_keys=request.item_keys)
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -108,7 +108,7 @@ async def zotero_import(
 
 
 @zotero_router.post("/sync", response_model=ZoteroSyncResponse)
-async def zotero_sync(
+def zotero_sync(
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):
@@ -121,7 +121,7 @@ async def zotero_sync(
         )
 
     try:
-        result = await sync_batch(db, user=current_user, limit=50)
+        result = sync_batch(db, user=current_user, limit=50)
     except Exception as e:
         logger.error("Zotero manual sync failed: %s", e, exc_info=True)
         raise HTTPException(
@@ -166,7 +166,7 @@ def _zotero_import_status_items(
 
 
 @zotero_router.get("/import/status", response_model=ZoteroImportStatusListResponse)
-async def zotero_import_status_list(
+def zotero_import_status_list(
     item_keys: Optional[List[str]] = Query(None),
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),

@@ -51,7 +51,7 @@ class ImportTestCase(ZoteroTestCase):
 
 
 class TestImport(ImportTestCase):
-    async def test_an_item_becomes_a_paper_with_zoteros_metadata(self) -> None:
+    def test_an_item_becomes_a_paper_with_zoteros_metadata(self) -> None:
         user = self.connected_user()
         file = pdf()
         attachment = self.zotero.add(
@@ -65,7 +65,7 @@ class TestImport(ImportTestCase):
             annotations=(highlight("ANN1", QUOTE),),
         )
 
-        result = await import_batch(self.db, user=user, item_keys=["ITEM1"])
+        result = import_batch(self.db, user=user, item_keys=["ITEM1"])
 
         self.assertEqual((result["imported_count"], result["errors"]), (1, []))
         (paper,) = self.papers(user)
@@ -101,7 +101,7 @@ class TestImport(ImportTestCase):
             task["webhook_url"].endswith(f"/paper-processing/{record.upload_job_id}")
         )
 
-    async def test_the_workers_result_brings_in_the_items_annotations(self) -> None:
+    def test_the_workers_result_brings_in_the_items_annotations(self) -> None:
         user = self.connected_user()
         self.zotero.add(
             article("ITEM1"),
@@ -116,7 +116,7 @@ class TestImport(ImportTestCase):
                 highlight("ANN2", "", annotationType="ink"),
             ),
         )
-        await import_batch(self.db, user=user, item_keys=["ITEM1"])
+        import_batch(self.db, user=user, item_keys=["ITEM1"])
         (paper,) = self.papers(user)
         # The worker's text of the PDF, as the processing webhook saves it.
         paper.raw_content = PAGE_TEXT
@@ -157,13 +157,13 @@ class TestImport(ImportTestCase):
             self.record(user, "ITEM1").status, ZoteroImportStatus.COMPLETED
         )
 
-    async def test_an_item_without_a_pdf_is_imported_from_its_url(self) -> None:
+    def test_an_item_without_a_pdf_is_imported_from_its_url(self) -> None:
         user = self.connected_user()
         url = "https://arxiv.org/pdf/1706.03762"
         self.zotero.add(article("ITEM1", url=url), attached=False)
         self.zotero.web[url] = pdf()
 
-        result = await import_batch(self.db, user=user, item_keys=["ITEM1"])
+        result = import_batch(self.db, user=user, item_keys=["ITEM1"])
 
         self.assertEqual((result["imported_count"], result["imported_via_url"]), (1, 1))
         (paper,) = self.papers(user)
@@ -184,7 +184,7 @@ class TestImport(ImportTestCase):
             self.record(user, "ITEM1").status, ZoteroImportStatus.COMPLETED
         )
 
-    async def test_an_item_whose_pdf_cannot_be_fetched_says_what_to_do(self) -> None:
+    def test_an_item_whose_pdf_cannot_be_fetched_says_what_to_do(self) -> None:
         user = self.connected_user()
         # Zotero lists a stored copy, but the file never reached its storage.
         self.zotero.add(article("UNSTORED", title="A"))
@@ -193,7 +193,7 @@ class TestImport(ImportTestCase):
         self.zotero.add(article("REFUSED", title="D"), file=pdf())
         self.zotero.failing["REFUSED-PDF"] = 403
 
-        result = await import_batch(
+        result = import_batch(
             self.db, user=user, item_keys=["UNSTORED", "LINKED", "BARE", "REFUSED"]
         )
 
@@ -210,12 +210,12 @@ class TestImport(ImportTestCase):
             (ZoteroImportStatus.FAILED, FILE_NOT_STORED_MESSAGE),
         )
 
-    async def test_a_paper_that_cannot_reach_the_worker_is_not_kept(self) -> None:
+    def test_a_paper_that_cannot_reach_the_worker_is_not_kept(self) -> None:
         user = self.connected_user()
         self.zotero.add(article("ITEM1"), file=pdf())
         self.send_task.side_effect = ConnectionRefusedError("broker is down")
 
-        result = await import_batch(self.db, user=user, item_keys=["ITEM1"])
+        result = import_batch(self.db, user=user, item_keys=["ITEM1"])
 
         self.assertEqual(
             (result["imported_count"], len(result["errors"])), (0, 1), result
@@ -226,7 +226,7 @@ class TestImport(ImportTestCase):
 
 
 class TestImportOnce(ImportTestCase):
-    async def test_an_item_whose_doi_the_user_has_is_linked_to_that_paper(self) -> None:
+    def test_an_item_whose_doi_the_user_has_is_linked_to_that_paper(self) -> None:
         user, stranger = self.connected_user(), self.connected_user()
         # The same DOI, however each side writes it.
         mine = self.paper(user, doi="https://doi.org/10.1234/ATTENTION")
@@ -241,7 +241,7 @@ class TestImportOnce(ImportTestCase):
             article("ITEM2", title="Their paper", DOI="10.5555/theirs"), file=pdf()
         )
 
-        result = await import_batch(self.db, user=user, item_keys=["ITEM1", "ITEM2"])
+        result = import_batch(self.db, user=user, item_keys=["ITEM1", "ITEM2"])
 
         self.assertEqual(
             (result["imported_count"], result["skipped_already_imported"]), (1, 1)
@@ -259,7 +259,7 @@ class TestImportOnce(ImportTestCase):
             [h.zotero_annotation_key for h in self.highlights(mine)], ["ANN1"]
         )
 
-    async def test_two_items_for_one_doi_in_a_batch_become_one_paper(self) -> None:
+    def test_two_items_for_one_doi_in_a_batch_become_one_paper(self) -> None:
         user = self.connected_user()
         for key in ("ITEM1", "ITEM2"):
             self.zotero.add(
@@ -268,7 +268,7 @@ class TestImportOnce(ImportTestCase):
                 annotations=(highlight(f"{key}-ANN", QUOTE),),
             )
 
-        result = await import_batch(self.db, user=user, item_keys=["ITEM1", "ITEM2"])
+        result = import_batch(self.db, user=user, item_keys=["ITEM1", "ITEM2"])
 
         self.assertEqual(
             (result["imported_count"], result["skipped_already_imported"]), (1, 1)
@@ -284,33 +284,33 @@ class TestImportOnce(ImportTestCase):
         paper.raw_content = PAGE_TEXT
         paper.page_offset_map = {"1": [0, len(PAGE_TEXT)]}
         self.db.commit()
-        await sync_batch(self.db, user=user)
+        sync_batch(self.db, user=user)
 
         self.assertEqual(
             [h.zotero_annotation_key for h in self.highlights(paper)], ["ITEM2-ANN"]
         )
 
-    async def test_items_sharing_only_a_title_are_both_imported(self) -> None:
+    def test_items_sharing_only_a_title_are_both_imported(self) -> None:
         # A title is not an identity: a preprint and its published version, or
         # two papers that happen to share one, are different papers.
         user = self.connected_user()
         for key in ("ITEM1", "ITEM2"):
             self.zotero.add(article(key), file=pdf())
 
-        result = await import_batch(self.db, user=user, item_keys=["ITEM1", "ITEM2"])
+        result = import_batch(self.db, user=user, item_keys=["ITEM1", "ITEM2"])
 
         self.assertEqual(
             (result["imported_count"], result["skipped_already_imported"]), (2, 0)
         )
         self.assertEqual(len(self.papers(user)), 2)
 
-    async def test_an_imported_item_is_skipped_while_its_paper_exists(self) -> None:
+    def test_an_imported_item_is_skipped_while_its_paper_exists(self) -> None:
         user = self.connected_user()
         paper = self.paper(user)
         self.imported(user, "ITEM1", paper)
         self.zotero.add(article("ITEM1"), file=pdf())
 
-        again = await import_batch(self.db, user=user, item_keys=["ITEM1"])
+        again = import_batch(self.db, user=user, item_keys=["ITEM1"])
 
         self.assertEqual(
             (again["imported_count"], again["skipped_already_imported"]), (0, 1)
@@ -321,7 +321,7 @@ class TestImportOnce(ImportTestCase):
         self.db.delete(paper)
         self.db.commit()
 
-        after = await import_batch(self.db, user=user, item_keys=["ITEM1"])
+        after = import_batch(self.db, user=user, item_keys=["ITEM1"])
 
         self.assertEqual(after["imported_count"], 1)
         (imported,) = self.papers(user)
@@ -338,7 +338,7 @@ class TestPaperLimit(ImportTestCase):
             self.zotero.add(article(key, title=f"Paper {key}"), file=pdf())
         return list(keys)
 
-    async def test_an_import_stops_at_the_papers_left_on_the_plan(self) -> None:
+    def test_an_import_stops_at_the_papers_left_on_the_plan(self) -> None:
         basic = self.connected_user()
         researcher = self.connected_user(SubscriptionPlan.RESEARCHER)
         for user in (basic, researcher):
@@ -346,18 +346,18 @@ class TestPaperLimit(ImportTestCase):
                 self.paper(user)
         keys = self.library("ITEM1", "ITEM2")
 
-        capped = await import_batch(self.db, user=basic, item_keys=keys)
-        roomy = await import_batch(self.db, user=researcher, item_keys=keys)
+        capped = import_batch(self.db, user=basic, item_keys=keys)
+        roomy = import_batch(self.db, user=researcher, item_keys=keys)
 
         self.assertEqual((capped["imported_count"], roomy["imported_count"]), (1, 2))
 
-    async def test_nothing_is_imported_at_the_limit(self) -> None:
+    def test_nothing_is_imported_at_the_limit(self) -> None:
         user = self.connected_user()
         for _ in range(10):
             self.paper(user)
         keys = self.library("ITEM1", "ITEM2")
 
-        result = await import_batch(self.db, user=user, item_keys=keys)
+        result = import_batch(self.db, user=user, item_keys=keys)
 
         self.assertEqual(result["imported_count"], 0)
         self.assertEqual([e["zotero_item_key"] for e in result["errors"]], keys)
@@ -368,7 +368,7 @@ class TestPaperLimit(ImportTestCase):
 class TestAutoImport(ImportTestCase):
     """Papers added to Zotero after a user's first import follow on their own."""
 
-    async def test_only_items_added_since_the_last_import_are_brought_in(self) -> None:
+    def test_only_items_added_since_the_last_import_are_brought_in(self) -> None:
         user = self.connected_user(SubscriptionPlan.RESEARCHER)
         self.imported(user, "FIRST", self.paper(user))
         soon = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -381,7 +381,7 @@ class TestAutoImport(ImportTestCase):
             file=pdf(),
         )
 
-        result = await auto_import_new_papers(self.db, user=user)
+        result = auto_import_new_papers(self.db, user=user)
 
         self.assertEqual(result["auto_imported_count"], 1)
         self.assertEqual(
@@ -389,11 +389,11 @@ class TestAutoImport(ImportTestCase):
             {"Attention Is All You Need", "Just added"},
         )
 
-    async def test_nothing_follows_until_the_user_has_imported_something(self) -> None:
+    def test_nothing_follows_until_the_user_has_imported_something(self) -> None:
         user = self.connected_user(SubscriptionPlan.RESEARCHER)
         self.zotero.add(article("ITEM1"), file=pdf())
 
-        result = await auto_import_new_papers(self.db, user=user)
+        result = auto_import_new_papers(self.db, user=user)
 
         self.assertEqual(result["auto_imported_count"], 0)
         self.assertEqual(self.papers(user), [])

@@ -114,7 +114,7 @@ def propose_data_table_schema(
 
 
 @projects_data_table_router.post("")
-async def create_data_table(
+def create_data_table(
     request: CreateDataTableRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -284,7 +284,7 @@ async def create_data_table(
 
 
 @projects_data_table_router.get("/jobs/{project_id}")
-async def list_data_table_jobs(
+def list_data_table_jobs(
     project_id: str,
     all: bool = False,
     db: Session = Depends(get_db),
@@ -370,7 +370,7 @@ async def list_data_table_jobs(
 
 
 @projects_data_table_router.get("/{job_id}")
-async def get_data_table_job_status(
+def get_data_table_job_status(
     job_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -467,7 +467,7 @@ async def get_data_table_job_status(
 
 
 @projects_data_table_router.get("/results/{result_id}")
-async def get_data_table_job_results(
+def get_data_table_job_results(
     result_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

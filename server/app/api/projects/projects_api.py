@@ -33,7 +33,7 @@ class UpdateProjectRequest(BaseModel):
 
 
 @projects_router.post("")
-async def create_project(
+def create_project(
     request: CreateProjectRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -78,7 +78,7 @@ async def create_project(
 
 
 @projects_router.get("")
-async def get_projects(
+def get_projects(
     db: Session = Depends(get_db),
     detailed: bool = False,
     limit: int | None = None,
@@ -110,7 +110,7 @@ async def get_projects(
 
 
 @projects_router.get("/{project_id}")
-async def get_project(
+def get_project(
     project_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -143,7 +143,7 @@ async def get_project(
 
 
 @projects_router.patch("/{project_id}")
-async def update_project(
+def update_project(
     project_id: str,
     request: UpdateProjectRequest,
     db: Session = Depends(get_db),
@@ -178,7 +178,7 @@ async def update_project(
 
 
 @projects_router.delete("/{project_id}")
-async def delete_project(
+def delete_project(
     project_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -222,7 +222,7 @@ class ChangeRoleRequest(BaseModel):
 
 
 @projects_router.post("/{project_id}/collaborators/change")
-async def change_project_collaborator_role(
+def change_project_collaborator_role(
     request: ChangeRoleRequest,
     project_id: str,
     db: Session = Depends(get_db),
@@ -274,7 +274,7 @@ async def change_project_collaborator_role(
 
 
 @projects_router.get("/{project_id}/collaborators")
-async def get_project_collaborators(
+def get_project_collaborators(
     project_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -309,7 +309,7 @@ async def get_project_collaborators(
 
 
 @projects_router.delete("/{project_id}/collaborators/self")
-async def remove_self_from_project(
+def remove_self_from_project(
     project_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -349,7 +349,7 @@ async def remove_self_from_project(
 
 
 @projects_router.delete("/{project_id}/collaborators/{role_id}")
-async def remove_project_collaborator(
+def remove_project_collaborator(
     project_id: str,
     role_id: str,
     db: Session = Depends(get_db),

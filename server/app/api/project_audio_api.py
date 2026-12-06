@@ -32,7 +32,7 @@ project_audio_router = APIRouter()
 
 
 @project_audio_router.post("/{project_id}")
-async def create_project_audio_overview(
+def create_project_audio_overview(
     request: Request,
     project_id: str,
     audio_request: AudioOverviewCreateRequest,
@@ -130,7 +130,7 @@ async def create_project_audio_overview(
 
 
 @project_audio_router.get("/{id}")
-async def get_project_audio_overviews(
+def get_project_audio_overviews(
     request: Request,
     id: str,
     db: Session = Depends(get_db),
@@ -160,7 +160,7 @@ async def get_project_audio_overviews(
 
 
 @project_audio_router.get("/jobs/{project_id}")
-async def get_audio_overview_jobs_by_project_id(
+def get_audio_overview_jobs_by_project_id(
     request: Request,
     project_id: str,
     all: bool = False,
@@ -202,7 +202,7 @@ async def get_audio_overview_jobs_by_project_id(
 
 
 @project_audio_router.get("/file/{project_id}/{audio_overview_id}")
-async def get_audio_overview_by_id(
+def get_audio_overview_by_id(
     request: Request,
     project_id: str,
     audio_overview_id: str,

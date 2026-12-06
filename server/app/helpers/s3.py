@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import os
 import uuid
@@ -111,7 +110,7 @@ class S3Service:
             logger.error(f"File not found: {file_path}")
             raise ValueError(f"File not found: {file_path}")
 
-    async def upload_file(self, file: BytesIO, filename: str) -> tuple[str, str]:
+    def upload_file(self, file: BytesIO, filename: str) -> tuple[str, str]:
         """
         Upload a BytesIO file to S3 using streaming
 
@@ -129,8 +128,7 @@ class S3Service:
             object_key = f"{UPLOAD_DIR}/{uuid.uuid4()}-{original_filename}"
 
             # Stream upload directly from BytesIO object
-            await asyncio.to_thread(
-                self.s3_client.upload_fileobj,
+            self.s3_client.upload_fileobj(
                 file,  # BytesIO object
                 self.bucket_name,
                 object_key,

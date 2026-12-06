@@ -8,7 +8,6 @@ services and their queries run for real against the database.
 
 import io
 import json
-import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -187,7 +186,7 @@ class FakeS3:
         return {"Body": io.BytesIO(self.objects[Key])}
 
 
-class ZoteroTestCase(DatabaseTestCase, unittest.IsolatedAsyncioTestCase):
+class ZoteroTestCase(DatabaseTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.zotero = FakeZotero()

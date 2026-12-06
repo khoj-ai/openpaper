@@ -63,7 +63,7 @@ class UpdatePaperFieldsSchema(BaseModel):
 
 
 @paper_router.get("/all")
-async def get_paper_ids(
+def get_paper_ids(
     db: Session = Depends(get_db),
     detailed: bool = False,
     current_user: CurrentUser = Depends(get_required_user),
@@ -105,7 +105,7 @@ async def get_paper_ids(
 
 
 @paper_router.get("/active")
-async def get_active_paper_ids(
+def get_active_paper_ids(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -143,7 +143,7 @@ async def get_active_paper_ids(
 
 
 @paper_router.get("/pending-jobs")
-async def get_user_pending_jobs(
+def get_user_pending_jobs(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -184,7 +184,7 @@ async def get_user_pending_jobs(
 
 
 @paper_router.get("/{id}/file-url")
-async def get_paper_file_url(
+def get_paper_file_url(
     id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -213,7 +213,7 @@ async def get_paper_file_url(
 
 
 @paper_router.get("/note")
-async def get_paper_note(
+def get_paper_note(
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -241,7 +241,7 @@ async def get_paper_note(
 
 
 @paper_router.post("/note")
-async def create_paper_note(
+def create_paper_note(
     paper_id: str,
     request: CreatePaperNoteSchema,
     db: Session = Depends(get_db),
@@ -285,7 +285,7 @@ async def create_paper_note(
 
 
 @paper_router.post("/status")
-async def set_paper_status(
+def set_paper_status(
     paper_id: str,
     status: PaperStatus,
     db: Session = Depends(get_db),
@@ -323,7 +323,7 @@ async def set_paper_status(
 
 
 @paper_router.patch("")
-async def update_paper_fields(
+def update_paper_fields(
     paper_id: str,
     request: UpdatePaperFieldsSchema,
     db: Session = Depends(get_db),
@@ -364,7 +364,7 @@ async def update_paper_fields(
 
 
 @paper_router.get("/relevant")
-async def get_relevant_papers(
+def get_relevant_papers(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -399,7 +399,7 @@ async def get_relevant_papers(
 
 
 @paper_router.put("/note")
-async def update_paper_note(
+def update_paper_note(
     paper_id: str,
     request: UpdatePaperNoteSchema,
     db: Session = Depends(get_db),
@@ -560,7 +560,7 @@ def get_pdf(
 
 
 @paper_router.post("/share")
-async def share_pdf(
+def share_pdf(
     request: Request,
     id: str,
     db: Session = Depends(get_db),
@@ -598,7 +598,7 @@ async def share_pdf(
 
 
 @paper_router.post("/unshare")
-async def unshare_pdf(
+def unshare_pdf(
     request: Request,
     id: str,
     db: Session = Depends(get_db),
@@ -636,7 +636,7 @@ async def unshare_pdf(
 
 
 @paper_router.get("/share")
-async def get_shared_pdf(
+def get_shared_pdf(
     request: Request,
     id: str,
     db: Session = Depends(get_db),
@@ -699,7 +699,7 @@ async def get_shared_pdf(
 
 
 @paper_router.delete("")
-async def delete_pdf(
+def delete_pdf(
     request: Request,
     id: str,
     db: Session = Depends(get_db),
@@ -759,7 +759,7 @@ class ForkSharedPaperRequest(BaseModel):
 
 
 @paper_router.post("/fork")
-async def fork_shared_paper(
+def fork_shared_paper(
     request: ForkSharedPaperRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

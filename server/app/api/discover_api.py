@@ -1,11 +1,12 @@
 """API routes for the Discover feature."""
 
+import asyncio
 import json
 import logging
 
 from app.auth.dependencies import get_required_user
 from app.database.crud.discover_crud import discover_search_crud
-from app.database.database import get_db
+from app.database.database import get_db, run_in_session
 from app.database.telemetry import track_event
 from app.helpers.discover import run_discover_pipeline
 from app.helpers.subscription_limits import can_user_run_discover_search
@@ -23,7 +24,7 @@ END_DELIMITER = "END_OF_STREAM"
 
 
 @discover_router.post("/search")
-async def discover_search(
+def discover_search(
     request: DiscoverSearchRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -39,6 +40,10 @@ async def discover_search(
             user_id=str(current_user.id),
         )
         raise HTTPException(status_code=429, detail=error_msg)
+
+    # FastAPI closes the request session only once the response is sent, so
+    # return its connection now rather than hold it while the search streams.
+    db.close()
 
     async def response_generator():
         collected_subqueries: list[str] = []
@@ -61,8 +66,9 @@ async def discover_search(
                     collected_results[subquery] = chunk.get("content", [])
                 elif chunk_type == "done":
                     # Persist the search
-                    saved = discover_search_crud.create(
-                        db,
+                    saved = await asyncio.to_thread(
+                        run_in_session,
+                        discover_search_crud.create,
                         question=request.question,
                         subqueries=collected_subqueries,
                         results=collected_results,
@@ -111,7 +117,7 @@ async def discover_search(
 
 
 @discover_router.get("/history")
-async def discover_history(
+def discover_history(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -139,7 +145,7 @@ async def discover_sources():
 
 
 @discover_router.get("/{search_id}")
-async def discover_get(
+def discover_get(
     search_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

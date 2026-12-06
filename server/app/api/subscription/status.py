@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 @router.get("/user-subscription")
-async def get_user_subscription(
+def get_user_subscription(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -148,7 +148,7 @@ async def get_user_subscription(
 
 
 @router.get("/usage")
-async def get_user_usage(
+def get_user_usage(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
