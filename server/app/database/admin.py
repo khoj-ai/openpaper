@@ -1,9 +1,10 @@
+import asyncio
 import logging
 import os
 
 from app.auth.dependencies import SESSION_COOKIE_NAME
 from app.database.crud.user_crud import user as user_crud
-from app.database.database import aget_db, engine
+from app.database.database import SessionLocal, aget_db, engine
 from app.database.models import (
     Annotation,
     Conversation,
@@ -36,6 +37,35 @@ from starlette.responses import RedirectResponse as StarletteRedirect
 logger = logging.getLogger(__name__)
 
 
+def _selected_pks(request: StarletteRequest) -> list[str]:
+    pks = request.query_params.get("pks", "")
+    return [pk.strip() for pk in pks.split(",") if pk.strip()]
+
+
+def _set_blocked(pks: list[str], blocked: bool) -> None:
+    with SessionLocal() as db:
+        for pk in pks:
+            user_obj = db.query(User).get(pk)
+            if user_obj and bool(user_obj.is_blocked) != blocked:
+                user_crud.set_blocked(db, user=user_obj, blocked=blocked)
+        db.commit()
+
+
+def _rerun_data_table_jobs(pks: list[str]) -> None:
+    from app.helpers.data_table_resubmit import resubmit_data_table_job
+
+    with SessionLocal() as db:
+        for pk in pks:
+            job = db.query(DataTableExtractionJob).get(pk)
+            if not job:
+                continue
+            try:
+                resubmit_data_table_job(db, job)
+            except Exception as e:
+                logger.error(f"Admin re-run failed for data table job {pk}: {e}")
+                db.rollback()
+
+
 class UserAdmin(ModelView, model=User):
     column_list = [
         User.id,
@@ -56,15 +86,7 @@ class UserAdmin(ModelView, model=User):
         add_in_list=True,
     )
     async def action_block_users(self, request: StarletteRequest):
-        pks = request.query_params.get("pks", "")
-        pk_list = [pk.strip() for pk in pks.split(",") if pk.strip()]
-
-        async with aget_db() as db:
-            for pk in pk_list:
-                user_obj = db.query(User).get(pk)
-                if user_obj and not user_obj.is_blocked:
-                    user_crud.set_blocked(db, user=user_obj, blocked=True)
-            db.commit()
+        await asyncio.to_thread(_set_blocked, _selected_pks(request), blocked=True)
 
         referer = request.headers.get("referer", "/admin/user/list")
         return StarletteRedirect(referer)
@@ -77,15 +99,7 @@ class UserAdmin(ModelView, model=User):
         add_in_list=True,
     )
     async def action_unblock_users(self, request: StarletteRequest):
-        pks = request.query_params.get("pks", "")
-        pk_list = [pk.strip() for pk in pks.split(",") if pk.strip()]
-
-        async with aget_db() as db:
-            for pk in pk_list:
-                user_obj = db.query(User).get(pk)
-                if user_obj and user_obj.is_blocked:
-                    user_crud.set_blocked(db, user=user_obj, blocked=False)
-            db.commit()
+        await asyncio.to_thread(_set_blocked, _selected_pks(request), blocked=False)
 
         referer = request.headers.get("referer", "/admin/user/list")
         return StarletteRedirect(referer)
@@ -93,7 +107,7 @@ class UserAdmin(ModelView, model=User):
     async def after_model_change(self, data, model, is_created, request):
         """Send notification email when a user is blocked via edit form."""
         if not is_created and getattr(model, "is_blocked", False):
-            user_crud.send_block_notification(model)
+            await asyncio.to_thread(user_crud.send_block_notification, model)
 
 
 class OnboardingAdmin(ModelView, model=Onboarding):
@@ -255,21 +269,7 @@ class DataTableExtractionJobAdmin(ModelView, model=DataTableExtractionJob):
         add_in_list=True,
     )
     async def action_rerun_jobs(self, request: StarletteRequest):
-        from app.helpers.data_table_resubmit import resubmit_data_table_job
-
-        pks = request.query_params.get("pks", "")
-        pk_list = [pk.strip() for pk in pks.split(",") if pk.strip()]
-
-        async with aget_db() as db:
-            for pk in pk_list:
-                job = db.query(DataTableExtractionJob).get(pk)
-                if not job:
-                    continue
-                try:
-                    resubmit_data_table_job(db, job)
-                except Exception as e:
-                    logger.error(f"Admin re-run failed for data table job {pk}: {e}")
-                    db.rollback()
+        await asyncio.to_thread(_rerun_data_table_jobs, _selected_pks(request))
 
         referer = request.headers.get(
             "referer", "/admin/data-table-extraction-job/list"
