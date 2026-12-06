@@ -1117,7 +1117,7 @@ def trigger_zotero_sync_all(
     }
 
 
-async def _run_zotero_sync_all(user_ids: list[uuid.UUID]) -> None:
+def _run_zotero_sync_all(user_ids: list[uuid.UUID]) -> None:
     """Sync each due user's Zotero library, logging per-user failures.
 
     Runs after the triggering request has returned, so it needs its own DB
@@ -1155,7 +1155,7 @@ async def _run_zotero_sync_all(user_ids: list[uuid.UUID]) -> None:
                 continue
 
             try:
-                result = await sync_batch(db, user=user, limit=50)
+                result = sync_batch(db, user=user, limit=50)
                 results.append({"user_id": str(user_id), **result})
                 if result.get("new_annotations_count", 0) > 0:
                     track_event(
@@ -1171,7 +1171,7 @@ async def _run_zotero_sync_all(user_ids: list[uuid.UUID]) -> None:
                 # shouldn't fail the user's sync (which already succeeded above), but
                 # we still log it so the error is visible rather than swallowed.
                 try:
-                    import_result = await auto_import_new_papers(db, user=user)
+                    import_result = auto_import_new_papers(db, user=user)
                     if import_result.get("auto_imported_count", 0) > 0:
                         track_event(
                             "zotero_auto_import_new_papers",

@@ -49,8 +49,8 @@ class SyncTestCase(ZoteroTestCase):
         self.zotero.add(article(key), file=pdf(), annotations=annotations)
         return paper
 
-    async def sync(self, user: CurrentUser) -> dict:
-        response = await zotero_import_api.zotero_sync(current_user=user, db=self.db)
+    def sync(self, user: CurrentUser) -> dict:
+        response = zotero_import_api.zotero_sync(current_user=user, db=self.db)
         return response.model_dump()
 
     def highlights(self, paper: Paper) -> list[Highlight]:
@@ -59,18 +59,18 @@ class SyncTestCase(ZoteroTestCase):
 
 
 class TestAnnotationSync(SyncTestCase):
-    async def test_annotations_made_in_zotero_become_highlights_once(self) -> None:
+    def test_annotations_made_in_zotero_become_highlights_once(self) -> None:
         user = self.connected_user()
         paper = self.linked(
             user, "ITEM1", highlight("ANN1", QUOTE, annotationComment="Key claim.")
         )
 
-        first = await self.sync(user)
-        again = await self.sync(user)
+        first = self.sync(user)
+        again = self.sync(user)
         self.zotero.children["ITEM1-PDF"].append(
             highlight("ANN2", "Attention mechanisms relate positions")
         )
-        later = await self.sync(user)
+        later = self.sync(user)
 
         self.assertEqual(
             [r["new_annotations_count"] for r in (first, again, later)], [1, 0, 1]
@@ -80,7 +80,7 @@ class TestAnnotationSync(SyncTestCase):
         self.assertEqual((made["ANN1"].raw_text, made["ANN1"].page_number), (QUOTE, 1))
         self.assertEqual([a.content for a in made["ANN1"].annotations], ["Key claim."])
 
-    async def test_a_highlight_the_user_already_made_is_not_duplicated(self) -> None:
+    def test_a_highlight_the_user_already_made_is_not_duplicated(self) -> None:
         # The same passage highlighted on both sides is one highlight, which
         # takes the Zotero annotation's key so later syncs leave it alone.
         user = self.connected_user()
@@ -90,13 +90,13 @@ class TestAnnotationSync(SyncTestCase):
         )
         self.db.commit()
 
-        await self.sync(user)
+        self.sync(user)
 
         self.assertEqual(
             [h.zotero_annotation_key for h in self.highlights(paper)], ["ANN1"]
         )
 
-    async def test_a_paper_that_cannot_sync_says_why_and_resumes(self) -> None:
+    def test_a_paper_that_cannot_sync_says_why_and_resumes(self) -> None:
         user = self.connected_user()
         self.linked(user, "FINE", highlight("ANN1", QUOTE))
         for key in ("GONE", "DENIED", "BROKEN"):
@@ -106,7 +106,7 @@ class TestAnnotationSync(SyncTestCase):
         self.zotero.failing["DENIED-PDF"] = 403
         self.zotero.failing["BROKEN-PDF"] = 400
 
-        result = await self.sync(user)
+        result = self.sync(user)
 
         self.assertEqual(
             {e["title"]: e["error"] for e in result["errors"]},
@@ -122,14 +122,14 @@ class TestAnnotationSync(SyncTestCase):
         )
 
         self.zotero.children["GONE-PDF"] = removed
-        restored = await self.sync(user)
+        restored = self.sync(user)
 
         self.assertEqual(
             {e["zotero_item_key"] for e in restored["errors"]}, {"DENIED", "BROKEN"}
         )
         self.assertEqual(restored["synced_papers_count"], 2)
 
-    async def test_only_finished_imports_of_a_pdf_attachment_are_synced(self) -> None:
+    def test_only_finished_imports_of_a_pdf_attachment_are_synced(self) -> None:
         user, stranger = self.connected_user(), self.connected_user()
         self.linked(user, "RECENT", last_synced_at=ago(hours=1))
         self.linked(user, "NEVER")
@@ -146,7 +146,7 @@ class TestAnnotationSync(SyncTestCase):
         self.imported(user, "PAPER-DELETED", None)
         self.linked(stranger, "THEIRS")
 
-        result = await sync_batch(self.db, user=user, limit=50)
+        result = sync_batch(self.db, user=user, limit=50)
 
         # The longest unsynced first, so a library larger than one sync's
         # limit is worked through over successive syncs.
