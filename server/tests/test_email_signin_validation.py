@@ -5,79 +5,93 @@ so an address that cannot receive one, such as a bare "admin", is refused
 ahead of both: no user row, no send.
 """
 
+import secrets
 import unittest
-from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from typing import Any
+from unittest.mock import patch
 
-from app.api.auth_api import auth_router
-from app.database.database import get_db
-from fastapi import FastAPI
+from app.database.models import User
+from app.main import app as server_app
 from fastapi.testclient import TestClient
+from tests.db import DatabaseTestCase
 
 
-class TestEmailSignInValidation(unittest.TestCase):
+class EmailSignInCase(DatabaseTestCase):
+    """The sign-in route and the database are real. Only mail delivery, which
+    leaves the process, and the telemetry upload are faked."""
+
     def setUp(self) -> None:
-        app = FastAPI()
-        app.include_router(auth_router, prefix="/api/auth")
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        self.client = TestClient(app)
-
-        self.user_crud = MagicMock()
-        # Nobody signed up yet, so sign-in takes the create-the-account path.
-        self.user_crud.get_by_email_and_provider.return_value = None
-        self.user_crud.get_by_email.return_value = None
-
-        self.email_client = MagicMock()
-        self.email_client.generate_verification_data.return_value = (
-            "123456",
-            datetime.now(timezone.utc) + timedelta(minutes=10),
+        super().setUp()
+        self.send = self.start_patch(
+            patch("resend.Emails.send", return_value={"id": "fake"})
         )
-        self.email_client.send_verification_code.return_value = True
+        self.start_patch(patch("app.database.telemetry.POSTHOG_API_KEY", None))
+        self.client = TestClient(server_app)
 
-        for target, replacement in (
-            ("user_crud", self.user_crud),
-            ("email_auth_client", self.email_client),
-            ("track_event", MagicMock()),
-            ("check_signup_abuse", MagicMock(return_value=[])),
-        ):
-            patcher = patch(f"app.api.auth_api.{target}", replacement)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+    def start_patch(self, patcher: Any) -> Any:
+        mock = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mock
 
-    def _signin(self, email: str):
-        return self.client.post("/api/auth/email/signin", json={"email": email})
+    def signin(self, email: str) -> dict[str, Any]:
+        response = self.client.post("/api/auth/email/signin", json={"email": email})
+        self.assertEqual(response.status_code, 200)
+        body: dict[str, Any] = response.json()
+        return body
 
+    def new_address(self, label: str = "new") -> str:
+        """An address no account has, removed again when the test ends."""
+        email = f"{label}-{secrets.token_hex(8)}@example.com"
+        self.addCleanup(self._delete_email, email)
+        return email
+
+    def accounts(self, *emails: str) -> list[User]:
+        self.db.expire_all()
+        return self.db.query(User).filter(User.email.in_(emails)).all()
+
+    def codes_sent_to(self, email: str) -> int:
+        return sum(1 for call in self.send.call_args_list if call[0][0]["to"] == email)
+
+    def _delete_email(self, email: str) -> None:
+        self.db.rollback()
+        self.db.query(User).filter_by(email=email).delete()
+        self.db.commit()
+
+
+class TestEmailSignInValidation(EmailSignInCase):
     def test_malformed_addresses_are_rejected_before_any_side_effect(self) -> None:
         # Bare usernames, plus the near-misses a typo produces that the
         # browser's type="email" check lets through.
-        for email in ("admin", "user", "root", "", "   ", "me@gmail", "a@b@c.com"):
+        rejected = ("admin", "user", "root", "", "   ", "me@gmail", "a@b@c.com")
+
+        for email in rejected:
             with self.subTest(email=email):
-                response = self._signin(email)
+                body = self.signin(email)
 
-                self.assertEqual(response.status_code, 200)
-                self.assertFalse(response.json()["success"])
-                self.assertIn("valid email", response.json()["message"])
+                self.assertFalse(body["success"])
+                self.assertIn("valid email", body["message"])
 
-        self.user_crud.create_email_user.assert_not_called()
-        self.email_client.send_verification_code.assert_not_called()
+        self.assertEqual(self.accounts(*rejected, *(e.strip() for e in rejected)), [])
+        self.send.assert_not_called()
 
     def test_valid_address_is_normalized_before_use(self) -> None:
-        response = self._signin("  New.User@Example.COM ")
+        email = self.new_address("new.user")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()["success"])
-        self.assertTrue(response.json()["newly_created"])
+        first = self.signin(f"  {email.upper()} ")
+
+        self.assertTrue(first["success"])
+        self.assertTrue(first["newly_created"])
+        self.assertEqual([user.email for user in self.accounts(email)], [email])
+        self.assertEqual(self.codes_sent_to(email), 1)
 
         # Lookup, creation and delivery all have to agree on one spelling, or
         # a second sign-in with different casing makes a duplicate account.
-        self.assertEqual(
-            self.user_crud.create_email_user.call_args.kwargs["email"],
-            "new.user@example.com",
-        )
-        self.assertEqual(
-            self.email_client.send_verification_code.call_args[0][0],
-            "new.user@example.com",
-        )
+        second = self.signin(email.title())
+
+        self.assertTrue(second["success"])
+        self.assertFalse(second["newly_created"])
+        self.assertEqual(len(self.accounts(email)), 1)
+        self.assertEqual(self.codes_sent_to(email), 2)
 
 
 if __name__ == "__main__":
