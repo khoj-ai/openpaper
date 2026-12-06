@@ -6,7 +6,7 @@ import logging
 
 from app.auth.dependencies import get_required_user
 from app.database.crud.discover_crud import discover_search_crud
-from app.database.database import get_db
+from app.database.database import get_db, run_in_session
 from app.database.telemetry import track_event
 from app.helpers.discover import run_discover_pipeline
 from app.helpers.subscription_limits import can_user_run_discover_search
@@ -41,6 +41,10 @@ def discover_search(
         )
         raise HTTPException(status_code=429, detail=error_msg)
 
+    # FastAPI closes the request session only once the response is sent, so
+    # return its connection now rather than hold it while the search streams.
+    db.close()
+
     async def response_generator():
         collected_subqueries: list[str] = []
         collected_results: dict[str, list] = {}
@@ -63,8 +67,8 @@ def discover_search(
                 elif chunk_type == "done":
                     # Persist the search
                     saved = await asyncio.to_thread(
+                        run_in_session,
                         discover_search_crud.create,
-                        db,
                         question=request.question,
                         subqueries=collected_subqueries,
                         results=collected_results,
