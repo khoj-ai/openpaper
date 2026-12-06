@@ -558,21 +558,32 @@ def email_signin(
         email_signin_crud.delete_stale(db)
         code = email_signin_crud.issue_code(db, email=email)
 
-        if not email_auth_client.send_verification_code(email, code):
+        if code is None:
+            # Throttled. A code that still works lets the user carry on to
+            # entering it, say after stepping back to the email form.
+            if not email_signin_crud.has_live_code(db, email=email):
+                return AuthResponse(
+                    success=False,
+                    message="Too many sign-in codes requested. Please try again later.",
+                )
+            message = "We already sent a code to your email"
+        elif email_auth_client.send_verification_code(email, code):
+            db.commit()
+            message = "Verification code sent to your email"
+            track_event(
+                "email_signin_initiated",
+                user_id=str(db_user.id) if db_user else None,
+            )
+        else:
             db.rollback()
             return AuthResponse(
                 success=False,
                 message="Failed to send verification code. Please try again.",
             )
-        db.commit()
 
-        track_event(
-            "email_signin_initiated",
-            user_id=str(db_user.id) if db_user else None,
-        )
         return AuthResponse(
             success=True,
-            message="Verification code sent to your email",
+            message=message,
             newly_created=db_user is None,
             needs_name=bool(db_user and not db_user.name),
         )

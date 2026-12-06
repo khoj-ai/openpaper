@@ -320,6 +320,14 @@ class EmailSignIn(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     name = Column(String, nullable=True)
 
+    # Throttles, kept on the row so every server worker enforces the same ones.
+    verify_attempts = Column(Integer, nullable=False, server_default="0")
+    sent_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    window_started_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    sends_in_window = Column(Integer, nullable=False, server_default="1")
+
 
 class ZoteroOAuthPending(Base):
     __tablename__ = "zotero_oauth_pending"

@@ -6,15 +6,24 @@ the code mailed to the address comes back, so an address nobody reads never
 becomes a user.
 """
 
+import datetime
 import re
 import secrets
 import unittest
-from typing import Any
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Optional
 from unittest.mock import patch
 
+from app.database.crud.email_signin_crud import (
+    MAX_SENDS_PER_WINDOW,
+    MAX_VERIFY_ATTEMPTS,
+    email_signin_crud,
+)
+from app.database.database import SessionLocal
 from app.database.models import EmailSignIn, User
 from app.main import app as server_app
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 from tests.db import DatabaseTestCase
 
 
@@ -155,6 +164,112 @@ class TestEmailSignIn(EmailSignInCase):
         (account,) = self.accounts(email)
         self.assertEqual(account.id, user.id)
         self.assertTrue(account.is_email_verified)
+
+
+class TestEmailSignInThrottles(EmailSignInCase):
+    def age(self, email: str, **columns: datetime.timedelta) -> None:
+        """Move the pending sign-in's timestamps back, as if time had passed."""
+        self.db.query(EmailSignIn).filter_by(email=email).update(
+            {
+                getattr(EmailSignIn, column): getattr(EmailSignIn, column) - by
+                for column, by in columns.items()
+            }
+        )
+        self.db.commit()
+
+    def test_codes_to_an_address_are_rate_limited(self) -> None:
+        email = self.new_address()
+        a_minute = datetime.timedelta(minutes=1)
+
+        self.signin(email)
+        # Stepping back to the email form within the cooldown carries on to
+        # the code already sent rather than sending another.
+        again = self.signin(email)
+
+        self.assertTrue(again["success"])
+        self.assertEqual(len(self.codes_sent_to(email)), 1)
+
+        for _ in range(MAX_SENDS_PER_WINDOW - 1):
+            self.age(email, sent_at=a_minute)
+            self.assertTrue(self.signin(email)["success"])
+        self.assertEqual(len(self.codes_sent_to(email)), MAX_SENDS_PER_WINDOW)
+
+        self.age(email, sent_at=a_minute, expires_at=datetime.timedelta(hours=1))
+        refused = self.signin(email)
+
+        self.assertFalse(refused["success"])
+        self.assertIn("Too many", refused["message"])
+        self.assertEqual(len(self.codes_sent_to(email)), MAX_SENDS_PER_WINDOW)
+
+        self.age(email, sent_at=a_minute, window_started_at=datetime.timedelta(hours=1))
+
+        self.assertTrue(self.signin(email)["success"])
+        self.assertEqual(len(self.codes_sent_to(email)), MAX_SENDS_PER_WINDOW + 1)
+
+    def test_a_code_that_failed_to_send_does_not_count(self) -> None:
+        email = self.new_address()
+        self.send.side_effect = RuntimeError("mail provider unavailable")
+
+        self.assertFalse(self.signin(email)["success"])
+
+        # A retry straight away sends a code rather than waiting on one that
+        # never arrived.
+        self.send.side_effect = None
+        retry = self.signin(email)
+
+        self.assertTrue(retry["success"])
+        self.assertEqual(len(self.codes_sent_to(email)), 2)
+        failed, sent = self.codes_sent_to(email)
+        self.assertFalse(self.verify(email, failed)["success"])
+        self.assertTrue(self.verify(email, sent)["success"])
+
+    def test_a_code_stops_working_after_too_many_wrong_guesses(self) -> None:
+        email = self.new_address()
+        self.signin(email)
+        (code,) = self.codes_sent_to(email)
+        wrong = _another(code)
+
+        for _ in range(MAX_VERIFY_ATTEMPTS):
+            self.assertFalse(self.verify(email, wrong)["success"])
+
+        self.assertFalse(self.verify(email, code)["success"])
+        self.assertEqual(self.accounts(email), [])
+
+        self.age(email, sent_at=datetime.timedelta(minutes=1))
+        self.signin(email)
+
+        self.assertTrue(self.verify(email, self.codes_sent_to(email)[-1])["success"])
+
+    def test_concurrent_requests_are_counted_exactly(self) -> None:
+        """Requests for one address spread over workers share the limits."""
+        email = self.new_address()
+
+        def concurrently(call: Any) -> list[Any]:
+            def run(_: int) -> Any:
+                db = SessionLocal()
+                try:
+                    return call(db)
+                finally:
+                    db.close()
+
+            with ThreadPoolExecutor(max_workers=10) as pool:
+                return list(pool.map(run, range(10)))
+
+        def issue(db: Session) -> Optional[str]:
+            code = email_signin_crud.issue_code(db, email=email)
+            db.commit()  # as the route does once the code is sent
+            return code
+
+        codes = concurrently(issue)
+        (code,) = [code for code in codes if code]
+        wrong = _another(code)
+
+        concurrently(lambda db: email_signin_crud.redeem(db, email=email, code=wrong))
+        self.db.expire_all()
+        signin = self.db.query(EmailSignIn).filter_by(email=email).one()
+
+        self.assertEqual(signin.verify_attempts, MAX_VERIFY_ATTEMPTS)
+        self.assertIsNone(email_signin_crud.redeem(self.db, email=email, code=code))
 
 
 if __name__ == "__main__":
