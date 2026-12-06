@@ -9,7 +9,7 @@ from app.database.crud.message_crud import message_crud
 from app.database.crud.paper_crud import paper_crud
 from app.database.crud.projects.project_crud import project_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
-from app.database.database import get_db
+from app.database.database import get_db, run_in_session
 from app.database.models import Paper
 from app.llm.citation_handler import AnswerStream, CitationHandler
 from app.llm.evidence_operations import (
@@ -61,7 +61,6 @@ class MultiPaperOperations(EvidenceOperations):
         mentioned_highlights: Optional[List[dict]] = None,
         project_title: Optional[str] = None,
         is_mention_scoped: bool = False,
-        db: Session = Depends(get_db),
     ) -> AsyncGenerator[Union[str, dict], None]:
         """
         Chat with everything in the user's knowledge base using the specified model
@@ -77,12 +76,10 @@ class MultiPaperOperations(EvidenceOperations):
             else None
         )
 
-        casted_conversation_id = uuid.UUID(conversation_id)
-
         conversation_history = await asyncio.to_thread(
+            run_in_session,
             message_crud.get_conversation_messages,
-            db,
-            conversation_id=casted_conversation_id,
+            conversation_id=uuid.UUID(conversation_id),
             current_user=current_user,
             page_size=MULTI_PAPER_HISTORY_MESSAGES,
         )
@@ -299,7 +296,6 @@ class MultiPaperOperations(EvidenceOperations):
             question=f"{summary_request}",
             current_user=current_user,
             project_id=project_id,
-            db=db,
         ):
             if result.get("type") == "evidence_gathered":
                 evidence_collection = result.get("content")

@@ -254,11 +254,14 @@ class MultiPaperChatRequest(BaseModel):
     include_usage: bool = False
 
 
+MentionScope = tuple[Optional[List[str]], Optional[List[dict]], Optional[List[dict]]]
+
+
 def _resolve_mention_scope(
     db: Session,
     current_user: CurrentUser,
     request: "MultiPaperChatRequest",
-) -> tuple[Optional[List[str]], Optional[List[dict]], Optional[List[dict]]]:
+) -> MentionScope:
     """Resolve @-mentions into (scoped_paper_ids, scope_snapshot, highlights).
 
     - scoped_paper_ids: the flat, user-scoped set of paper ids the search is
@@ -411,7 +414,7 @@ def _load_multipaper_conversation(
 
 
 @message_router.post("/chat/everything")
-async def chat_message_multipaper(
+def chat_message_multipaper(
     request: MultiPaperChatRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
@@ -423,6 +426,9 @@ async def chat_message_multipaper(
     This searches over the entire corpus of papers and returns a response based on the user's query.
     The response includes both the content and any relevant evidence gathered.
     """
+    # FastAPI closes the request session only once the response is sent, so
+    # return its connection now rather than hold it while the answer streams.
+    db.close()
     try:
 
         async def response_generator():
@@ -436,11 +442,21 @@ async def chat_message_multipaper(
                 evidence_container = {"evidence": None}
                 evidence_collection: Optional[EvidenceCollection] = None
 
-                project, conversation = await asyncio.to_thread(
-                    _load_multipaper_conversation, db, current_user, request
+                def load_turn(
+                    db: Session,
+                ) -> tuple[Optional[Project], Conversation, MentionScope]:
+                    project, conversation = _load_multipaper_conversation(
+                        db, current_user, request
+                    )
+                    return (
+                        project,
+                        conversation,
+                        _resolve_mention_scope(db, current_user, request),
+                    )
+
+                project, conversation, mention_scope = await asyncio.to_thread(
+                    run_in_session, load_turn
                 )
-                # Read while loaded: a commit later in the turn expires them,
-                # and reading them then would query from the event loop.
                 conversable_type = conversation.conversable_type
                 project_title = str(project.title) if project else None
 
@@ -448,20 +464,13 @@ async def chat_message_multipaper(
                 # into a flat set of in-scope paper ids (None == no scoping), a
                 # denormalized snapshot to persist on the user message, and the
                 # highlight passages to inject into the answer.
-                (
-                    scoped_paper_ids,
-                    scope_snapshot,
-                    mentioned_highlights,
-                ) = await asyncio.to_thread(
-                    _resolve_mention_scope, db, current_user, request
-                )
+                scoped_paper_ids, scope_snapshot, mentioned_highlights = mention_scope
 
                 async for chunk in operations.gather_evidence(
                     conversation_id=request.conversation_id,
                     question=request.user_query,
                     current_user=current_user,
                     user_references=request.user_references,
-                    db=db,
                     project_id=request.project_id,
                     restrict_to_paper_ids=scoped_paper_ids,
                 ):
@@ -503,14 +512,16 @@ async def chat_message_multipaper(
 
                 if request.project_id:
                     all_papers = await asyncio.to_thread(
+                        run_in_session,
                         project_paper_crud.get_all_papers_by_project_id,
-                        db,
                         project_id=uuid.UUID(request.project_id),
                         user=current_user,
                     )
                 else:
                     all_papers = await asyncio.to_thread(
-                        paper_crud.get_all_available_papers, db, user=current_user
+                        run_in_session,
+                        paper_crud.get_all_available_papers,
+                        user=current_user,
                     )
                 if scoped_paper_ids is not None:
                     allowed_ids = set(scoped_paper_ids)
@@ -541,7 +552,6 @@ async def chat_message_multipaper(
                     mentioned_highlights=mentioned_highlights,
                     project_title=project_title,
                     is_mention_scoped=scoped_paper_ids is not None,
-                    db=db,
                 )
                 async for stream_chunk in _stream_chat_chunks(
                     chunk_generator=chat_generator,
@@ -624,7 +634,7 @@ async def chat_message_multipaper(
                     else None
                 )
 
-                def save_turn() -> None:
+                def save_turn(db: Session) -> None:
                     # Save user message, with the @-mention scope snapshot attached.
                     message_crud.create(
                         db,
@@ -696,14 +706,13 @@ async def chat_message_multipaper(
                                 user=current_user,
                             )
 
-                await asyncio.to_thread(save_turn)
+                await asyncio.to_thread(run_in_session, save_turn)
 
                 # The turn is saved. Renaming is cosmetic and must not turn a
                 # delivered answer into an error for the user.
                 try:
                     await asyncio.to_thread(
                         operations.rename_conversation,
-                        db=db,
                         conversation_id=request.conversation_id,
                         user=current_user,
                     )

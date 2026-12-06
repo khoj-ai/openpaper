@@ -528,22 +528,13 @@ def search_file_matches(paper_id: str, query: str, **context) -> SearchMatches:
     )
 
 
-def paper_tools(
-    current_user: CurrentUser,
-    db: Session,
-    project_id: Optional[str] = None,
-    restrict_to_paper_ids: Optional[List[str]] = None,
-) -> List[AgentTool]:
-    """The tools that read papers, bound to the papers they may read."""
+def paper_tools(**context: Any) -> List[AgentTool]:
+    """The tools that read papers, bound to the papers they may read: the
+    current_user, and the project_id and restrict_to_paper_ids that scope
+    them. A db bound here serves every call; leave it out to pass one with
+    each call."""
     return [
-        AgentTool.bind(
-            declaration,
-            fn,
-            current_user=current_user,
-            db=db,
-            project_id=project_id,
-            restrict_to_paper_ids=restrict_to_paper_ids,
-        )
+        AgentTool.bind(declaration, fn, **context)
         for declaration, fn in (
             (search_all_files_function, search_all_matches),
             (read_abstract_function, read_abstract),

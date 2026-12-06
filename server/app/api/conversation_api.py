@@ -30,13 +30,12 @@ conversation_router = APIRouter()
 @conversation_router.post("/{conversation_id}/rename")
 def rename_conversation(
     conversation_id: str,
-    db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
     """Rename a conversation based on its chat history"""
     try:
         new_name = operations.rename_conversation(
-            db=db, conversation_id=conversation_id, user=current_user
+            conversation_id=conversation_id, user=current_user
         )
         if new_name:
             return JSONResponse(status_code=200, content={"new_title": new_name})
