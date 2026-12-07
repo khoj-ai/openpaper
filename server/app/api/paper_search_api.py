@@ -17,11 +17,14 @@ from app.helpers.paper_search import (
 )
 from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from requests import RequestException
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
+
+# OpenAlex caps basic pagination at 10,000 results (400 pages x 25 per page).
+MAX_OPENALEX_PAGE = 400
 
 # API routes for effectively searching and retrieving papers from external sources
 
@@ -43,7 +46,7 @@ def _lookup_failed(lookup: str, e: Exception) -> HTTPException:
 @paper_search_router.post("/search")
 def search_papers(
     query: str,
-    page: int = 1,
+    page: int = Query(1, ge=1, le=MAX_OPENALEX_PAGE),
     # Accept filter in the body for more complex queries
     filter: Optional[OpenAlexFilter] = None,
     sort: Optional[PaperSort] = None,
@@ -150,7 +153,7 @@ def get_paper_graph(
 @paper_search_router.get("/author")
 def get_author_works(
     author_id: str,
-    page: int = 1,
+    page: int = Query(1, ge=1, le=MAX_OPENALEX_PAGE),
     current_user: CurrentUser = Depends(get_required_user),
 ):
     """
