@@ -493,6 +493,7 @@ class AdminAuthenticationBackend(AuthenticationBackend):
                 user_id=db_user.id,
                 user_agent=user_agent,
                 ip_address=client_host,
+                expires_in_days=1,
             )
 
             # Set the session token in the request session

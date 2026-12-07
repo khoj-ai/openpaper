@@ -81,6 +81,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 _debug = os.getenv("DEBUG", "False").lower() in ("true", "1", "t")
+_enable_admin = os.getenv("ENABLE_ADMIN", "False").lower() in ("true", "1", "t")
 
 app = FastAPI(
     title="Open Paper",
@@ -139,7 +140,8 @@ app.include_router(zotero_router, prefix="/api/zotero")
 app.include_router(organization_billing_router, prefix="/api/organization")
 app.include_router(organization_router, prefix="/api/organization")
 
-setup_admin(app)  # Setup admin interface
+if _enable_admin:
+    setup_admin(app)
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8000"))

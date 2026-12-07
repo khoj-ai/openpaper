@@ -217,8 +217,7 @@ def send_abuse_alert(new_user: User, matches: list[dict]) -> None:
         </table>
 
         <p style="margin-top:16px;color:#666;">
-            You can block this user from the
-            <a href="https://openpaper.ai/admin">admin panel</a>.
+            You can block this user from the admin panel.
         </p>
     </div>
     """

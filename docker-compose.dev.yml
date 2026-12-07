@@ -142,6 +142,7 @@ services:
       ZOTERO_REDIRECT_URI: http://${DEV_HOST:-127.0.0.1}:${SERVER_PORT:-8100}/api/auth/zotero/callback
       LANGFUSE_TRACING_ENVIRONMENT: local-docker
       DEBUG: "True"
+      ENABLE_ADMIN: "True"
       # Autoreload. server/ is bind-mounted, so edits are live in the container
       # immediately — but the uvicorn process keeps whatever it imported at
       # start. Without this, anything exercised through the HTTP API runs stale
