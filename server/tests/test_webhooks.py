@@ -1,11 +1,13 @@
 """What the jobs service's callbacks do to the server's state, with the route
 and the database real.
 
-The worker reports each upload it processed to the paper-processing webhook.
-Celery can deliver a task twice, so the same job may be reported twice, by
-workers that disagree on how it went; and the report may say the worker
-failed, or carry less than a paper needs. Only the jobs service, holding the
-shared internal secret, may call any of these routes.
+The worker reports each upload it processed to the paper-processing webhook,
+and each data table it extracted to the data-table webhook. Celery can deliver
+a task twice, so the same job may be reported twice, by workers that disagree
+on how it went, or after the job has finished; and the report may say the
+worker failed, or carry less than a paper or table needs. A table with nothing
+to extract is reported as soon as it is sent. Only the jobs service, holding
+the shared internal secret, may call any of these routes.
 """
 
 import os
@@ -13,12 +15,17 @@ import re
 import secrets
 import unittest
 import uuid
+from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 from app.api import webhook_api
+from app.auth.dependencies import get_required_user
 from app.database.database import engine
 from app.database.models import (
     Conversation,
+    DataTableExtractionJob,
+    DataTableExtractionResult,
     JobStatus,
     Message,
     Paper,
@@ -30,11 +37,14 @@ from app.database.models import (
 )
 from app.helpers.advisory_locks import AdvisoryLock, AdvisoryLockNamespace
 from app.main import app
+from app.schemas.user import CurrentUser
 from botocore.exceptions import EndpointConnectionError
+from celery import Celery
 from fastapi.testclient import TestClient
 from tests.db import DatabaseTestCase
 
 JOBS_SECRET = "jobs-secret"
+AUTH = {"Authorization": f"Bearer {JOBS_SECRET}"}
 TEXT = "\n".join(f"Accuracy rises with model size in trial {n}." for n in range(1, 9))
 USER_MESSAGE = "This PDF is a scan with no text to read."
 
@@ -45,9 +55,7 @@ class TestPaperProcessingWebhook(DatabaseTestCase):
         secret = patch.dict(os.environ, {"JOBS_INTERNAL_SECRET": JOBS_SECRET})
         secret.start()
         self.addCleanup(secret.stop)
-        self.client = TestClient(
-            app, headers={"Authorization": f"Bearer {JOBS_SECRET}"}
-        )
+        self.client = TestClient(app, headers=AUTH)
         self.user = self.make_user()
         self.upload()
         # Looking the paper up elsewhere needs services these tests are not
@@ -206,6 +214,31 @@ class TestPaperProcessingWebhook(DatabaseTestCase):
             (job.status, job.error_message), (JobStatus.FAILED, USER_MESSAGE)
         )
 
+    def test_a_report_after_the_upload_failed_changes_nothing(self) -> None:
+        self.report("failed", error="ScannedPdfError", user_message=USER_MESSAGE)
+
+        late_success = self.report(result=self.processed())
+        late_failure = self.report("failed", error="worker lost", user_message="?")
+
+        self.assertEqual(
+            (late_success.status_code, late_failure.status_code), (200, 200)
+        )
+        self.assertIsNone(self.paper())
+        job = self.job()
+        self.assertEqual(
+            (job.status, job.error_message), (JobStatus.FAILED, USER_MESSAGE)
+        )
+
+    def test_a_paper_deleted_while_processing_fails_its_upload(self) -> None:
+        self.db.delete(self.paper())
+        self.db.commit()
+
+        response = self.report(result=self.processed())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.paper())
+        self.assertEqual(self.job().status, JobStatus.FAILED)
+
     def test_a_result_missing_what_a_paper_needs_fails_the_upload(self) -> None:
         incomplete = {
             "no text": {"raw_content": ""},
@@ -247,6 +280,137 @@ class TestPaperProcessingWebhook(DatabaseTestCase):
     def _delete_project(self, project_id: uuid.UUID) -> None:
         self.db.rollback()
         self.db.query(ProjectPaper).filter_by(project_id=project_id).delete()
+        self.db.query(ProjectRole).filter_by(project_id=project_id).delete()
+        self.db.query(Project).filter_by(id=project_id).delete()
+        self.db.commit()
+
+
+class TestDataTableProcessingWebhook(DatabaseTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        secret = patch.dict(os.environ, {"JOBS_INTERNAL_SECRET": JOBS_SECRET})
+        secret.start()
+        self.addCleanup(secret.stop)
+        self.client = TestClient(app, headers=AUTH)
+        # Naming the table is the model call each accepted report makes.
+        name = patch.object(
+            webhook_api.operations, "name_data_table", return_value="Accuracy"
+        )
+        self.name_table = name.start()
+        self.addCleanup(name.stop)
+        self.user = self.make_user()
+        self.task_id = f"task-{secrets.token_hex(8)}"
+        job = DataTableExtractionJob(
+            user_id=self.user.id,
+            columns=["Accuracy"],
+            task_id=self.task_id,
+            status=JobStatus.RUNNING,
+        )
+        self.db.add(job)
+        self.db.commit()
+        self.job_id = job.id
+
+    def report(self, status: str = "completed", task_id: str | None = None, **fields):
+        return self.client.post(
+            f"/api/webhooks/data-table-processing/{self.job_id}",
+            json={"task_id": task_id or self.task_id, "status": status, **fields},
+        )
+
+    def extracted(self) -> dict:
+        return {"success": True, "columns": ["Accuracy"], "rows": []}
+
+    def job(self) -> DataTableExtractionJob:
+        self.db.expire_all()
+        return self.db.get(DataTableExtractionJob, self.job_id)
+
+    def results(self) -> int:
+        return (
+            self.db.query(DataTableExtractionResult)
+            .filter_by(job_id=self.job_id)
+            .count()
+        )
+
+    def test_a_report_for_a_task_the_job_was_not_given_is_refused_unread(
+        self,
+    ) -> None:
+        response = self.report(task_id="some-other-task", result=self.extracted())
+
+        self.assertEqual(response.status_code, 404)
+        self.name_table.assert_not_called()
+        self.assertEqual((self.job().status, self.results()), (JobStatus.RUNNING, 0))
+
+    def test_a_second_report_cannot_undo_or_repeat_a_finished_table(self) -> None:
+        self.report(result=self.extracted())
+
+        again = self.report(result=self.extracted())
+        late_failure = self.report("failed", error="worker lost")
+
+        self.assertEqual((again.status_code, late_failure.status_code), (200, 200))
+        self.assertEqual((self.job().status, self.results()), (JobStatus.COMPLETED, 1))
+
+    def test_a_report_arriving_while_another_is_handled_is_set_aside(self) -> None:
+        handling = AdvisoryLock(
+            engine,
+            namespace=AdvisoryLockNamespace.DATA_TABLE_PROCESSING_WEBHOOK,
+            key=str(self.job_id),
+        )
+        self.assertTrue(handling.acquire())
+        self.addCleanup(handling.release)
+
+        response = self.report(result=self.extracted())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((self.job().status, self.results()), (JobStatus.RUNNING, 0))
+
+    def test_a_worker_that_failed_before_a_result_fails_the_job(self) -> None:
+        response = self.report("failed", result=None, error="ExtractionError: boom")
+
+        self.assertEqual(response.status_code, 200)
+        job = self.job()
+        self.assertEqual(
+            (job.status, job.error_message),
+            (JobStatus.FAILED, "ExtractionError: boom"),
+        )
+
+    def test_a_table_reported_before_its_submission_returns_is_kept(self) -> None:
+        project = Project(title="Reading group", admin_id=self.user.id)
+        self.db.add(project)
+        self.db.flush()
+        self.db.add(ProjectRole(project_id=project.id, user_id=self.user.id))
+        self.db.commit()
+        self.addCleanup(self._delete_project, project.id)
+        app.dependency_overrides[get_required_user] = lambda: CurrentUser(
+            id=self.user.id, email=str(self.user.email), name=self.user.name
+        )
+        self.addCleanup(app.dependency_overrides.clear)
+
+        def worker_done_at_once(_name, kwargs, task_id=None, **_):
+            """A broker whose worker reports back before the send returns."""
+            task_id = task_id or "id-the-broker-picked"
+            self.client.post(
+                urlparse(kwargs["webhook_url"]).path,
+                json={
+                    "task_id": task_id,
+                    "status": "completed",
+                    "result": {"success": True, "columns": ["Accuracy"], "rows": []},
+                },
+            )
+            return SimpleNamespace(id=task_id)
+
+        with patch.object(Celery, "send_task", side_effect=worker_done_at_once), patch(
+            "resend.Emails.send", return_value={"id": "fake"}
+        ):
+            response = self.client.post(
+                "/api/projects/tables",
+                json={"project_id": str(project.id), "columns": ["Accuracy"]},
+            )
+
+        self.assertEqual(response.status_code, 202)
+        self.job_id = uuid.UUID(response.json()["id"])
+        self.assertEqual((self.job().status, self.results()), (JobStatus.COMPLETED, 1))
+
+    def _delete_project(self, project_id: uuid.UUID) -> None:
+        self.db.rollback()
         self.db.query(ProjectRole).filter_by(project_id=project_id).delete()
         self.db.query(Project).filter_by(id=project_id).delete()
         self.db.commit()

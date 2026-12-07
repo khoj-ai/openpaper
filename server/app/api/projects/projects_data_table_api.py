@@ -202,11 +202,15 @@ def create_data_table(
             list_labels=list_labels,
         )
 
-        # Create the job in the database first
+        # The job, its task id and RUNNING status are stored before the task
+        # is sent: a table with nothing to extract calls back at once, and the
+        # webhook accepts only the job's own task.
+        task_id = str(uuid.uuid4())
         job = data_table_job_crud.create(
             db=db,
             obj_in=DataTableJobCreate(
                 project_id=uuid.UUID(request.project_id),
+                task_id=task_id,
                 columns=request.columns,
                 column_plan=(
                     [
@@ -247,25 +251,23 @@ def create_data_table(
             list_columns=request.list_columns,
         )
 
-        # Submit the data table processing job
-        task_id = jobs_client.submit_data_table_processing_job(
-            data_table=data_table,
-            job_id=job_id,
-        )
-
-        # Update status to running
         data_table_job_crud.update_status(
             db=db,
             job_id=uuid.UUID(job_id),
             status=JobStatus.RUNNING,
         )
-
-        # Update the job with the task ID
-        data_table_job_crud.update_task_id(
-            db=db,
-            job_id=uuid.UUID(job_id),
-            task_id=task_id,
-        )
+        try:
+            jobs_client.submit_data_table_processing_job(
+                data_table=data_table, job_id=job_id, task_id=task_id
+            )
+        except Exception:
+            data_table_job_crud.update_status(
+                db=db,
+                job_id=uuid.UUID(job_id),
+                status=JobStatus.FAILED,
+                error_message="Could not start processing",
+            )
+            raise
 
         return JSONResponse(
             status_code=202,

@@ -331,28 +331,6 @@ class DataTableJobCRUD(
 
         return job
 
-    def update_task_id(
-        self,
-        db: Session,
-        *,
-        job_id: UUID,
-        task_id: str,
-    ) -> Optional[DataTableExtractionJob]:
-        """Update the Celery task ID for a job"""
-        job = (
-            db.query(DataTableExtractionJob)
-            .filter(DataTableExtractionJob.id == job_id)
-            .first()
-        )
-
-        if not job:
-            return None
-
-        job.task_id = task_id
-        db.commit()
-        db.refresh(job)
-        return job
-
     def job_to_dict(self, job: DataTableExtractionJob) -> Dict[str, Any]:
         """Convert DataTableExtractionJob object to dictionary"""
         return {

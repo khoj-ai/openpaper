@@ -82,6 +82,8 @@ def require_jobs_service(request: Request) -> None:
 
 webhook_router = APIRouter(dependencies=[Depends(require_jobs_service)])
 
+FINISHED_JOB_STATUSES = (JobStatus.COMPLETED, JobStatus.FAILED)
+
 
 def _finalize_zotero_import(
     db: Session,
@@ -105,7 +107,7 @@ def _finalize_zotero_import(
     Used on the normal completion path (error_message=None) and as a best-effort
     salvage when the worker reports failure (error_message set) but still produced
     partial deterministic outputs (e.g. preview/text). Returns the paper id, or
-    None when there is no Zotero metadata to keep (cannot finalize).
+    None when the paper is gone or has no Zotero metadata to keep.
     """
     existing_paper = paper_crud.get_by_upload_job_id(
         db=db, upload_job_id=job_id, user=job_user
@@ -136,11 +138,10 @@ def _finalize_zotero_import(
         db_obj=existing_paper,
         user=job_user,
     )
-
-    paper_upload_job_crud.mark_as_completed(db=db, job_id=job_id, user=job_user)
-
     if not paper:
         return None
+
+    paper_upload_job_crud.mark_as_completed(db=db, job_id=job_id, user=job_user)
 
     # When salvaging a partial result, record the worker error on the import row.
     # apply_zotero_annotations (below) flips the row to COMPLETED but preserves
@@ -413,9 +414,11 @@ def handle_paper_processing_webhook(
 
     job_id = str(job.id)
 
-    if job.status == JobStatus.COMPLETED:
-        logger.warning(f"Received webhook for already completed job {job_id}, ignoring")
-        return {"status": "webhook ignored - job already completed"}
+    # A failed job's placeholder paper is already gone, so there is nothing a
+    # late report could fill in.
+    if job.status in FINISHED_JOB_STATUSES:
+        logger.warning(f"Received webhook for already finished job {job_id}, ignoring")
+        return {"status": "webhook ignored - job already finished"}
 
     # Get the user object from the relationship
     user = job.user
@@ -454,15 +457,15 @@ def handle_paper_processing_webhook(
     )
 
     try:
-        # Re-check completion under the lock: another delivery may have finished
+        # Re-check under the lock: another delivery may have finished the job
         # between our initial read and acquiring the lock.
         db.refresh(job)
-        if job.status == JobStatus.COMPLETED:
+        if job.status in FINISHED_JOB_STATUSES:
             logger.warning(
-                f"Job {job_id} completed by a concurrent delivery, ignoring "
+                f"Job {job_id} finished by a concurrent delivery, ignoring "
                 f"duplicate webhook"
             )
-            return {"status": "webhook ignored - job already completed"}
+            return {"status": "webhook ignored - job already finished"}
 
         if status == "completed" and result is not None and result.success:
             # Zotero imports run the worker with LLM metadata extraction skipped,
@@ -545,6 +548,18 @@ def handle_paper_processing_webhook(
                     "status": "webhook processed - failed due to missing raw_content"
                 }
 
+            existing_paper = paper_crud.get_by_upload_job_id(
+                db=db, upload_job_id=job_id, user=job_user
+            )
+            if not existing_paper:
+                handle_failed_upload(
+                    db=db,
+                    job_id=job_id,
+                    job_user=job_user,
+                    reason="Paper was deleted before processing finished",
+                )
+                return {"status": "webhook ignored - paper deleted"}
+
             size_in_kb = (
                 s3_service.get_file_size_in_kb(result.s3_object_key)
                 if result.s3_object_key
@@ -553,11 +568,6 @@ def handle_paper_processing_webhook(
 
             publish_date = metadata.publish_date if metadata.publish_date else None
 
-            existing_paper = paper_crud.get_by_upload_job_id(
-                db=db, upload_job_id=job_id, user=job_user
-            )
-
-            # Create paper record
             paper = paper_crud.update(
                 db=db,
                 obj_in=PaperUpdate(
@@ -577,11 +587,20 @@ def handle_paper_processing_webhook(
                 db_obj=existing_paper,
                 user=job_user,
             )
+            if not paper:
+                # Deleted while being filled in, or the write failed.
+                handle_failed_upload(
+                    db=db,
+                    job_id=job_id,
+                    job_user=job_user,
+                    reason="Could not save the processed paper",
+                )
+                return {"status": "webhook processed - paper not saved"}
 
             # Extracted keywords are stored as reusable user tags rather than a
             # flat keywords list, reusing any existing tag that matches
             # case-insensitively. Best-effort: tagging must not fail ingestion.
-            if paper and metadata.keywords:
+            if metadata.keywords:
                 try:
                     paper_tag_crud.apply_keyword_tags(
                         db=db,
@@ -598,7 +617,7 @@ def handle_paper_processing_webhook(
                     )
 
             # Create highlights/annotations if any
-            if metadata.highlights and paper:
+            if metadata.highlights:
                 try:
                     paper_crud.create_ai_annotations(
                         db=db,
@@ -613,7 +632,7 @@ def handle_paper_processing_webhook(
                     )
                     # Don't fail the whole process for annotation errors
 
-            if metadata.summary and paper:
+            if metadata.summary:
                 try:
                     conversation_data = ConversationCreate(
                         conversable_type=ConversableType.PAPER,
@@ -679,15 +698,14 @@ def handle_paper_processing_webhook(
             # Mark job as completed
             paper_upload_job_crud.mark_as_completed(db=db, job_id=job_id, user=job_user)
 
-            if paper:
-                background_tasks.add_task(
-                    post_process_paper,
-                    paper_id=uuid.UUID(str(paper.id)),
-                    raw_content=result.raw_content,
-                    title=metadata.title,
-                    authors=metadata.authors,
-                    job_user=job_user,
-                )
+            background_tasks.add_task(
+                post_process_paper,
+                paper_id=uuid.UUID(str(paper.id)),
+                raw_content=result.raw_content,
+                title=metadata.title,
+                authors=metadata.authors,
+                job_user=job_user,
+            )
 
         else:
             # Processing failed. A task-level worker failure carries no result
@@ -757,13 +775,14 @@ class DataTableProcessingResultWebhookData(BaseModel):
 
     task_id: str
     status: str
-    result: DataTableResult
+    # A task-level failure in the worker reports only its error.
+    result: Optional[DataTableResult] = None
     error: Optional[str] = None
 
 
 @webhook_router.post("/data-table-processing/{job_id}")
 def handle_data_table_processing_webhook(
-    job_id: str,
+    job_id: uuid.UUID,
     webhook_data: DataTableProcessingResultWebhookData,
     db: Session = Depends(get_db),
 ):
@@ -784,8 +803,38 @@ def handle_data_table_processing_webhook(
     status = webhook_data.status
     error = webhook_data.error
 
+    job = data_table_job_crud.get_by(db=db, id=job_id, task_id=task_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status in FINISHED_JOB_STATUSES:
+        logger.warning(f"Received webhook for already finished job {job_id}, ignoring")
+        return {"status": "webhook ignored - job already finished"}
+
+    # Celery can deliver a task twice. Serialize the deliveries so a duplicate
+    # cannot write a second result for the job, which would collide with the
+    # first and fail the job.
+    job_lock = AdvisoryLock(
+        engine,
+        namespace=AdvisoryLockNamespace.DATA_TABLE_PROCESSING_WEBHOOK,
+        key=str(job_id),
+    )
+    if not job_lock.acquire():
+        logger.warning(
+            f"Webhook for job {job_id} is already being processed by another "
+            f"delivery, ignoring duplicate"
+        )
+        return {"status": "webhook ignored - already being processed"}
+
     try:
-        if status == "completed" and result.success:
+        db.refresh(job)
+        if job.status in FINISHED_JOB_STATUSES:
+            logger.warning(
+                f"Job {job_id} finished by a concurrent delivery, ignoring "
+                f"duplicate webhook"
+            )
+            return {"status": "webhook ignored - job already finished"}
+
+        if status == "completed" and result is not None and result.success:
             # Processing was successful. NOTE: the job is only marked COMPLETED
             # after the result and rows are fully persisted below — clients stop
             # polling the moment they see COMPLETED, so flipping the status
@@ -800,65 +849,63 @@ def handle_data_table_processing_webhook(
             # produced here by the compute agent from the job's stored column
             # plan, and the run's provenance (inputs snapshot, script, stdout)
             # is persisted with the result.
-            job = data_table_job_crud.get(db=db, id=uuid.UUID(job_id))
             compute_provenance = None
             papers_by_id = {
                 row.paper_id: paper_crud.get(db=db, id=uuid.UUID(row.paper_id))
                 for row in result.rows
             }
-            if job:
-                # Metadata columns are filled from the stored paper records —
-                # before the compute agent runs, so computed columns can read
-                # them. Stored values overwrite extracted ones; cells whose
-                # paper lacks the value keep whatever extraction returned.
-                fill_metadata_cells(
-                    result.rows,
-                    [e for e in job.column_plan or [] if e.get("kind") == "metadata"],
-                    papers_by_id,
-                )
-                computed_specs = []
-                for entry in job.column_plan or []:
-                    # Entries are {label, kind, ...}: kind "list" marks a
-                    # list-valued primitive; "metadata" was handled above;
-                    # "computed" carries spec+inputs for the compute agent.
-                    # Any other kind is unknown — skip it defensively, the
-                    # rest of the table still persists.
-                    if entry.get("kind") in ("list", "metadata"):
-                        continue
-                    if entry.get("kind") != "computed":
-                        logger.warning(
-                            f"Skipping unsupported column_plan entry on job {job_id}: {entry}"
-                        )
-                        continue
-                    try:
-                        computed_specs.append(ComputedColumnSpec.model_validate(entry))
-                    except ValidationError:
-                        logger.warning(
-                            f"Skipping invalid column_plan entry on job {job_id}: {entry}"
-                        )
-                if computed_specs:
-                    paper_titles = {
-                        row.paper_id: str(
-                            getattr(papers_by_id.get(row.paper_id), "title", "") or ""
-                        )
-                        for row in result.rows
-                    }
-                    try:
-                        compute_provenance = run_computed_columns(
-                            result.rows, computed_specs, paper_titles
-                        )
-                    except Exception as compute_error:
-                        # A compute-agent failure must not lose the extracted
-                        # table — persist primitives; computed cells stay empty.
-                        logger.error(
-                            f"Computed-column agent failed for job {job_id}: {compute_error}",
-                            exc_info=True,
-                        )
-                # Restore the user's full ordered column list (extraction only
-                # saw the primitive subset).
-                if job.columns:
-                    job_columns = cast(list[str], job.columns)
-                    result.columns = job_columns.copy()
+            # Metadata columns are filled from the stored paper records —
+            # before the compute agent runs, so computed columns can read
+            # them. Stored values overwrite extracted ones; cells whose
+            # paper lacks the value keep whatever extraction returned.
+            fill_metadata_cells(
+                result.rows,
+                [e for e in job.column_plan or [] if e.get("kind") == "metadata"],
+                papers_by_id,
+            )
+            computed_specs = []
+            for entry in job.column_plan or []:
+                # Entries are {label, kind, ...}: kind "list" marks a
+                # list-valued primitive; "metadata" was handled above;
+                # "computed" carries spec+inputs for the compute agent.
+                # Any other kind is unknown — skip it defensively, the
+                # rest of the table still persists.
+                if entry.get("kind") in ("list", "metadata"):
+                    continue
+                if entry.get("kind") != "computed":
+                    logger.warning(
+                        f"Skipping unsupported column_plan entry on job {job_id}: {entry}"
+                    )
+                    continue
+                try:
+                    computed_specs.append(ComputedColumnSpec.model_validate(entry))
+                except ValidationError:
+                    logger.warning(
+                        f"Skipping invalid column_plan entry on job {job_id}: {entry}"
+                    )
+            if computed_specs:
+                paper_titles = {
+                    row.paper_id: str(
+                        getattr(papers_by_id.get(row.paper_id), "title", "") or ""
+                    )
+                    for row in result.rows
+                }
+                try:
+                    compute_provenance = run_computed_columns(
+                        result.rows, computed_specs, paper_titles
+                    )
+                except Exception as compute_error:
+                    # A compute-agent failure must not lose the extracted
+                    # table — persist primitives; computed cells stay empty.
+                    logger.error(
+                        f"Computed-column agent failed for job {job_id}: {compute_error}",
+                        exc_info=True,
+                    )
+            # Restore the user's full ordered column list (extraction only
+            # saw the primitive subset).
+            if job.columns:
+                job_columns = cast(list[str], job.columns)
+                result.columns = job_columns.copy()
 
             # Augment the DataCellValue citations with the paper_id
             # The job only returns citation info without paper_id, but we can fill it in here
@@ -893,7 +940,7 @@ def handle_data_table_processing_webhook(
             table_result = data_table_result_crud.create(
                 db=db,
                 obj_in=DataTableResultCreate(
-                    job_id=uuid.UUID(job_id),
+                    job_id=job_id,
                     title=title,
                     success=result.success,
                     columns=result.columns,
@@ -924,13 +971,12 @@ def handle_data_table_processing_webhook(
                 # Result and rows are durably persisted — NOW the job is done.
                 data_table_job_crud.update_status(
                     db=db,
-                    job_id=uuid.UUID(job_id),
+                    job_id=job_id,
                     status=JobStatus.COMPLETED,
                 )
 
                 # Send email notification to user
-                job = data_table_job_crud.get_by_task_id(db=db, task_id=task_id)
-                if job and job.user and job.project:
+                if job.user and job.project:
                     try:
                         send_data_table_complete_email(
                             to_email=job.user.email,
@@ -950,7 +996,7 @@ def handle_data_table_processing_webhook(
                 logger.error(f"Failed to create data table result for job {job_id}")
                 data_table_job_crud.update_status(
                     db=db,
-                    job_id=uuid.UUID(job_id),
+                    job_id=job_id,
                     status=JobStatus.FAILED,
                 )
 
@@ -964,7 +1010,7 @@ def handle_data_table_processing_webhook(
             # Update job status to failed
             data_table_job_crud.update_status(
                 db=db,
-                job_id=uuid.UUID(job_id),
+                job_id=job_id,
                 status=JobStatus.FAILED,
                 error_message=error_message,
             )
@@ -975,14 +1021,10 @@ def handle_data_table_processing_webhook(
             exc_info=True,
         )
         raise HTTPException(status_code=500, detail="Error processing webhook")
+    finally:
+        job_lock.release()
 
-    return {
-        "status": "data table webhook processed",
-        "job_id": job_id,
-        "task_id": task_id,
-        "success": result.success,
-        "rows_count": len(result.rows),
-    }
+    return {"status": "data table webhook processed", "job_id": str(job_id)}
 
 
 @webhook_router.post("/internal/referral-settle/{referral_id}")

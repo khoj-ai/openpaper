@@ -151,17 +151,16 @@ class JobsClient:
             raise Exception(f"Failed to submit PDF processing job: {error_msg}") from e
 
     def submit_data_table_processing_job(
-        self, data_table: DataTableSchema, job_id: str
-    ) -> str:
+        self, data_table: DataTableSchema, job_id: str, task_id: str
+    ) -> None:
         """
         Submit a data table processing job to the separate Celery service.
 
         Args:
             data_table: The data table to process
             job_id: Your internal job ID for tracking
-
-        Returns:
-            str: Celery task ID
+            task_id: The Celery task ID to run it as. Store it on the job
+                first: the worker can call back before this returns.
         """
         # Validate input data
         if data_table is None:
@@ -203,10 +202,10 @@ class JobsClient:
                     "webhook_url": webhook_url,
                 },
                 queue="pdf_processing",
+                task_id=task_id,
             )
 
             print(f"DEBUG: Task submitted successfully with ID: {task.id}")
-            return task.id
         except Exception as e:
             error_msg = str(e)
             print(f"DEBUG: Task submission failed: {error_msg}")

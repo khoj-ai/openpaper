@@ -8,6 +8,7 @@ since the original run.
 """
 
 import logging
+import uuid
 from datetime import datetime, timezone
 
 from app.database.models import DataTableExtractionJob, JobStatus, Paper, ProjectPaper
@@ -23,8 +24,10 @@ def resubmit_data_table_job(db: Session, job: DataTableExtractionJob) -> str:
     """Resubmit `job` to the jobs service and return the new Celery task id.
 
     Deletes the job's existing result (the webhook writes a fresh one — the
-    result row is unique per job), resets the job to RUNNING, and re-derives
-    the extraction payload from the stored columns and column_plan.
+    result row is unique per job), resets the job to RUNNING under a new task
+    id, and re-derives the extraction payload from the stored columns and
+    column_plan. The task id is stored before the task is sent, since the
+    webhook accepts only the job's current task and can arrive at once.
     """
     papers = (
         db.query(Paper)
@@ -56,6 +59,8 @@ def resubmit_data_table_job(db: Session, job: DataTableExtractionJob) -> str:
     if job.result:
         db.delete(job.result)
 
+    task_id = str(uuid.uuid4())
+    job.task_id = task_id
     job.status = JobStatus.RUNNING
     job.error_message = None
     job.started_at = datetime.now(timezone.utc)
@@ -74,11 +79,8 @@ def resubmit_data_table_job(db: Session, job: DataTableExtractionJob) -> str:
         ],
         list_columns=sorted(list_labels),
     )
-    task_id = jobs_client.submit_data_table_processing_job(
-        data_table=data_table, job_id=str(job.id)
+    jobs_client.submit_data_table_processing_job(
+        data_table=data_table, job_id=str(job.id), task_id=task_id
     )
-
-    job.task_id = task_id
-    db.commit()
     logger.info(f"Resubmitted data table job {job.id} as task {task_id}")
     return task_id
