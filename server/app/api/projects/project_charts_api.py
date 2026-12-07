@@ -11,6 +11,7 @@ from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.database import get_db
 from app.llm.operations import operations
 from app.schemas.chart import ChartPlan
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from app.tasks.chart_generation import generate_chart
 from fastapi import APIRouter, BackgroundTasks, Depends
@@ -22,7 +23,7 @@ project_charts_router = APIRouter()
 
 
 class ProposeChartRequest(BaseModel):
-    project_id: str
+    project_id: UUIDStr
     prompt: str
     paper_ids: list[str] = Field(default_factory=list)
 
@@ -143,7 +144,7 @@ def create_chart(
 
 @project_charts_router.get("/jobs/{project_id}")
 def list_chart_jobs(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

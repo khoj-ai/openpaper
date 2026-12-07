@@ -10,6 +10,7 @@ from app.database.crud.projects.project_conversation_crud import (
 from app.database.database import get_db
 from app.database.models import Conversation
 from app.database.telemetry import track_event
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -28,7 +29,7 @@ class CreateProjectConversationRequest(BaseModel):
 
 @project_conversations_router.post("/{project_id}")
 def create_project_conversation(
-    project_id: str,
+    project_id: UUIDStr,
     request: CreateProjectConversationRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -69,7 +70,7 @@ def create_project_conversation(
 
 @project_conversations_router.get("/{project_id}")
 def get_project_conversations(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -106,7 +107,7 @@ def get_project_conversations(
 
 @project_conversations_router.get("/{project_id}/{conversation_id}")
 def get_project_conversation(
-    project_id: str,
+    project_id: UUIDStr,
     conversation_id: str,
     page: int = 1,
     page_size: int = 10,

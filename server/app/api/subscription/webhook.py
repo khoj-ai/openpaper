@@ -57,8 +57,9 @@ def handle_stripe_webhook(
         event = stripe.Webhook.construct_event(
             payload, stripe_signature, STRIPE_WEBHOOK_SECRET
         )
-    except Exception as e:
-        logger.error(f"Invalid Stripe webhook signature: {e}")
+    except (stripe.SignatureVerificationError, ValueError) as e:
+        # Anyone can post here, so a request Stripe did not sign is expected.
+        logger.warning(f"Invalid Stripe webhook signature: {e}")
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
 
     event_type = event["type"]

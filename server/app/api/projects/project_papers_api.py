@@ -17,6 +17,7 @@ from app.helpers.subscription_limits import (
     can_user_add_papers_to_project,
     can_user_upload_paper,
 )
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -30,7 +31,7 @@ project_papers_router = APIRouter()
 
 
 class ForkPaperFromProjectRequest(BaseModel):
-    source_project_id: str
+    source_project_id: UUIDStr
     paper_id: str
 
 
@@ -174,7 +175,7 @@ class AddPaperToProjectRequest(BaseModel):
 
 @project_papers_router.post("/{project_id}")
 def add_paper_to_project(
-    project_id: str,
+    project_id: UUIDStr,
     request: AddPaperToProjectRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -226,7 +227,7 @@ def add_paper_to_project(
 
 @project_papers_router.get("/{project_id}")
 def get_project_papers(
-    project_id: str,
+    project_id: UUIDStr,
     load_urls: bool = False,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -289,7 +290,7 @@ def get_project_papers(
 
 @project_papers_router.get("/{project_id}/pending-jobs")
 def get_project_pending_jobs(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -332,7 +333,7 @@ def get_project_pending_jobs(
 
 @project_papers_router.get("/{project_id}/{paper_id}/file-url")
 def get_project_paper_file_url(
-    project_id: str,
+    project_id: UUIDStr,
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -413,7 +414,7 @@ def get_projects_from_paper_id(
 
 @project_papers_router.delete("/{project_id}/{project_paper_id}")
 def remove_paper_from_project(
-    project_id: str,
+    project_id: UUIDStr,
     project_paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

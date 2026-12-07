@@ -16,6 +16,7 @@ from app.database.models import ConversableType, JobStatus, ProjectRoles
 from app.database.telemetry import track_event
 from app.helpers.s3 import s3_service
 from app.helpers.subscription_limits import can_user_create_audio_overview
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from app.tasks.audio_overview import generate_audio_overview_async
 from dotenv import load_dotenv
@@ -34,7 +35,7 @@ project_audio_router = APIRouter()
 @project_audio_router.post("/{project_id}")
 def create_project_audio_overview(
     request: Request,
-    project_id: str,
+    project_id: UUIDStr,
     audio_request: AudioOverviewCreateRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
@@ -162,7 +163,7 @@ def get_project_audio_overviews(
 @project_audio_router.get("/jobs/{project_id}")
 def get_audio_overview_jobs_by_project_id(
     request: Request,
-    project_id: str,
+    project_id: UUIDStr,
     all: bool = False,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -204,7 +205,7 @@ def get_audio_overview_jobs_by_project_id(
 @project_audio_router.get("/file/{project_id}/{audio_overview_id}")
 def get_audio_overview_by_id(
     request: Request,
-    project_id: str,
+    project_id: UUIDStr,
     audio_overview_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

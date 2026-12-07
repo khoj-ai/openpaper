@@ -11,6 +11,7 @@ from app.database.database import get_db
 from app.database.models import ProjectRoles
 from app.database.telemetry import track_event
 from app.helpers.subscription_limits import can_user_create_project
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -111,7 +112,7 @@ def get_projects(
 
 @projects_router.get("/{project_id}")
 def get_project(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -144,7 +145,7 @@ def get_project(
 
 @projects_router.patch("/{project_id}")
 def update_project(
-    project_id: str,
+    project_id: UUIDStr,
     request: UpdateProjectRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -179,7 +180,7 @@ def update_project(
 
 @projects_router.delete("/{project_id}")
 def delete_project(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -224,7 +225,7 @@ class ChangeRoleRequest(BaseModel):
 @projects_router.post("/{project_id}/collaborators/change")
 def change_project_collaborator_role(
     request: ChangeRoleRequest,
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -275,7 +276,7 @@ def change_project_collaborator_role(
 
 @projects_router.get("/{project_id}/collaborators")
 def get_project_collaborators(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -310,7 +311,7 @@ def get_project_collaborators(
 
 @projects_router.delete("/{project_id}/collaborators/self")
 def remove_self_from_project(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -350,7 +351,7 @@ def remove_self_from_project(
 
 @projects_router.delete("/{project_id}/collaborators/{role_id}")
 def remove_project_collaborator(
-    project_id: str,
+    project_id: UUIDStr,
     role_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

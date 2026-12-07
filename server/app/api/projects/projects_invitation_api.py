@@ -11,6 +11,7 @@ from app.database.database import get_db
 from app.database.models import ProjectRoles
 from app.database.telemetry import track_event
 from app.helpers.subscription_limits import can_user_create_project
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -59,7 +60,7 @@ def get_user_invitations(
 
 @router.get("/{project_id}")
 def get_project_invitations(
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -84,7 +85,7 @@ def get_project_invitations(
 
 @router.post("/{project_id}/invite")
 def invite_user_to_project(
-    project_id: str,
+    project_id: UUIDStr,
     request: BulkInviteRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

@@ -45,12 +45,10 @@ class EmailAuthClient:
                 text_content=text_content,
             )
 
+            # send_email already logs the error when delivery fails.
             if success:
                 logger.info(f"Verification code sent successfully to {email}")
-                return True
-            else:
-                logger.error(f"Failed to send verification code to {email}")
-                return False
+            return success
 
         except Exception as e:
             logger.error(f"Error sending verification code to {email}: {str(e)}")

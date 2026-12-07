@@ -5,6 +5,7 @@ from app.auth.dependencies import get_required_user
 from app.database.crud.artifact_crud import artifact_crud, artifact_response
 from app.database.crud.projects.project_crud import project_crud
 from app.database.database import get_db
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -18,7 +19,7 @@ project_artifacts_router = APIRouter()
 @project_artifacts_router.get("/{project_id}/{artifact_id}")
 def get_project_chart_artifact(
     request: Request,
-    project_id: str,
+    project_id: UUIDStr,
     artifact_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -60,7 +61,7 @@ def get_project_chart_artifact(
 @project_artifacts_router.get("/{project_id}")
 def get_project_artifacts(
     request: Request,
-    project_id: str,
+    project_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

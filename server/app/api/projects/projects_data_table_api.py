@@ -16,6 +16,7 @@ from app.helpers.metadata_columns import plan_metadata_columns
 from app.helpers.pdf_jobs import jobs_client
 from app.helpers.subscription_limits import can_user_create_data_table_job
 from app.llm.operations import operations
+from app.schemas.ids import UUIDStr
 from app.schemas.responses import ComputedColumnSpec, DataTableSchema, DocumentMapping
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends
@@ -33,7 +34,7 @@ projects_data_table_router = APIRouter()
 
 
 class CreateDataTableRequest(BaseModel):
-    project_id: str
+    project_id: UUIDStr
     columns: List[str]
     # Columns computed by the sandboxed compute agent from other columns.
     # Labels must also appear in `columns`; specs referencing
@@ -45,7 +46,7 @@ class CreateDataTableRequest(BaseModel):
 
 
 class ProposeDataTableSchemaRequest(BaseModel):
-    project_id: str
+    project_id: UUIDStr
     prompt: str
 
 
@@ -287,7 +288,7 @@ def create_data_table(
 
 @projects_data_table_router.get("/jobs/{project_id}")
 def list_data_table_jobs(
-    project_id: str,
+    project_id: UUIDStr,
     all: bool = False,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
