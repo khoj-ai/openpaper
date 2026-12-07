@@ -49,6 +49,7 @@ from app.helpers.s3 import s3_service
 from app.helpers.subscription_limits import can_user_auto_sync_zotero
 from app.llm.citation_handler import CitationHandler
 from app.llm.operations import operations
+from app.schemas.ids import UUIDStr
 from app.schemas.responses import (
     ComputedColumnSpec,
     DataTableResult,
@@ -400,7 +401,7 @@ class PdfProcessingWebhookData(BaseModel):
 
 @webhook_router.post("/paper-processing/{job_id}")
 def handle_paper_processing_webhook(
-    job_id: str,
+    job_id: UUIDStr,
     webhook_data: PdfProcessingWebhookData,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
@@ -1028,17 +1029,12 @@ def handle_data_table_processing_webhook(
 
 
 @webhook_router.post("/internal/referral-settle/{referral_id}")
-def settle_referral(referral_id: str, db: Session = Depends(get_db)):
+def settle_referral(referral_id: UUIDStr, db: Session = Depends(get_db)):
     """
     Internal callback fired by the jobs service when a referral credit hold
     has elapsed. Idempotent — re-runs on the same referral are no-ops.
     """
-    try:
-        referral_uuid = uuid.UUID(referral_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid referral id")
-
-    referral = referral_crud.get_by_id(db, referral_uuid)
+    referral = referral_crud.get_by_id(db, uuid.UUID(referral_id))
     if referral is None:
         raise HTTPException(status_code=404, detail="Referral not found")
 

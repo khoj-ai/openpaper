@@ -38,6 +38,7 @@ from app.helpers.subscription_limits import (
     can_user_add_papers_to_project,
     can_user_upload_paper,
 )
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from dotenv import load_dotenv
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile
@@ -77,7 +78,7 @@ def refuse_upload_into_project(
 
 @paper_upload_router.get("/status/{job_id}")
 def get_upload_status(
-    job_id: str,
+    job_id: UUIDStr,
     current_user: CurrentUser = Depends(get_required_user),
     db: Session = Depends(get_db),
 ):

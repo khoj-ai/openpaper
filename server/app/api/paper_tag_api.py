@@ -5,6 +5,7 @@ from app.auth.dependencies import get_required_user
 from app.database.crud.paper_tag_crud import PaperTagCreate, paper_tag_crud
 from app.database.database import get_db
 from app.database.telemetry import track_event
+from app.schemas.ids import UUIDStr
 from app.schemas.paper import BulkTagRequest
 from app.schemas.user import CurrentUser
 from dotenv import load_dotenv
@@ -90,8 +91,8 @@ def bulk_add_tags(
 
 @paper_tag_router.delete("/papers/{paper_id}/tags/{tag_id}", status_code=204)
 def remove_tag_from_paper(
-    paper_id: str,
-    tag_id: str,
+    paper_id: UUIDStr,
+    tag_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -116,7 +117,7 @@ def remove_tag_from_paper(
 
 @paper_tag_router.get("/papers/{paper_id}/tags")
 def get_tags_for_paper(
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -131,7 +132,7 @@ def get_tags_for_paper(
 
 @paper_tag_router.get("/tags/{tag_id}/papers")
 def get_papers_for_tag(
-    tag_id: str,
+    tag_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

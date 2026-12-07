@@ -218,7 +218,7 @@ def delete_project(
 
 
 class ChangeRoleRequest(BaseModel):
-    role_id: str
+    role_id: UUIDStr
     new_role: ProjectRoles
 
 
@@ -352,7 +352,7 @@ def remove_self_from_project(
 @projects_router.delete("/{project_id}/collaborators/{role_id}")
 def remove_project_collaborator(
     project_id: UUIDStr,
-    role_id: str,
+    role_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:

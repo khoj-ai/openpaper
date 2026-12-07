@@ -15,6 +15,7 @@ from app.helpers.paper_search import (
     get_work_by_doi,
     search_open_alex,
 )
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends, HTTPException, Response
 from requests import RequestException
@@ -76,7 +77,7 @@ def search_papers(
 @paper_search_router.post("/match")
 def get_paper_graph(
     doi: Optional[str] = None,
-    paper_id: Optional[str] = None,
+    paper_id: Optional[UUIDStr] = None,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

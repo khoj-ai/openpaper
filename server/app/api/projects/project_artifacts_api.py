@@ -20,17 +20,11 @@ project_artifacts_router = APIRouter()
 def get_project_chart_artifact(
     request: Request,
     project_id: UUIDStr,
-    artifact_id: str,
+    artifact_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
     """Return one chart artifact for the project's full-detail view."""
-    try:
-        project_uuid = uuid.UUID(project_id)
-        artifact_uuid = uuid.UUID(artifact_id)
-    except ValueError:
-        return JSONResponse(status_code=404, content={"message": "Chart not found"})
-
     role = project_crud.get_role_in_project(
         db, project_id=project_id, user=current_user
     )
@@ -38,7 +32,7 @@ def get_project_chart_artifact(
         return JSONResponse(status_code=404, content={"message": "Project not found"})
 
     artifact = artifact_crud.get_chart_for_project(
-        db, artifact_id=artifact_uuid, project_id=project_uuid
+        db, artifact_id=uuid.UUID(artifact_id), project_id=uuid.UUID(project_id)
     )
     if not artifact:
         return JSONResponse(status_code=404, content={"message": "Chart not found"})

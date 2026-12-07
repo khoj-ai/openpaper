@@ -11,6 +11,7 @@ from app.database.telemetry import track_event
 from app.helpers.discover import run_discover_pipeline
 from app.helpers.subscription_limits import can_user_run_discover_search
 from app.schemas.discover import DISCOVER_SOURCES, DiscoverSearchRequest
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -146,7 +147,7 @@ async def discover_sources():
 
 @discover_router.get("/{search_id}")
 def discover_get(
-    search_id: str,
+    search_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

@@ -10,6 +10,7 @@ from app.database.crud.annotation_crud import (
 from app.database.database import get_db
 from app.database.models import RoleType
 from app.database.telemetry import track_event
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -23,8 +24,8 @@ annotation_router = APIRouter()
 
 
 class CreateAnnotationRequest(BaseModel):
-    paper_id: str
-    highlight_id: str
+    paper_id: UUIDStr
+    highlight_id: UUIDStr
     content: str
 
 
@@ -74,7 +75,7 @@ def create_annotation(
 
 @annotation_router.get("/{paper_id}")
 def get_document_annotations(
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -97,7 +98,7 @@ def get_document_annotations(
 
 @annotation_router.delete("/{annotation_id}")
 def delete_annotation(
-    annotation_id: str,
+    annotation_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -136,7 +137,7 @@ def delete_annotation(
 
 @annotation_router.patch("/{annotation_id}")
 def update_annotation(
-    annotation_id: str,
+    annotation_id: UUIDStr,
     request: UpdateAnnotationRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

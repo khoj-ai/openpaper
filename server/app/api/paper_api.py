@@ -20,6 +20,7 @@ from app.database.telemetry import track_event
 from app.helpers.metadata_hydration import hydrate_paper_metadata
 from app.helpers.s3 import s3_service
 from app.helpers.subscription_limits import can_user_upload_paper
+from app.schemas.ids import UUIDStr
 from app.schemas.responses import ResponseCitation
 from app.schemas.user import CurrentUser
 from dotenv import load_dotenv
@@ -185,7 +186,7 @@ def get_user_pending_jobs(
 
 @paper_router.get("/{id}/file-url")
 def get_paper_file_url(
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -214,7 +215,7 @@ def get_paper_file_url(
 
 @paper_router.get("/note")
 def get_paper_note(
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -242,7 +243,7 @@ def get_paper_note(
 
 @paper_router.post("/note")
 def create_paper_note(
-    paper_id: str,
+    paper_id: UUIDStr,
     request: CreatePaperNoteSchema,
     db: Session = Depends(get_db),
     current_user: Optional[CurrentUser] = Depends(get_required_user),
@@ -286,7 +287,7 @@ def create_paper_note(
 
 @paper_router.post("/status")
 def set_paper_status(
-    paper_id: str,
+    paper_id: UUIDStr,
     status: PaperStatus,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -324,7 +325,7 @@ def set_paper_status(
 
 @paper_router.patch("")
 def update_paper_fields(
-    paper_id: str,
+    paper_id: UUIDStr,
     request: UpdatePaperFieldsSchema,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -400,7 +401,7 @@ def get_relevant_papers(
 
 @paper_router.put("/note")
 def update_paper_note(
-    paper_id: str,
+    paper_id: UUIDStr,
     request: UpdatePaperNoteSchema,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -457,7 +458,7 @@ def update_paper_note(
 
 @paper_router.get("/conversation")
 def get_mru_paper_conversation(
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -500,7 +501,7 @@ def get_mru_paper_conversation(
 @paper_router.get("")
 def get_pdf(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -562,7 +563,7 @@ def get_pdf(
 @paper_router.post("/share")
 def share_pdf(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -600,7 +601,7 @@ def share_pdf(
 @paper_router.post("/unshare")
 def unshare_pdf(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -638,7 +639,7 @@ def unshare_pdf(
 @paper_router.get("/share")
 def get_shared_pdf(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: Optional[CurrentUser] = Depends(get_current_user),
 ):
@@ -701,7 +702,7 @@ def get_shared_pdf(
 @paper_router.delete("")
 def delete_pdf(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -755,7 +756,7 @@ def delete_pdf(
 
 
 class ForkSharedPaperRequest(BaseModel):
-    share_id: str
+    share_id: UUIDStr
 
 
 @paper_router.post("/fork")

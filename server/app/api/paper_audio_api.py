@@ -14,6 +14,7 @@ from app.database.database import get_db
 from app.database.models import ConversableType, JobStatus, Paper
 from app.database.telemetry import track_event
 from app.helpers.s3 import s3_service
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from app.tasks.audio_overview import generate_audio_overview_async
 from dotenv import load_dotenv
@@ -53,7 +54,7 @@ class AudioOverviewCreateRequest(BaseModel):
 @paper_audio_router.post("/")
 def create_audio_overview(
     request: Request,
-    id: str,
+    id: UUIDStr,
     audio_request: AudioOverviewCreateRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
@@ -123,7 +124,7 @@ def create_audio_overview(
 @paper_audio_router.get("/{id}/status")
 def get_audio_overview_job_status(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -172,7 +173,7 @@ def get_audio_overview_job_status(
 @paper_audio_router.get("/all/{id}")
 def get_audio_overviews_by_paper_id(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -202,7 +203,7 @@ def get_audio_overviews_by_paper_id(
 @paper_audio_router.get("/file/{audio_overview_id}")
 def get_audio_overview_by_id(
     request: Request,
-    audio_overview_id: str,
+    audio_overview_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -241,7 +242,7 @@ def get_audio_overview_by_id(
 @paper_audio_router.get("/{id}/file")
 def get_mrc_audio_overview_file(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

@@ -32,7 +32,7 @@ project_papers_router = APIRouter()
 
 class ForkPaperFromProjectRequest(BaseModel):
     source_project_id: UUIDStr
-    paper_id: str
+    paper_id: UUIDStr
 
 
 @project_papers_router.post("/fork")
@@ -123,7 +123,7 @@ def fork_paper_from_project(
 
 @project_papers_router.get("/forked/{parent_paper_id}")
 def get_forked_paper(
-    parent_paper_id: str,
+    parent_paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -170,7 +170,7 @@ def get_forked_paper(
 
 
 class AddPaperToProjectRequest(BaseModel):
-    paper_ids: List[str]
+    paper_ids: List[UUIDStr]
 
 
 @project_papers_router.post("/{project_id}")
@@ -334,7 +334,7 @@ def get_project_pending_jobs(
 @project_papers_router.get("/{project_id}/{paper_id}/file-url")
 def get_project_paper_file_url(
     project_id: UUIDStr,
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -389,7 +389,7 @@ def get_project_paper_file_url(
 
 @project_papers_router.get("/from/{paper_id}")
 def get_projects_from_paper_id(
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -415,7 +415,7 @@ def get_projects_from_paper_id(
 @project_papers_router.delete("/{project_id}/{project_paper_id}")
 def remove_paper_from_project(
     project_id: UUIDStr,
-    project_paper_id: str,
+    project_paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:

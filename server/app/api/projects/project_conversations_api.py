@@ -108,7 +108,7 @@ def get_project_conversations(
 @project_conversations_router.get("/{project_id}/{conversation_id}")
 def get_project_conversation(
     project_id: UUIDStr,
-    conversation_id: str,
+    conversation_id: UUIDStr,
     page: int = 1,
     page_size: int = 10,
     db: Session = Depends(get_db),

@@ -11,6 +11,7 @@ from app.database.crud.highlight_crud import (
 from app.database.database import get_db
 from app.database.models import RoleType
 from app.database.telemetry import track_event
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -24,7 +25,7 @@ highlight_router = APIRouter()
 
 
 class CreateHighlightRequest(BaseModel):
-    paper_id: str
+    paper_id: UUIDStr
     raw_text: str
     position: Optional[dict[str, Any]] = None  # ScaledPosition JSON
     color: Optional[str] = None  # Highlight color: yellow, green, blue, pink, purple
@@ -85,7 +86,7 @@ def create_highlight(
 
 @highlight_router.get("/{paper_id}")
 def get_document_highlights(
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -108,7 +109,7 @@ def get_document_highlights(
 
 @highlight_router.delete("/{highlight_id}")
 def delete_highlight(
-    highlight_id: str,
+    highlight_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -145,7 +146,7 @@ def delete_highlight(
 
 @highlight_router.patch("/{highlight_id}")
 def update_highlight(
-    highlight_id: str,
+    highlight_id: UUIDStr,
     request: UpdateHighlightRequest,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),

@@ -13,6 +13,7 @@ from app.database.database import get_db
 from app.database.models import ConversableType, Conversation
 from app.database.telemetry import track_event
 from app.llm.operations import operations
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends
@@ -29,7 +30,7 @@ conversation_router = APIRouter()
 
 @conversation_router.post("/{conversation_id}/rename")
 def rename_conversation(
-    conversation_id: str,
+    conversation_id: UUIDStr,
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
     """Rename a conversation based on its chat history"""
@@ -85,7 +86,7 @@ def get_everything_conversations(
 
 @conversation_router.get("/share/{share_paper_id}")
 def get_shared_paper_conversation(
-    share_paper_id: str,
+    share_paper_id: UUIDStr,
     page: int = 1,
     page_size: int = 10,
     db: Session = Depends(get_db),
@@ -139,7 +140,7 @@ def get_shared_paper_conversation(
 
 @conversation_router.get("/{conversation_id}")
 def get_conversation(
-    conversation_id: str,
+    conversation_id: UUIDStr,
     page: int = 1,
     page_size: int = 10,
     db: Session = Depends(get_db),
@@ -185,7 +186,7 @@ def get_conversation(
 
 @conversation_router.post("/paper/{paper_id}")
 def create_conversation(
-    paper_id: str,
+    paper_id: UUIDStr,
     title: str | None = None,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -256,7 +257,7 @@ def create_everything_conversation(
 
 @conversation_router.patch("/{conversation_id}")
 def update_conversation(
-    conversation_id: str,
+    conversation_id: UUIDStr,
     title: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
@@ -294,7 +295,7 @@ def update_conversation(
 
 @conversation_router.delete("/{conversation_id}")
 def delete_conversation(
-    conversation_id: str,
+    conversation_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:

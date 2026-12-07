@@ -25,7 +25,7 @@ project_charts_router = APIRouter()
 class ProposeChartRequest(BaseModel):
     project_id: UUIDStr
     prompt: str
-    paper_ids: list[str] = Field(default_factory=list)
+    paper_ids: list[UUIDStr] = Field(default_factory=list)
 
 
 class CreateChartRequest(ProposeChartRequest):

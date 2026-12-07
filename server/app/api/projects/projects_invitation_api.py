@@ -181,20 +181,11 @@ def invite_user_to_project(
 
 @router.post("/modify/{invitation_id}/accept")
 def accept_invitation(
-    invitation_id: str,
+    invitation_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
     """Accept a project invitation"""
-    # Validate that invitation_id is a valid UUID
-    try:
-        uuid.UUID(invitation_id)
-    except ValueError:
-        return JSONResponse(
-            status_code=400,
-            content={"message": "Invalid invitation ID."},
-        )
-
     try:
         # Check subscription limits before allowing the user to join another project
         can_create_project, error_message = can_user_create_project(db, current_user)
@@ -238,7 +229,7 @@ def accept_invitation(
 
 @router.post("/modify/{invitation_id}/reject")
 def reject_invitation(
-    invitation_id: str,
+    invitation_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -274,7 +265,7 @@ def reject_invitation(
 
 @router.delete("/modify/{invitation_id}/retract")
 def retract_invitation(
-    invitation_id: str,
+    invitation_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:

@@ -38,6 +38,7 @@ from app.helpers.email import (
     send_onboarding_email,
     send_project_invite_email,
 )
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser, UserCreateWithProvider, UserUpdate
 from app.schemas.zotero import (
     ZoteroConnectResponse,
@@ -517,7 +518,7 @@ class EmailSetNameRequest(BaseModel):
 class BlockUserRequest(BaseModel):
     """Request model for blocking/unblocking a user."""
 
-    user_id: str
+    user_id: UUIDStr
     blocked: bool
 
 

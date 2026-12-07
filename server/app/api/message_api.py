@@ -26,6 +26,7 @@ from app.llm.operations import operations
 from app.llm.paper_operations import PaperNotFoundError
 from app.llm.usage import mark_answer_started, start_usage_meter
 from app.schemas.artifact import artifact_payload_adapter
+from app.schemas.ids import UUIDStr
 from app.schemas.message import EvidenceCollection, ResponseStyle
 from app.schemas.user import CurrentUser
 from app.tasks.chart_generation import generate_chart
@@ -241,16 +242,16 @@ async def get_configured_models(
 
 
 class MultiPaperChatRequest(BaseModel):
-    conversation_id: str
+    conversation_id: UUIDStr
     user_query: str
     user_references: Optional[List[str]] = None
-    project_id: Optional[str] = None
+    project_id: Optional[UUIDStr] = None
     # @-mention scoping: when any of these are set, the chat's search space is
     # hard-limited to the union of the mentioned papers, the papers in the
     # mentioned projects, and the parent papers of the mentioned highlights.
-    mentioned_paper_ids: Optional[List[str]] = None
-    mentioned_project_ids: Optional[List[str]] = None
-    mentioned_highlight_ids: Optional[List[str]] = None
+    mentioned_paper_ids: Optional[List[UUIDStr]] = None
+    mentioned_project_ids: Optional[List[UUIDStr]] = None
+    mentioned_highlight_ids: Optional[List[UUIDStr]] = None
     include_usage: bool = False
 
 
@@ -795,8 +796,8 @@ def chat_message_multipaper(
 
 # Add this new model for the chat request
 class ChatMessageRequest(BaseModel):
-    paper_id: str
-    conversation_id: str
+    paper_id: UUIDStr
+    conversation_id: UUIDStr
     user_query: str
     user_references: Optional[List[str]] = None
     style: Optional[ResponseStyle] = ResponseStyle.NORMAL

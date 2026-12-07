@@ -133,7 +133,7 @@ def create_project_audio_overview(
 @project_audio_router.get("/{id}")
 def get_project_audio_overviews(
     request: Request,
-    id: str,
+    id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):
@@ -206,7 +206,7 @@ def get_audio_overview_jobs_by_project_id(
 def get_audio_overview_by_id(
     request: Request,
     project_id: UUIDStr,
-    audio_overview_id: str,
+    audio_overview_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ):

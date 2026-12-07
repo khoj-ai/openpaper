@@ -6,6 +6,7 @@ from app.database.crud.paper_image_crud import paper_image_crud
 from app.database.database import get_db
 from app.database.telemetry import track_event
 from app.helpers.s3 import s3_service
+from app.schemas.ids import UUIDStr
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -19,7 +20,7 @@ paper_image_router = APIRouter()
 
 @paper_image_router.get("/paper/{paper_id}")
 def get_paper_images_with_presigned_urls(
-    paper_id: str,
+    paper_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -78,7 +79,7 @@ def get_paper_images_with_presigned_urls(
 
 @paper_image_router.get("/{image_id}")
 def get_paper_image_by_id(
-    image_id: str,
+    image_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -108,7 +109,7 @@ def get_paper_image_by_id(
 
 @paper_image_router.get("/{image_id}/with_url")
 def get_paper_image_with_presigned_url(
-    image_id: str,
+    image_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:

@@ -374,7 +374,7 @@ def list_data_table_jobs(
 
 @projects_data_table_router.get("/{job_id}")
 def get_data_table_job_status(
-    job_id: str,
+    job_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
@@ -471,7 +471,7 @@ def get_data_table_job_status(
 
 @projects_data_table_router.get("/results/{result_id}")
 def get_data_table_job_results(
-    result_id: str,
+    result_id: UUIDStr,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
 ) -> JSONResponse:
