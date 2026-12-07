@@ -7,6 +7,7 @@ fetched more than once.
 
 import datetime
 import logging
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
@@ -24,6 +25,10 @@ STATE_TTL_MINUTES = 15
 # Consumed rows are kept past their TTL so a late replay is still recognised as
 # one rather than looking like a forged state.
 RETENTION_MINUTES = 60
+
+# States are issued by secrets.token_urlsafe. Anything outside its alphabet,
+# such as a NUL byte Postgres would refuse, cannot be one of ours.
+_ISSUABLE_STATE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class ClaimOutcome(str, Enum):
@@ -58,6 +63,9 @@ class CRUDGoogleOAuthState:
         the request whose UPDATE matches a row may talk to Google. Everyone
         else is told it's a replay.
         """
+        if not _ISSUABLE_STATE.fullmatch(state):
+            return ClaimResult(ClaimOutcome.UNKNOWN)
+
         now = datetime.datetime.now(datetime.timezone.utc)
         claimed = (
             db.query(GoogleOAuthState)

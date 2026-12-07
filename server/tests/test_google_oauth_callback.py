@@ -103,9 +103,10 @@ class TestCallback(DatabaseTestCase):
         self.assertEqual(asked, 0)
 
     def test_a_state_we_did_not_issue_or_that_expired_is_not_exchanged(self) -> None:
-        forged, asked, _ = self.callback(state="test-never-issued")
-        self.assertIn("error=callback_failed", forged)
-        self.assertEqual(asked, 0)
+        for state in ("test-never-issued", "test-\x00"):
+            forged, asked, _ = self.callback(state=state)
+            self.assertIn("error=callback_failed", forged)
+            self.assertEqual(asked, 0)
 
         record = self.db.query(GoogleOAuthState).filter_by(state=self.state).one()
         record.expires_at = datetime.datetime.now(  # type: ignore[assignment]

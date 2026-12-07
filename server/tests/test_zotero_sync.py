@@ -3,7 +3,9 @@
 A sync adds the annotations made in Zotero since the last one as highlights,
 each once, and tells the user why a paper could not be synced. Only papers
 imported from a PDF attachment have annotations to sync. The API client
-underneath retries what another attempt could fix and nothing else.
+underneath retries what another attempt could fix and nothing else. The
+callback that connects an account sends a token it cannot match back to
+settings.
 """
 
 import unittest
@@ -16,6 +18,7 @@ from app.database.crud.zotero_crud import zotero_crud
 from app.database.crud.zotero_import_crud import zotero_import_crud
 from app.database.models import Highlight, Paper, ZoteroImportSource, ZoteroImportStatus
 from app.integrations.zotero_api import ZoteroApiClient
+from app.main import app
 from app.schemas.user import CurrentUser
 from app.services.zotero_import import (
     ATTACHMENT_MISSING_MESSAGE,
@@ -23,6 +26,8 @@ from app.services.zotero_import import (
     ZOTERO_ACCESS_DENIED_MESSAGE,
     sync_batch,
 )
+from fastapi.testclient import TestClient
+from tests.db import DatabaseTestCase
 from tests.zotero_fake import (
     ZOTERO_USER_ID,
     FakeZotero,
@@ -216,6 +221,17 @@ class TestRequestRetries(unittest.TestCase):
                     self.client.get_children("ITEM1")
 
                 self.assertEqual(len(self.zotero.requested), 1)
+
+
+class TestConnectCallback(DatabaseTestCase):
+    def test_a_token_that_cannot_have_been_stored_is_sent_back(self) -> None:
+        response = TestClient(app, follow_redirects=False).get(
+            "/api/auth/zotero/callback",
+            params={"oauth_token": "token\x00", "oauth_verifier": "verifier"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["location"].endswith("zotero=error"))
 
 
 if __name__ == "__main__":

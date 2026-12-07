@@ -34,6 +34,10 @@ class CRUDZotero:
     def get_pending_by_token(
         self, db: Session, *, oauth_token: str
     ) -> Optional[ZoteroOAuthPending]:
+        # Postgres text cannot hold a NUL byte, so no stored token has one,
+        # and Postgres would refuse it as a query parameter.
+        if "\x00" in oauth_token:
+            return None
         return (
             db.query(ZoteroOAuthPending)
             .filter(ZoteroOAuthPending.oauth_token == oauth_token)
