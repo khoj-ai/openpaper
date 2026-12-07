@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Tuple
 
 import requests
+from app.helpers.public_http import public_session
 from pypdf import PdfReader
 
 logger = logging.getLogger(__name__)
@@ -112,13 +113,21 @@ def validate_pdf_content(pdf_bytes: bytes, source: str = "upload") -> tuple[bool
         return False, f"Failed to validate PDF: {str(e)}"
 
 
+URL_FETCH_FAILED_MESSAGE = "Could not download a PDF from this URL."
+
+
 def _download_capped(url: str, max_bytes: int) -> bytes | None:
     """Download a URL, giving up with None once it passes max_bytes.
 
     A running cap, since a server may send no content-length.
     """
-    with requests.get(url, timeout=30, stream=True) as response:
+    with (
+        public_session() as session,
+        session.get(url, timeout=30, stream=True) as response,
+    ):
         response.raise_for_status()
+        if int(response.headers.get("content-length") or 0) > max_bytes:
+            return None
         chunks: list[bytes] = []
         total = 0
         for chunk in response.iter_content(chunk_size=65536):
@@ -131,47 +140,24 @@ def _download_capped(url: str, max_bytes: int) -> bytes | None:
 
 def validate_url_and_fetch_pdf(url: str) -> tuple[bool, bytes, str]:
     """
-    Validate URL and fetch PDF content with additional checks.
+    Fetch a PDF from a public URL and validate it.
     Returns (is_valid, pdf_bytes, error_message).
     """
     try:
-        # Make HEAD request first to check content type without downloading
-        head_response = requests.head(str(url), timeout=10, allow_redirects=True)
+        pdf_bytes = _download_capped(url, MAX_UPLOAD_SIZE_MB * 1024 * 1024)
+    except (requests.RequestException, ValueError) as e:
+        logger.info("Could not fetch PDF from %s: %s", url, e)
+        return False, b"", URL_FETCH_FAILED_MESSAGE
+    except Exception:
+        logger.exception("Unexpected error fetching PDF from %s", url)
+        return False, b"", URL_FETCH_FAILED_MESSAGE
+    if pdf_bytes is None:
+        return False, b"", f"File too large (max {MAX_UPLOAD_SIZE_MB}MB)"
 
-        # Check if we were redirected to a non-PDF URL
-        if head_response.url != str(url):
-            logger.info(f"URL redirected from {url} to {head_response.url}")
-
-        # Check content type
-        content_type = head_response.headers.get("content-type", "").lower()
-        if "application/pdf" not in content_type and "pdf" not in content_type:
-            # Some servers don't set correct content-type, so we'll still try
-            logger.warning(f"URL content-type is {content_type}, not application/pdf")
-
-        # Check content length if available
-        content_length = head_response.headers.get("content-length")
-        if content_length:
-            size_mb = int(content_length) / (1024 * 1024)
-            if size_mb > MAX_UPLOAD_SIZE_MB:
-                return False, b"", f"File too large (max {MAX_UPLOAD_SIZE_MB}MB)"
-            if size_mb < 0.001:  # Less than 1KB
-                return False, b"", "File too small to be a valid PDF"
-
-        pdf_bytes = _download_capped(str(url), MAX_UPLOAD_SIZE_MB * 1024 * 1024)
-        if pdf_bytes is None:
-            return False, b"", f"File too large (max {MAX_UPLOAD_SIZE_MB}MB)"
-
-        # Validate the downloaded content
-        is_valid, error_msg = validate_pdf_content(pdf_bytes, "URL")
-        if not is_valid:
-            return False, b"", error_msg
-
-        return True, pdf_bytes, ""
-
-    except requests.exceptions.RequestException as e:
-        return False, b"", f"Failed to download PDF from URL: {str(e)}"
-    except Exception as e:
-        return False, b"", f"Error processing URL: {str(e)}"
+    is_valid, error_msg = validate_pdf_content(pdf_bytes, "URL")
+    if not is_valid:
+        return False, b"", error_msg
+    return True, pdf_bytes, ""
 
 
 def extract_pdf_page_dimensions(pdf_bytes: bytes) -> dict[int, tuple[float, float]]:
