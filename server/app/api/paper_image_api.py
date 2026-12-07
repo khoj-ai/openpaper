@@ -64,7 +64,7 @@ def get_paper_images_with_presigned_urls(
             content=image_list,
         )
     except ValueError as e:
-        logger.error(f"Paper not found or access denied: {e}")
+        # The paper is missing or not the caller's.
         return JSONResponse(
             status_code=404,
             content={"message": str(e)},

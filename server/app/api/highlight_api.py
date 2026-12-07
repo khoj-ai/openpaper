@@ -155,7 +155,10 @@ def update_highlight(
     try:
         existing_highlight = highlight_crud.get(db, id=highlight_id, user=current_user)
         if not existing_highlight:
-            raise ValueError(f"Highlight with ID {highlight_id} not found.")
+            return JSONResponse(
+                status_code=404,
+                content={"message": f"Highlight with ID {highlight_id} not found."},
+            )
 
         if existing_highlight.role == RoleType.ASSISTANT:
             return JSONResponse(
@@ -183,8 +186,7 @@ def update_highlight(
 
         return JSONResponse(status_code=200, content=highlight.to_dict())
     except ValueError as e:
-
-        logger.error(f"Highlight not found or invalid data: {e}")
+        logger.error(f"Could not update highlight: {e}")
         return JSONResponse(status_code=404, content={"message": str(e)})
     except Exception as e:
         logger.error(f"Error updating highlight: {e}")
