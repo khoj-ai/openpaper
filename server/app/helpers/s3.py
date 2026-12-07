@@ -7,7 +7,6 @@ from io import BytesIO
 from typing import Dict, List, Optional
 
 import boto3
-import requests
 from app.database.crud.paper_crud import PaperUpdate, paper_crud
 from app.database.crud.projects.project_paper_crud import project_paper_crud
 from app.database.models import Paper, User
@@ -50,26 +49,6 @@ class S3Service:
         )
         self.bucket_name = S3_BUCKET_NAME
         self.cloudflare_bucket_name = CLOUDFLARE_BUCKET_NAME
-
-    def _validate_pdf_url(self, url: str) -> bool:
-        """
-        Validate if URL points to a PDF file
-
-        Args:
-            url: The URL to validate
-
-        Returns:
-            bool: True if valid PDF URL
-        """
-        try:
-            response = requests.head(url, allow_redirects=True)
-            content_type = response.headers.get("content-type", "")
-
-            # Check content type and URL extension
-            is_pdf = content_type == "application/pdf" or url.lower().endswith(".pdf")
-            return response.ok and is_pdf
-        except requests.RequestException:
-            return False
 
     def upload_any_file(
         self, file_path: str, original_filename: str, content_type: str
