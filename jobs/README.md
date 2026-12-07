@@ -165,6 +165,7 @@ The following environment variables are required to run the Jobs Service:
 | `CLOUDFLARE_BUCKET_NAME`| The name of the Cloudflare R2 bucket (if used).  | Yes      |
 | `CELERY_BROKER_URL`     | The URL for the Celery message broker (RabbitMQ).   | Yes      |
 | `CELERY_RESULT_BACKEND` | The URL for the Celery result backend (Redis).   | Yes      |
+| `JOBS_INTERNAL_SECRET`  | Shared secret presented on every callback to the server. Must equal the server's. | Yes |
 | `LLM_FAST_MODELS`       | The models extraction runs on, in fallback order: comma-separated `provider:model[@reasoning_effort]` entries, e.g. `gemini:gemini-3.5-flash-lite,openai:gpt-6-luna`. Providers: `gemini`, `openai`, or any other name but `anthropic`, served over the OpenAI Responses API (see `<NAME>_BASE_URL`). The same variable and format the server reads. | Yes |
 | `GOOGLE_API_KEY`        | Gemini API key, when `LLM_FAST_MODELS` names a Gemini model. Token counting uses the first one; a context cache holds the paper when a Gemini model comes first. | If used |
 | `OPENAI_API_KEY`        | OpenAI API key, when `LLM_FAST_MODELS` names an OpenAI model. | If used |

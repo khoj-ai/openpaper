@@ -88,6 +88,19 @@ def run_async_safely(coro: Coroutine[Any, Any, T]) -> T:
 
 
 
+def post_to_server(url: str, *, timeout: int, json: Any = None) -> requests.Response:
+    """POST a callback to the server, which admits only the shared internal secret."""
+    secret = os.getenv("JOBS_INTERNAL_SECRET", "")
+    response = requests.post(
+        url,
+        json=json,
+        timeout=timeout,
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    response.raise_for_status()
+    return response
+
+
 @celery_app.task(bind=True, name="upload_and_process_file")
 @observe(
     name="process-uploaded-pdf",
@@ -163,13 +176,7 @@ def upload_and_process_file(
 
         # Send webhook notification
         try:
-            response = requests.post(
-                webhook_url,
-                json=webhook_payload,
-                timeout=60,
-                headers={"Content-Type": "application/json"},
-            )
-            response.raise_for_status()
+            post_to_server(webhook_url, json=webhook_payload, timeout=60)
             logger.info(f"Webhook sent successfully for task {task_id}")
         except requests.RequestException as e:
             logger.error(f"Failed to send webhook for task {task_id}: {e}")
@@ -205,12 +212,7 @@ def send_failure_webhook(
         "user_message": user_message,
     }
     try:
-        requests.post(
-            webhook_url,
-            json=failure_payload,
-            timeout=timeout,
-            headers={"Content-Type": "application/json"},
-        ).raise_for_status()
+        post_to_server(webhook_url, json=failure_payload, timeout=timeout)
     except requests.RequestException as e:
         logger.error(f"Failed to send failure webhook for task {task_id}: {e}")
 
@@ -301,13 +303,7 @@ def construct_data_table_task(
         }
 
         try:
-            response = requests.post(
-                webhook_url,
-                json=webhook_payload,
-                timeout=60,
-                headers={"Content-Type": "application/json"},
-            )
-            response.raise_for_status()
+            post_to_server(webhook_url, json=webhook_payload, timeout=60)
             logger.info(f"Webhook sent successfully for task {task_id}")
         except requests.RequestException as e:
             logger.error(f"Failed to send webhook for task {task_id}: {e}")
@@ -328,12 +324,7 @@ def construct_data_table_task(
         }
 
         try:
-            requests.post(
-                webhook_url,
-                json=failure_payload,
-                timeout=60,
-                headers={"Content-Type": "application/json"},
-            ).raise_for_status()
+            post_to_server(webhook_url, json=failure_payload, timeout=60)
 
             return
         except requests.RequestException as e:
@@ -404,17 +395,10 @@ def periodic_zotero_sync(self):
     Fires at the interval configured by ZOTERO_SYNC_INTERVAL_SECONDS (default 24h).
     """
     webhook_base = os.getenv("WEBHOOK_BASE_URL", "http://localhost:8000")
-    secret = os.getenv("JOBS_INTERNAL_SECRET", "")
     sync_interval = int(ZOTERO_SYNC_INTERVAL_SECONDS)
     url = f"{webhook_base}/api/webhooks/internal/zotero-sync-all?threshold_seconds={sync_interval}"
     logger.info(f"Triggering periodic Zotero sync via {url}")
-    resp = requests.post(
-        url,
-        timeout=120,
-        headers={"Authorization": f"Bearer {secret}"},
-    )
-    resp.raise_for_status()
-    result = resp.json()
+    result = post_to_server(url, timeout=120).json()
 
     # Fire-and-forget: the server dispatches the per-user syncing to a
     # background task and responds immediately (syncing every due user takes
@@ -441,6 +425,5 @@ def delayed_referral_settlement_callback(self, webhook_url: str):
     deliver the trigger.
     """
     logger.info(f"Firing referral settlement callback: {webhook_url}")
-    resp = requests.post(webhook_url, timeout=30)
-    resp.raise_for_status()
+    resp = post_to_server(webhook_url, timeout=30)
     return {"status_code": resp.status_code, "webhook_url": webhook_url}

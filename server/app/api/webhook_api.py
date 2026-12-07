@@ -67,7 +67,20 @@ from sqlalchemy.orm.exc import ObjectDeletedError
 
 logger = logging.getLogger(__name__)
 
-webhook_router = APIRouter()
+
+def require_jobs_service(request: Request) -> None:
+    """Admit only the jobs service, which presents
+    `Authorization: Bearer <JOBS_INTERNAL_SECRET>`. Refuses every caller while
+    the secret is unset."""
+    secret = os.getenv("JOBS_INTERNAL_SECRET", "")
+    presented = request.headers.get("Authorization", "")
+    if not secret or not hmac.compare_digest(
+        presented.encode(), f"Bearer {secret}".encode()
+    ):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+
+webhook_router = APIRouter(dependencies=[Depends(require_jobs_service)])
 
 
 def _finalize_zotero_import(
@@ -977,9 +990,6 @@ def settle_referral(referral_id: str, db: Session = Depends(get_db)):
     """
     Internal callback fired by the jobs service when a referral credit hold
     has elapsed. Idempotent — re-runs on the same referral are no-ops.
-
-    Auth: the referral_id is an unguessable UUID. This matches the pattern of
-    /api/webhooks/paper-processing/{job_id}.
     """
     try:
         referral_uuid = uuid.UUID(referral_id)
@@ -1083,21 +1093,12 @@ def trigger_zotero_sync_all(
     """
     Internal endpoint called by the Celery Beat periodic task to sync new Zotero
     annotations for all users whose items haven't been synced in the past 24 hours.
-    Auth: `Authorization: Bearer <JOBS_INTERNAL_SECRET>`. Refused while the
-    secret is unset.
 
     Dispatch-and-return: syncing every due user can take minutes — far past the
     load balancer's timeout — so the response only reports how many users were
     dispatched. The per-user work runs as a background task, and its outcomes
     (per-user errors, final summary) are logged here on the server.
     """
-    secret = os.getenv("JOBS_INTERNAL_SECRET", "")
-    presented = request.headers.get("Authorization", "")
-    if not secret or not hmac.compare_digest(
-        presented.encode(), f"Bearer {secret}".encode()
-    ):
-        raise HTTPException(status_code=403, detail="Forbidden")
-
     threshold_seconds = int(
         request.query_params.get("threshold_seconds", str(24 * 3600))
     )

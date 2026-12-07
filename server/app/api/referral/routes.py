@@ -78,7 +78,7 @@ def attribute(
         },
     )
 
-    return {"success": True, "referral_id": str(referral.id)}
+    return {"success": True}
 
 
 @router.get("/balance")

@@ -24,7 +24,7 @@ Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node.js + Yarn, PostgreSQL, 
 | `jobs/.env`         | Same broker, S3, and LLM keys as server           |
 | `client/.env.local` | `NEXT_PUBLIC_API_URL=http://localhost:8000`       |
 
-**Must match across server and jobs:** `CELERY_BROKER_URL`, S3/AWS bucket vars, `JOBS_INTERNAL_SECRET` (required for the periodic Zotero sync). Server needs `CELERY_API_URL=http://localhost:8001`. `WEBHOOK_BASE_URL=http://localhost:8000` is needed by **both**: the server builds the callback URL it hands to each Celery task, and jobs uses it for the periodic Zotero sync. Unset on the server, paper ingestion silently never completes — the worker finishes extraction, then fails the callback.
+**Must match across server and jobs:** `CELERY_BROKER_URL`, S3/AWS bucket vars, `JOBS_INTERNAL_SECRET` (the server refuses every jobs callback without it, so uploads never complete). Server needs `CELERY_API_URL=http://localhost:8001`. `WEBHOOK_BASE_URL=http://localhost:8000` is needed by **both**: the server builds the callback URL it hands to each Celery task, and jobs uses it for the periodic Zotero sync. Unset on the server, paper ingestion silently never completes — the worker finishes extraction, then fails the callback.
 
 ### Required for a minimal local stack
 
@@ -39,6 +39,7 @@ Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node.js + Yarn, PostgreSQL, 
 | `CELERY_BROKER_URL`                                                                      | server + jobs                                             |
 | `CELERY_RESULT_BACKEND`                                                                  | jobs only — the server has no `redis` package, and setting it there makes every task submission fail with `No module named 'redis'` |
 | `CELERY_API_URL`                                                                         | server                                                    |
+| `JOBS_INTERNAL_SECRET`                                                                   | server + jobs, the same value                             |
 | `WEBHOOK_BASE_URL`                                                                       | jobs                                                      |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`                        | server                                                    |
 | `CLIENT_DOMAIN`, `API_DOMAIN`                                                            | server (`http://localhost:3000`, `http://localhost:8000`) |

@@ -26,7 +26,7 @@ x-jobs-service: &jobs-service
     CELERY_RESULT_BACKEND: redis://redis:6379/0
     # Webhooks land on the server over the compose network, not the host port.
     WEBHOOK_BASE_URL: http://server:8000
-    # Must match the server's, which refuses the Zotero sync without it.
+    # Must match the server's, which refuses every jobs callback without it.
     JOBS_INTERNAL_SECRET: openpaper-dev-internal
     LANGFUSE_TRACING_ENVIRONMENT: local-docker
   volumes:
