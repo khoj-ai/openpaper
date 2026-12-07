@@ -18,6 +18,8 @@ ENV NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_51O33aTCUG3OIDR6rhzcP0aDTftZyC07I
 ENV NEXT_PUBLIC_POSTHOG_KEY=phc_i84JqfidoQncsSmusoeZF9oshYHV2SebGZkKMVtF8AG
 ENV NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
 
+ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAGj0IEvtvaYGaaac
+
 
 # Copy package.json and yarn.lock to the working directory
 # This is done separately to leverage Docker cache.
