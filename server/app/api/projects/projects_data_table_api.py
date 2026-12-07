@@ -21,13 +21,14 @@ from app.schemas.responses import ComputedColumnSpec, DataTableSchema, DocumentM
 from app.schemas.user import CurrentUser
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
 # Maximum time a data table job can run before being marked as failed
 MAX_DATA_TABLES_JOB_RUNTIME = timedelta(hours=1)
+MAX_DATA_TABLE_COLUMNS = 50
 
 # Create API router
 projects_data_table_router = APIRouter()
@@ -35,14 +36,18 @@ projects_data_table_router = APIRouter()
 
 class CreateDataTableRequest(BaseModel):
     project_id: UUIDStr
-    columns: List[str]
+    columns: List[str] = Field(min_length=1, max_length=MAX_DATA_TABLE_COLUMNS)
     # Columns computed by the sandboxed compute agent from other columns.
     # Labels must also appear in `columns`; specs referencing
     # unknown columns are rejected.
-    computed_columns: List[ComputedColumnSpec] = []
+    computed_columns: List[ComputedColumnSpec] = Field(
+        default_factory=list, max_length=MAX_DATA_TABLE_COLUMNS
+    )
     # Columns whose value is a per-paper collection (one cited entry per
     # instance found) rather than a scalar. Subset of `columns`.
-    list_columns: List[str] = []
+    list_columns: List[str] = Field(
+        default_factory=list, max_length=MAX_DATA_TABLE_COLUMNS
+    )
 
 
 class ProposeDataTableSchemaRequest(BaseModel):
