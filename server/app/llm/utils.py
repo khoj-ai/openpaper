@@ -108,7 +108,7 @@ def is_provider_outage(exc: BaseException) -> bool:
 
 
 def another_model_may_answer(exc: BaseException) -> bool:
-    """Whether the role's next model is worth a try: after an outage, and after
+    """Whether the tier's next model is worth a try: after an outage, and after
     any block. The model that declined would most likely decline again, but
     another model's safety thresholds may let a legitimate request through."""
     return isinstance(exc, LLMBlockedError) or is_provider_outage(exc)
@@ -116,7 +116,7 @@ def another_model_may_answer(exc: BaseException) -> bool:
 
 # Every attempt a model gets at one request, the SDK's included: one more after
 # a failure another draw could clear (see is_provider_outage), then the request
-# moves to the role's next model. A block skips the second attempt unless a
+# moves to the tier's next model. A block skips the second attempt unless a
 # fresh draw may clear it. The SDKs retry nothing themselves.
 ATTEMPTS_PER_MODEL = 2
 

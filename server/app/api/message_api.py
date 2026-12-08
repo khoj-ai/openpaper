@@ -237,7 +237,7 @@ async def _stream_chat_chunks(
 async def get_configured_models(
     _: CurrentUser = Depends(get_admin_user),
 ) -> dict:
-    """The models each role runs on, in fallback order."""
+    """The models each tier runs on, in fallback order."""
     return operations.configured_models()
 
 

@@ -152,7 +152,7 @@ class ScriptWriter:
 def script_writer(*scripts: str) -> Iterator[ScriptWriter]:
     """Have the application's model provider be one that writes these scripts."""
     writer = ScriptWriter(*scripts)
-    models = {role: [ModelEntry("gemini", "m")] for role in ModelType}
+    models = {tier: [ModelEntry("gemini", "m")] for tier in ModelType}
     with (
         patch.object(operations, "models", models),
         patch.object(operations, "_providers", {"gemini": writer}),

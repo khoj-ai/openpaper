@@ -28,11 +28,11 @@ Add the following environment variables to your `.env` file:
 ```bash
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/annotated-paper
 GEMINI_API_KEY="your_gemini_api_key" # Replace with your actual API key from step 3
-LLM_DEFAULT_MODELS=gemini:gemini-3.8-flash
-LLM_FAST_MODELS=gemini:gemini-3.5-flash-lite
+LLM_SMART_MODELS=gemini:gemini-3.8-flash
+LLM_LITE_MODELS=gemini:gemini-3.5-flash-lite
 ```
 
-Each role can list more models to fall back to, from any provider, and set a reasoning effort per model; see `.env.example`.
+Each tier can list more models to fall back to, from any provider, and set a reasoning effort per model. `LLM_MEDIUM_MODELS` is optional and falls back to the smart tier's models; see `.env.example`.
 
 ## Start the Application
 

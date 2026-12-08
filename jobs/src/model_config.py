@@ -1,10 +1,10 @@
 """The models the jobs service extracts with, configured in env.
 
-LLM_FAST_MODELS lists them in priority order, the same variable and format
+LLM_LITE_MODELS lists them in priority order, the same variable and format
 the server reads: comma-separated `provider:model` entries, each optionally
 with `@reasoning_effort`.
 
-    LLM_FAST_MODELS=gemini:gemini-3.5-flash-lite,openai:gpt-6-luna
+    LLM_LITE_MODELS=gemini:gemini-3.5-flash-lite,openai:gpt-6-luna
 
 Metadata and data table extraction run on the first model and move down the
 list when one fails on the provider's side. An entry without an effort runs at
@@ -14,7 +14,7 @@ gemini and openai have clients of their own here. Any other provider name but
 anthropic is served over the OpenAI Responses API from `<NAME>_BASE_URL`, with
 `<NAME>_API_KEY`, as on the server:
 
-    LLM_FAST_MODELS=meta:muse-ember-1.0@xhigh,openai:gpt-6-luna@low
+    LLM_LITE_MODELS=meta:muse-ember-1.0@xhigh,openai:gpt-6-luna@low
     META_BASE_URL=https://api.meta.ai/v1
 """
 
@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from typing import List, Optional
 
-MODELS_ENV_VAR = "LLM_FAST_MODELS"
+MODELS_ENV_VAR = "LLM_LITE_MODELS"
 
 # A provider name doubles as the prefix of its env vars.
 PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_]*")

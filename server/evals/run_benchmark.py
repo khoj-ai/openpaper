@@ -393,7 +393,7 @@ async def run_single_question(
     current_user: CurrentUser,
     paper_id: str,
     question: str,
-    model_type: ModelType = ModelType.PAPER,
+    model_type: ModelType = ModelType.MEDIUM,
 ) -> dict:
     """Run a single question through chat_with_paper and return the result."""
     # Create a fresh conversation for isolation
@@ -450,7 +450,7 @@ def run_single_question_baseline(
     db,
     paper_id: str,
     question: str,
-    model_type: ModelType = ModelType.PAPER,
+    model_type: ModelType = ModelType.MEDIUM,
 ) -> dict:
     """Run a single question directly against the LLM with the PDF, no harness."""
     import httpx
@@ -498,7 +498,7 @@ async def _run_single_row(
     paper_id: str,
     max_retries: int,
     baseline: bool,
-    model_type: ModelType = ModelType.PAPER,
+    model_type: ModelType = ModelType.MEDIUM,
 ) -> dict:
     """Run a single eval row with retries, using its own DB session.
 
@@ -609,7 +609,7 @@ async def run_eval_questions(
     max_retries: int = 3,
     baseline: bool = False,
     batch_size: int = 5,
-    model_type: ModelType = ModelType.PAPER,
+    model_type: ModelType = ModelType.MEDIUM,
 ):
     """Run eval questions in parallel batches, writing results to disk after each batch.
 
@@ -924,7 +924,7 @@ def build_judge_prompt(result: dict) -> str:
 
 @cache
 def judge() -> BaseLLMClient:
-    return BaseLLMClient({ModelType.DEFAULT: [JUDGE_MODEL]})
+    return BaseLLMClient({ModelType.SMART: [JUDGE_MODEL]})
 
 
 def judge_single_result(result: dict) -> dict:
@@ -1233,14 +1233,14 @@ def _sanitize_for_filename(name: str) -> str:
 
 
 def configured_model(model_type: ModelType) -> dict:
-    """The model the role answers on first: the one this run measures."""
+    """The model the tier answers on first: the one this run measures."""
     return operations.configured_models()[model_type.value][0]
 
 
 def results_key(model_type: ModelType) -> str:
     """The configured model and its reasoning effort, safe for a filename, so
-    runs against different models or efforts, or a role's default and fast
-    models, write to distinct files."""
+    runs against different models or efforts, or tiers, write to distinct
+    files."""
     model = configured_model(model_type)
     effort = f"@{model['reasoning_effort']}" if model["reasoning_effort"] else ""
     return _sanitize_for_filename(f"{model['model']}{effort}")
@@ -1581,9 +1581,8 @@ def print_all_providers_comparison(
 ):
     """Discover all models in the results directory and print a cross-model comparison.
 
-    Each unique model name becomes its own column. Default and fast variants
-    of the same provider naturally appear as distinct models because their
-    underlying model names differ.
+    Each unique model name becomes its own column, so one provider's models
+    for different tiers appear as distinct models.
     """
     models = discover_models(output_dir)
     if not models:
@@ -1840,13 +1839,13 @@ def main():
         help="Output directory for results (default: evals/results)",
     )
     parser.add_argument(
-        "--fast",
+        "--lite",
         action="store_true",
-        help="Answer on the fast role's model instead of the default role's",
+        help="Answer on the lite tier's model instead of the medium tier's",
     )
     args = parser.parse_args()
 
-    model_type = ModelType.FAST if args.fast else ModelType.PAPER
+    model_type = ModelType.LITE if args.lite else ModelType.MEDIUM
     model = configured_model(model_type)
     model_name = model["model"]
 
@@ -1875,8 +1874,8 @@ def main():
         effective_limit = 100
 
     mode_label = "BASELINE" if args.baseline else "HARNESS"
-    if args.fast:
-        mode_label += " (fast)"
+    if args.lite:
+        mode_label += " (lite)"
 
     # Load dataset and manifest
     with open(args.dataset) as f:

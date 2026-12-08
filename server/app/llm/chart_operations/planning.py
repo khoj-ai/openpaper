@@ -336,7 +336,7 @@ class ChartPlanning(DataTableOperations):
             ],
             history=history,
             system_prompt=CHART_SCOPE_SYSTEM_PROMPT,
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             schema=ChartScope.model_json_schema(),
         )
         if not response or not response.text:
@@ -413,7 +413,7 @@ class ChartPlanning(DataTableOperations):
             ],
             history=history,
             system_prompt=CHART_PLAN_SYSTEM_PROMPT,
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             schema=ChartPlanCandidates.model_json_schema(),
         )
         if not response or not response.text:

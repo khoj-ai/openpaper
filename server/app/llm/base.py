@@ -33,24 +33,24 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-# How long one non-streamed call may take before it counts as hung, by role.
+# How long one non-streamed call may take before it counts as hung, by tier.
 # Far longer than its answers take, so a timeout fails over a call that hung
 # rather than one that is slow. Answer streams time out when idle instead (see
 # stream_with_retry).
 CALL_TIMEOUT_SECONDS = {
-    ModelType.DEFAULT: 120,
-    ModelType.FAST: 60,
-    ModelType.PAPER: 120,
+    ModelType.SMART: 120,
+    ModelType.MEDIUM: 120,
+    ModelType.LITE: 60,
 }
 
 
 class BaseLLMClient:
-    """Unified LLM client that runs each call on its role's models, falling
+    """Unified LLM client that runs each call on its tier's models, falling
     back down the list when one fails outright."""
 
     def __init__(self, models: Optional[Dict[ModelType, List[ModelEntry]]] = None):
         self.models = models if models is not None else model_chains_from_env()
-        # Only the providers some role runs on are set up. Each needs its API
+        # Only the providers some tier runs on are set up. Each needs its API
         # key, and one served over the Responses API its base URL too.
         self._providers: Dict[str, BaseLLMProvider] = {}
         for chain in self.models.values():
@@ -59,7 +59,7 @@ class BaseLLMClient:
                     self._providers[entry.provider] = make_provider(entry.provider)
 
     def configured_models(self) -> Dict[str, List[Dict[str, Optional[str]]]]:
-        """The models each role runs on, in fallback order."""
+        """The models each tier runs on, in fallback order."""
         return {
             model_type.value: [entry.as_dict() for entry in chain]
             for model_type, chain in self.models.items()
@@ -79,17 +79,17 @@ class BaseLLMClient:
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
-        model_type: ModelType = ModelType.DEFAULT,
+        model_type: ModelType = ModelType.SMART,
         enable_thinking: bool = True,
         schema: Optional[Union[Dict, type[BaseModel]]] = None,
         reasoning_effort: Optional[ReasoningEffort] = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate content on the role's first model.
+        """Generate content on the tier's first model.
 
         A failure another draw could clear (see is_provider_outage) gets one
         more attempt on the same model, then the same request goes to the
-        role's next model, as send_message_stream does. A block goes to the
+        tier's next model, as send_message_stream does. A block goes to the
         next model at once (see another_model_may_answer). A failure no other
         attempt could fix is raised as-is.
 
@@ -140,7 +140,7 @@ class BaseLLMClient:
                             "llm_generate_fallback", entry, fallback, e, model_type
                         )
                         break
-        raise ValueError(f"No models configured for the {model_type.value} role")
+        raise ValueError(f"No models configured for the {model_type.value} tier")
 
     def _generate_with(
         self,
@@ -254,19 +254,19 @@ class BaseLLMClient:
         history: ChatHistory,
         system_prompt: str,
         file: FileContent | None = None,
-        model_type: ModelType = ModelType.DEFAULT,
+        model_type: ModelType = ModelType.SMART,
         reasoning_effort: Optional[ReasoningEffort] = None,
         function_declarations: Optional[List[Dict]] = None,
         tool_turns: Optional[List[ToolTurn]] = None,
         tool_choice: ToolChoice = "auto",
         **kwargs,
     ) -> AsyncIterator[StreamChunk]:
-        """Send a message and stream the response from the role's first model.
+        """Send a message and stream the response from the tier's first model.
 
         Iterate with `async for`. A chunk with `is_restart` set means the
         answer streamed so far has been abandoned and a complete replacement
         follows: either the provider re-sent a dropped request, or the model
-        failed outright or declined, and the same request went to the role's
+        failed outright or declined, and the same request went to the tier's
         next model. A failure another model cannot fix — a malformed request,
         a bug — is raised as-is (see another_model_may_answer).
         `reasoning_effort` overrides each model's configured effort, as in

@@ -1,15 +1,17 @@
-"""The models each role runs on, configured in env.
+"""The models each capability tier runs on, configured in env.
 
-Each role lists its models in priority order, comma-separated, each written
+Each tier lists its models in priority order, comma-separated, each written
 `provider:model`, optionally with `@reasoning_effort`:
 
-    LLM_DEFAULT_MODELS=gemini:gemini-3.8-flash,openai:gpt-6.1-terra
-    LLM_FAST_MODELS=gemini:gemini-3.5-flash-lite,openai:gpt-6-luna@low
+    LLM_SMART_MODELS=gemini:gemini-3.8-flash,openai:gpt-6.1-terra
+    LLM_LITE_MODELS=gemini:gemini-3.5-flash-lite,openai:gpt-6-luna@low
 
-Chat with a single paper runs on LLM_PAPER_MODELS when it is set, and on the
-default role's models when it is not.
+The smart tier writes the answers that take the most judgment, the lite tier
+does quick, frequent work such as gathering evidence, and the medium tier sits
+between them. LLM_MEDIUM_MODELS is optional: unset, the medium tier runs on
+the smart tier's models.
 
-A call runs on its role's first model and moves down the list when a model
+A call runs on its tier's first model and moves down the list when a model
 fails outright (see is_provider_outage). An entry without an effort runs at
 the model's own default.
 
@@ -17,7 +19,7 @@ gemini, openai and anthropic have clients of their own. Any other provider
 name is served over the OpenAI Responses API from `<NAME>_BASE_URL`, with
 `<NAME>_API_KEY`:
 
-    LLM_FAST_MODELS=meta:muse-ember-1.0@xhigh,openai:gpt-6-luna@low
+    LLM_LITE_MODELS=meta:muse-ember-1.0@xhigh,openai:gpt-6-luna@low
     META_BASE_URL=https://api.meta.ai/v1
 """
 
@@ -31,9 +33,9 @@ from app.llm.provider import LLMProvider
 
 
 class ModelType(Enum):
-    DEFAULT = "default"
-    FAST = "fast"
-    PAPER = "paper"
+    SMART = "smart"
+    MEDIUM = "medium"
+    LITE = "lite"
 
 
 # Every level a provider names; which ones a model accepts is the model's call.
@@ -41,13 +43,13 @@ ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "
 REASONING_EFFORTS: tuple[str, ...] = get_args(ReasoningEffort)
 
 MODEL_ENV_VARS = {
-    ModelType.DEFAULT: "LLM_DEFAULT_MODELS",
-    ModelType.FAST: "LLM_FAST_MODELS",
-    ModelType.PAPER: "LLM_PAPER_MODELS",
+    ModelType.SMART: "LLM_SMART_MODELS",
+    ModelType.MEDIUM: "LLM_MEDIUM_MODELS",
+    ModelType.LITE: "LLM_LITE_MODELS",
 }
 
-# Roles that may be left unset, and the role whose models they run on then.
-OPTIONAL_ROLES = {ModelType.PAPER: ModelType.DEFAULT}
+# Tiers that may be left unset, and the tier whose models they run on then.
+OPTIONAL_TIERS = {ModelType.MEDIUM: ModelType.SMART}
 
 FORMAT_HINT = (
     "Expected comma-separated provider:model[@reasoning_effort] entries, "
@@ -103,7 +105,7 @@ def parse_model_chain(value: str) -> List[ModelEntry]:
 
 
 def model_chains_from_env() -> Dict[ModelType, List[ModelEntry]]:
-    """Read every role's models from env, raising on any that are missing or
+    """Read every tier's models from env, raising on any that are missing or
     malformed so a misconfigured server fails at startup, not on a request."""
     chains: Dict[ModelType, List[ModelEntry]] = {}
     for model_type, var in MODEL_ENV_VARS.items():
@@ -111,8 +113,8 @@ def model_chains_from_env() -> Dict[ModelType, List[ModelEntry]]:
             chains[model_type] = parse_model_chain(os.getenv(var, ""))
         except ValueError as e:
             raise ValueError(f"{var}: {e}. {FORMAT_HINT}") from None
-        if not chains[model_type] and model_type not in OPTIONAL_ROLES:
+        if not chains[model_type] and model_type not in OPTIONAL_TIERS:
             raise ValueError(f"{var} is not set. {FORMAT_HINT}")
-    for model_type, fallback in OPTIONAL_ROLES.items():
+    for model_type, fallback in OPTIONAL_TIERS.items():
         chains[model_type] = chains[model_type] or chains[fallback]
     return chains

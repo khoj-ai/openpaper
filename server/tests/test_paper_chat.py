@@ -303,7 +303,7 @@ class ChatRouteTest(DatabaseTestCase):
         with patch.object(s3_service, "s3_client", s3), patch.object(
             app_operations,
             "models",
-            {role: [ModelEntry("gemini", "m")] for role in ModelType},
+            {tier: [ModelEntry("gemini", "m")] for tier in ModelType},
         ), patch.object(app_operations, "_providers", {"gemini": provider}):
             response = asyncio.run(post())
 

@@ -47,8 +47,8 @@ jobs:
           OPENAI_API_KEY: ci-placeholder
           ANTHROPIC_API_KEY: ci-placeholder
           STRIPE_API_KEY: ci-placeholder
-          LLM_DEFAULT_MODELS: gemini:ci-placeholder,openai:ci-placeholder
-          LLM_FAST_MODELS: gemini:ci-placeholder,openai:ci-placeholder
+          LLM_SMART_MODELS: gemini:ci-placeholder,openai:ci-placeholder
+          LLM_LITE_MODELS: gemini:ci-placeholder,openai:ci-placeholder
       steps:
           - name: Checkout code
             uses: actions/checkout@v7
@@ -80,7 +80,7 @@ jobs:
       env:
           # Presence-only, as for the server: the suite fakes the model and S3.
           GOOGLE_API_KEY: ci-placeholder
-          LLM_FAST_MODELS: gemini:ci-placeholder
+          LLM_LITE_MODELS: gemini:ci-placeholder
       steps:
           - name: Checkout code
             uses: actions/checkout@v7

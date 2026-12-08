@@ -498,7 +498,7 @@ class ChartExtracting(DataTableOperations):
                     "Return an empty records array if this paper does not report all of "
                     "them; never return an empty values object."
                 ),
-                model_type=ModelType.FAST,
+                model_type=ModelType.LITE,
                 schema=extraction_schema,
             )
             if not response or not response.text:

@@ -111,7 +111,7 @@ class ConversationOperations(BaseLLMClient):
         response = self.generate_content(
             contents=message_content,
             system_prompt=RENAME_CONVERSATION_SYSTEM_PROMPT,
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             reasoning_effort="low",
         )
 
@@ -172,7 +172,7 @@ class DataTableOperations(BaseLLMClient):
         response = self.generate_content(
             contents=message_content,
             system_prompt=NAME_DATA_TABLE_SYSTEM_PROMPT,
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             reasoning_effort="low",
         )
 
@@ -264,7 +264,7 @@ class DataTableOperations(BaseLLMClient):
                     restrict_to_paper_ids=list(paper_titles),
                 )
             ],
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             max_turns=self.PROPOSE_MAX_TURNS,
             result_chars=self.PROPOSE_TOOL_RESULT_CHARS,
             budget_chars=self.PROPOSE_TOOL_BUDGET_CHARS,
@@ -366,7 +366,7 @@ class DataTableOperations(BaseLLMClient):
         response = self.generate_content(
             contents=[TextContent(text=final_prompt)],
             system_prompt=PROPOSE_DATA_TABLE_SCHEMA_FINAL_SYSTEM_PROMPT,
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             schema=DataTableSchemaProposal.model_json_schema(),
         )
 

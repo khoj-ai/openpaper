@@ -215,7 +215,7 @@ class PaperOperations(BaseLLMClient):
         current_user: CurrentUser,
         user_references: Optional[Sequence[str]] = None,
         response_style: Optional[str] = "normal",
-        model_type: ModelType = ModelType.PAPER,
+        model_type: ModelType = ModelType.MEDIUM,
     ) -> AsyncGenerator[Union[str, dict], None]:
         """
         Chat with the paper using the specified model

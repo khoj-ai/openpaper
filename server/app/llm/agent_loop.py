@@ -126,7 +126,7 @@ class AgentLoop:
         max_turns: int,
         wants_reply: bool = True,
         history: Optional[ChatHistory] = None,
-        model_type: ModelType = ModelType.FAST,
+        model_type: ModelType = ModelType.LITE,
         enable_thinking: bool = False,
         result_chars: int = 30_000,
         budget_chars: int = 120_000,

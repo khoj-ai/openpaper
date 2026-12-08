@@ -87,12 +87,12 @@ USAGE_FIELDS = TOKEN_KEYS + ["llm_calls", "answer_model", "answer_provider"]
 
 def server_models(client: OpenPaperClient) -> dict[str, Any]:
     """Which models this run is actually measuring, as the server reports them
-    to an admin. Multi-paper chat uses two roles: the fast role drives the
-    evidence-gathering agent loop, the default role writes the answer. Each
-    role lists the models it falls back to after its first."""
+    to an admin. Multi-paper chat uses two tiers: the lite tier drives the
+    evidence-gathering agent loop, the smart tier writes the answer. Each
+    tier lists the models it falls back to after its first."""
     try:
         models = client._request("GET", "/api/message/models").json()
-        answer, evidence = models["default"][0], models["fast"][0]
+        answer, evidence = models["smart"][0], models["lite"][0]
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Could not read the server's models: {e}")
         return {

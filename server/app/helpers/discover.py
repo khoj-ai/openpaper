@@ -45,7 +45,7 @@ def decompose_query(question: str) -> list[str]:
     response = llm_client.generate_content(
         contents=question,
         system_prompt=DECOMPOSE_PROMPT,
-        model_type=ModelType.FAST,
+        model_type=ModelType.LITE,
         enable_thinking=False,
         schema=DecomposeResponse.model_json_schema(),
         reasoning_effort="low",

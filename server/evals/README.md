@@ -55,11 +55,11 @@ uv run python -m evals.run_benchmark --full
 # Baseline mode (raw PDF, no harness)
 uv run python -m evals.run_benchmark --baseline
 
-# Answer on the fast role's model
-uv run python -m evals.run_benchmark --fast
+# Answer on the lite tier's model
+uv run python -m evals.run_benchmark --lite
 
-# Another model or reasoning effort: set single-paper chat's models for the run
-LLM_PAPER_MODELS=openai:gpt-6.1-terra@high uv run python -m evals.run_benchmark
+# Another model or reasoning effort: set the medium tier's models for the run
+LLM_MEDIUM_MODELS=openai:gpt-6.1-terra@high uv run python -m evals.run_benchmark
 
 # Compare the configured model's harness vs baseline
 uv run python -m evals.run_benchmark --compare
@@ -73,7 +73,7 @@ Key flags:
 - `--limit N` -- Sample N evenly-spaced rows
 - `--baseline` -- Skip the harness, send PDF directly to the LLM
 - `--batch-size N` -- Parallel questions per batch (default 5)
-- `--fast` -- Answer on the fast role's model
+- `--lite` -- Answer on the lite tier's model
 - `--compare` -- Print the configured model's harness vs baseline table and exit
 - `--compare-all` -- Print the table for every model with results on disk and exit
 - `--skip-setup` -- Skip user/paper scaffolding on re-runs

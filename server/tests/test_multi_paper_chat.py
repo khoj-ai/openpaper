@@ -32,8 +32,8 @@ from app.llm.model_config import ModelEntry, ModelType
 from app.llm.multi_paper_operations import MultiPaperOperations
 from app.llm.operations import operations as app_operations
 from app.llm.provider import FileContent, LLMResponse, StreamChunk, SupplementaryContent
-from app.schemas.message import EvidenceSummaryResponse
 from app.main import app
+from app.schemas.message import EvidenceSummaryResponse
 from app.schemas.responses import ToolCall
 from tests.db import DatabaseTestCase
 from tests.fakes import llm_client
@@ -316,7 +316,9 @@ class ChatRouteTest(DatabaseTestCase):
             )
             self.db.add(paper)
             self.db.flush()
-            paper_crud.index_paper_passages(self.db, paper_id=paper.id, raw_content=text)
+            paper_crud.index_paper_passages(
+                self.db, paper_id=paper.id, raw_content=text
+            )
         conversation = Conversation(
             user_id=user.id, conversable_type=ConversableType.EVERYTHING
         )
@@ -347,7 +349,7 @@ class ChatRouteTest(DatabaseTestCase):
         with patch.object(
             app_operations,
             "models",
-            {role: [ModelEntry("gemini", "m")] for role in ModelType},
+            {tier: [ModelEntry("gemini", "m")] for tier in ModelType},
         ), patch.object(app_operations, "_providers", {"gemini": provider}):
             response = asyncio.run(post())
 

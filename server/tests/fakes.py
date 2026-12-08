@@ -44,10 +44,10 @@ SEARCH = {
 
 
 def llm_client(*chain: ModelEntry, cls: Any = BaseLLMClient, **providers: Any) -> Any:
-    """A client, of the given class, whose every role runs on the given
+    """A client, of the given class, whose every tier runs on the given
     models in order, each served by the provider registered under its name."""
     client = cls(models={})
-    client.models = {role: list(chain) for role in ModelType}
+    client.models = {tier: list(chain) for tier in ModelType}
     client._providers = dict(providers)
     return client
 

@@ -331,7 +331,7 @@ class EvidenceOperations(BaseLLMClient):
                 for tool in tools
             ],
             history=conversation_history,
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             enable_thinking=True,
             max_turns=EVIDENCE_MAX_TURNS,
             wants_reply=False,
@@ -621,7 +621,7 @@ class EvidenceOperations(BaseLLMClient):
                 self.generate_content,
                 system_prompt="You are a research assistant that summarizes evidence snippets from research papers.",
                 contents=message_content,
-                model_type=ModelType.FAST,
+                model_type=ModelType.LITE,
                 schema=EvidenceSummaryResponse,
             )
 
@@ -692,7 +692,7 @@ class EvidenceOperations(BaseLLMClient):
                 "matching the schema."
             ),
             contents=message_content,
-            model_type=ModelType.FAST,
+            model_type=ModelType.LITE,
             schema=KEYWORD_EXTRACTION_SCHEMA,
             reasoning_effort="low",
         )

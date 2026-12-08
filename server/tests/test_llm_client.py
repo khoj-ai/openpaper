@@ -1,14 +1,14 @@
 """What a model call does when its model fails.
 
-A call runs on its role's first model. A failure another attempt could clear
+A call runs on its tier's first model. A failure another attempt could clear
 (a dropped connection, an overloaded provider, an empty answer, a recitation)
 gets one more attempt on that model, and then the same request goes to the
-role's next model. A block goes to the next model at once, since the model
+tier's next model. A block goes to the next model at once, since the model
 that declined would decline again but another may not. Whatever the failed
 model had already streamed is taken back first. A failure no other model
 could fix, such as a malformed request or a bug, is raised as it is.
 
-Also here: how each role's models are read from env, and how the tokens of
+Also here: how each tier's models are read from env, and how the tokens of
 every call made for a turn are counted.
 """
 
@@ -241,9 +241,9 @@ class FakeProvider:
         return LLMResponse(text=item, model=model, provider=self.provider)
 
 
-GEMINI_DEFAULT = ModelEntry(LLMProvider.GEMINI, "gemini-default")
-OPENAI_DEFAULT = ModelEntry(LLMProvider.OPENAI, "openai-default")
-OPENAI_FAST = ModelEntry(LLMProvider.OPENAI, "openai-fast")
+GEMINI_SMART = ModelEntry(LLMProvider.GEMINI, "gemini-smart")
+OPENAI_SMART = ModelEntry(LLMProvider.OPENAI, "openai-smart")
+OPENAI_LITE = ModelEntry(LLMProvider.OPENAI, "openai-lite")
 
 
 class ModelChainTestCase(unittest.IsolatedAsyncioTestCase):
@@ -254,7 +254,7 @@ class ModelChainTestCase(unittest.IsolatedAsyncioTestCase):
         self,
         primary_script,
         fallback_script=("a fallback answer",),
-        models=(GEMINI_DEFAULT, OPENAI_DEFAULT),
+        models=(GEMINI_SMART, OPENAI_SMART),
     ) -> BaseLLMClient:
         self.primary = FakeProvider(LLMProvider.GEMINI, primary_script)
         self.secondary = FakeProvider(LLMProvider.OPENAI, fallback_script)
@@ -406,8 +406,8 @@ class GenerateContentFallbackTest(ModelChainTestCase):
         client = self.make_client(
             [gemini_status(503, "UNAVAILABLE")],
             models=[
-                GEMINI_DEFAULT,
-                ModelEntry(LLMProvider.OPENAI, "openai-default", "high"),
+                GEMINI_SMART,
+                ModelEntry(LLMProvider.OPENAI, "openai-smart", "high"),
             ],
         )
 
@@ -415,14 +415,14 @@ class GenerateContentFallbackTest(ModelChainTestCase):
 
         self.assertEqual(
             self.primary.requests + self.secondary.requests,
-            [("gemini-default", "low")] * 2 + [("openai-default", "low")],
+            [("gemini-smart", "low")] * 2 + [("openai-smart", "low")],
         )
 
 
 class FailureClassificationTest(unittest.TestCase):
     def test_what_another_attempt_or_model_can_and_cannot_fix(self):
         """For each failure: whether the same model gets another attempt, and
-        whether the role's next model is worth a try."""
+        whether the tier's next model is worth a try."""
         request = httpx2.Request("POST", "https://api")
         cases = [
             (gemini_status(503, "UNAVAILABLE"), True, True),
@@ -460,7 +460,7 @@ class ModelConfigTest(unittest.TestCase):
     def env(self, **values: str):
         """The environment with only the given model lists and keys set."""
         unset = [
-            *("LLM_DEFAULT_MODELS", "LLM_FAST_MODELS", "LLM_PAPER_MODELS"),
+            *("LLM_SMART_MODELS", "LLM_MEDIUM_MODELS", "LLM_LITE_MODELS"),
             *("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"),
             *("META_BASE_URL", "META_API_KEY"),
         ]
@@ -470,56 +470,56 @@ class ModelConfigTest(unittest.TestCase):
         for name in set(unset) - set(values):
             os.environ.pop(name, None)
 
-    def test_each_role_reads_its_models_in_order_from_env(self):
+    def test_each_tier_reads_its_models_in_order_from_env(self):
         self.env(
-            LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash, OpenAI:gpt-6.1-terra@High",
-            LLM_FAST_MODELS="anthropic:claude-haiku-5-5@low,",
+            LLM_SMART_MODELS="gemini:gemini-3.8-flash, OpenAI:gpt-6.1-terra@High",
+            LLM_LITE_MODELS="anthropic:claude-haiku-5-5@low,",
         )
-        default = [
+        smart = [
             ModelEntry(LLMProvider.GEMINI, "gemini-3.8-flash"),
             ModelEntry(LLMProvider.OPENAI, "gpt-6.1-terra", "high"),
         ]
-        fast = [ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5", "low")]
-        # Single-paper chat runs on the default role's models, unless set.
+        lite = [ModelEntry(LLMProvider.ANTHROPIC, "claude-haiku-5-5", "low")]
+        # The medium tier runs on the smart tier's models, unless set.
         self.assertEqual(
             model_chains_from_env(),
             {
-                ModelType.DEFAULT: default,
-                ModelType.FAST: fast,
-                ModelType.PAPER: default,
+                ModelType.SMART: smart,
+                ModelType.MEDIUM: smart,
+                ModelType.LITE: lite,
             },
         )
 
-        os.environ["LLM_PAPER_MODELS"] = "openai:gpt-6.2-sol@medium"
+        os.environ["LLM_MEDIUM_MODELS"] = "openai:gpt-6.2-sol@medium"
         self.assertEqual(
-            model_chains_from_env()[ModelType.PAPER],
+            model_chains_from_env()[ModelType.MEDIUM],
             [ModelEntry(LLMProvider.OPENAI, "gpt-6.2-sol", "medium")],
         )
 
-    def test_a_missing_or_malformed_role_refuses_to_start(self):
+    def test_a_missing_or_malformed_tier_refuses_to_start(self):
         cases = {
-            "": "LLM_FAST_MODELS is not set",
+            "": "LLM_LITE_MODELS is not set",
             "gemini": "no model named",
             "my-llm:qwen-4": "invalid provider 'my-llm'",
             "gemini:gemini-3.8-flash@fast": "unknown reasoning effort 'fast'",
         }
-        for fast, error in cases.items():
-            with self.subTest(fast=fast):
+        for lite, error in cases.items():
+            with self.subTest(lite=lite):
                 self.env(
-                    LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash", LLM_FAST_MODELS=fast
+                    LLM_SMART_MODELS="gemini:gemini-3.8-flash", LLM_LITE_MODELS=lite
                 )
                 with self.assertRaisesRegex(ValueError, error):
                     BaseLLMClient()
 
-    def test_only_the_providers_a_role_runs_on_need_a_key(self):
+    def test_only_the_providers_a_tier_runs_on_need_a_key(self):
         self.env(
             GEMINI_API_KEY="test-key",
-            LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash",
-            LLM_FAST_MODELS="gemini:gemini-3.5-flash-lite",
+            LLM_SMART_MODELS="gemini:gemini-3.8-flash",
+            LLM_LITE_MODELS="gemini:gemini-3.5-flash-lite",
         )
         self.assertEqual(list(BaseLLMClient()._providers), [LLMProvider.GEMINI])
 
-        os.environ["LLM_FAST_MODELS"] = "openai:gpt-6-luna"
+        os.environ["LLM_LITE_MODELS"] = "openai:gpt-6-luna"
         with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"):
             BaseLLMClient()
 
@@ -529,8 +529,8 @@ class ModelConfigTest(unittest.TestCase):
         has either unset."""
         self.env(
             GEMINI_API_KEY="test-key",
-            LLM_DEFAULT_MODELS="gemini:gemini-3.8-flash",
-            LLM_FAST_MODELS="meta:muse-ember-1.0",
+            LLM_SMART_MODELS="gemini:gemini-3.8-flash",
+            LLM_LITE_MODELS="meta:muse-ember-1.0",
         )
         with self.assertRaisesRegex(ValueError, "META_BASE_URL is required"):
             BaseLLMClient()
@@ -563,7 +563,7 @@ class ModelConfigTest(unittest.TestCase):
             with patch.object(
                 operations,
                 "models",
-                {ModelType.DEFAULT: [OPENAI_DEFAULT], ModelType.FAST: [OPENAI_FAST]},
+                {ModelType.SMART: [OPENAI_SMART], ModelType.LITE: [OPENAI_LITE]},
             ):
                 responses[is_admin] = client.get("/api/message/models")
 
@@ -571,8 +571,8 @@ class ModelConfigTest(unittest.TestCase):
         self.assertEqual(
             responses[True].json(),
             {
-                "default": [OPENAI_DEFAULT.as_dict()],
-                "fast": [OPENAI_FAST.as_dict()],
+                "smart": [OPENAI_SMART.as_dict()],
+                "lite": [OPENAI_LITE.as_dict()],
             },
         )
 
@@ -628,7 +628,7 @@ class TurnUsageTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_a_turn_is_charged_for_every_call_made_for_it(self):
-        """A tool-loop step on a worker thread, on the fast role's model at
+        """A tool-loop step on a worker thread, on the lite tier's model at
         another provider, then the streamed answer, whose every chunk reports
         the usage of the attempt so far. The first attempt only thinks and is
         sent again, and its tokens were spent too."""
@@ -669,12 +669,12 @@ class TurnUsageTest(unittest.IsolatedAsyncioTestCase):
             gemini=gemini_provider(gemini_api), openai=openai_provider(openai_api)
         )
         client.models = {
-            ModelType.DEFAULT: [GEMINI_DEFAULT],
-            ModelType.FAST: [OPENAI_FAST],
+            ModelType.SMART: [GEMINI_SMART],
+            ModelType.LITE: [OPENAI_LITE],
         }
 
         meter = start_usage_meter()
-        await asyncio.to_thread(client.generate_content, "q", model_type=ModelType.FAST)
+        await asyncio.to_thread(client.generate_content, "q", model_type=ModelType.LITE)
         answer = await collect(
             client.send_message_stream(message="q", history=[], system_prompt="s")
         )
@@ -692,7 +692,7 @@ class TurnUsageTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             (meter.llm_calls, meter.answer_provider, meter.answer_model),
-            (2, "gemini", "gemini-default"),
+            (2, "gemini", "gemini-smart"),
         )
 
 

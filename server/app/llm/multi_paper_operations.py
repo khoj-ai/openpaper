@@ -336,7 +336,7 @@ class MultiPaperOperations(EvidenceOperations):
         response = await asyncio.to_thread(
             self.generate_content,
             contents=message_content,
-            model_type=ModelType.DEFAULT,
+            model_type=ModelType.SMART,
             schema=AudioOverviewForLLM,
         )
 

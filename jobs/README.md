@@ -166,10 +166,10 @@ The following environment variables are required to run the Jobs Service:
 | `CELERY_BROKER_URL`     | The URL for the Celery message broker (RabbitMQ).   | Yes      |
 | `CELERY_RESULT_BACKEND` | The URL for the Celery result backend (Redis).   | Yes      |
 | `JOBS_INTERNAL_SECRET`  | Shared secret presented on every callback to the server. Must equal the server's. | Yes |
-| `LLM_FAST_MODELS`       | The models extraction runs on, in fallback order: comma-separated `provider:model[@reasoning_effort]` entries, e.g. `gemini:gemini-3.5-flash-lite,openai:gpt-6-luna`. Providers: `gemini`, `openai`, or any other name but `anthropic`, served over the OpenAI Responses API (see `<NAME>_BASE_URL`). The same variable and format the server reads. | Yes |
-| `GOOGLE_API_KEY`        | Gemini API key, when `LLM_FAST_MODELS` names a Gemini model. Token counting uses the first one; a context cache holds the paper when a Gemini model comes first. | If used |
-| `OPENAI_API_KEY`        | OpenAI API key, when `LLM_FAST_MODELS` names an OpenAI model. | If used |
-| `<NAME>_BASE_URL`, `<NAME>_API_KEY` | The Responses API base URL and key of any other provider `LLM_FAST_MODELS` names, e.g. `META_BASE_URL=https://api.meta.ai/v1`. | If used |
+| `LLM_LITE_MODELS`       | The models extraction runs on, in fallback order: comma-separated `provider:model[@reasoning_effort]` entries, e.g. `gemini:gemini-3.5-flash-lite,openai:gpt-6-luna`. Providers: `gemini`, `openai`, or any other name but `anthropic`, served over the OpenAI Responses API (see `<NAME>_BASE_URL`). The same variable and format the server reads. | Yes |
+| `GOOGLE_API_KEY`        | Gemini API key, when `LLM_LITE_MODELS` names a Gemini model. Token counting uses the first one; a context cache holds the paper when a Gemini model comes first. | If used |
+| `OPENAI_API_KEY`        | OpenAI API key, when `LLM_LITE_MODELS` names an OpenAI model. | If used |
+| `<NAME>_BASE_URL`, `<NAME>_API_KEY` | The Responses API base URL and key of any other provider `LLM_LITE_MODELS` names, e.g. `META_BASE_URL=https://api.meta.ai/v1`. | If used |
 | `LLM_PDF_DETAIL`        | How finely a Responses API provider renders a data table's PDF pages: `low` (default) or `high`. The text is read either way; high costs more input tokens. | No |
 | `LANGFUSE_PUBLIC_KEY`   | Langfuse public key for optional LLM tracing.    | No       |
 | `LANGFUSE_SECRET_KEY`   | Langfuse secret key for optional LLM tracing.    | No       |
@@ -193,7 +193,7 @@ Access the Flower dashboard at `http://localhost:5555`.
 Tests live in `tests/` and use `unittest`. They build real PDFs and fake the model and S3, so they need no services or keys:
 
 ```bash
-GOOGLE_API_KEY=placeholder LLM_FAST_MODELS=gemini:placeholder uv run python -m unittest discover -s tests
+GOOGLE_API_KEY=placeholder LLM_LITE_MODELS=gemini:placeholder uv run python -m unittest discover -s tests
 ```
 
 ## Future Development

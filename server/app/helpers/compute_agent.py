@@ -202,7 +202,7 @@ def _generate_script(
         system_prompt=COMPUTE_SCRIPT_SYSTEM_PROMPT.format(
             table_path=TABLE_PATH, output_path=OUTPUT_PATH
         ),
-        model_type=ModelType.DEFAULT,
+        model_type=ModelType.SMART,
     )
     if not response or not response.text:
         return None
