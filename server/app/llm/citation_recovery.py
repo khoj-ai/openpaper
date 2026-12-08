@@ -179,7 +179,7 @@ class MetadataRecoveryAgent(BaseLLMClient):
                 traced(web_search_function, web_search),
                 traced(web_fetch_function, web_fetch),
             ],
-            model_type=ModelType.SMART,
+            model_type=ModelType.MEDIUM,
             enable_thinking=True,
             max_turns=MAX_WEB_TURNS,
             budget_chars=WEB_RESULTS_BUDGET_CHARS,
@@ -239,7 +239,7 @@ class MetadataRecoveryAgent(BaseLLMClient):
                 ),
                 contents=[TextContent(text=prompt)],
                 schema=CITATION_EXTRACTION_SCHEMA,
-                model_type=ModelType.SMART,
+                model_type=ModelType.MEDIUM,
                 enable_thinking=False,
             )
             findings = json.loads(resp.text)
