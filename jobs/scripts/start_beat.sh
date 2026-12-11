@@ -5,4 +5,4 @@
 echo "Starting Celery Beat scheduler..."
 source .venv/bin/activate
 
-python -m celery --app src.celery_app beat --loglevel=info
+exec python -m celery --app src.celery_app beat --loglevel=info

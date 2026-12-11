@@ -4,14 +4,11 @@
 echo "Starting Celery worker..."
 source .venv/bin/activate
 
-# Set worker configuration
-export CELERY_WORKER_AUTOSCALE="4,1"  # Max 4 concurrent tasks, min 1
-export CELERY_WORKER_MAX_MEMORY_PER_CHILD="500000"  # 500MB
-
-# Start worker with additional flags
-python -m celery --app src.celery_app worker \
+# Start worker with additional flags. exec makes Celery PID 1 so SIGTERM
+# triggers warm shutdown instead of stopping at the wrapper shell.
+exec python -m celery --app src.celery_app worker \
     --loglevel=info \
-    --concurrency=2 \
+    --concurrency="${CELERY_CONCURRENCY:-2}" \
     --queues=pdf_processing,user_processing,zotero_sync \
     --max-tasks-per-child=1000 \
     --without-gossip \
