@@ -143,7 +143,7 @@ export function CitePaperButton({ paper, paperId: providedPaperId, minimalist = 
                                 id: id || combined.id || '',
                                 title: combined.title || '',
                                 authors: combined.authors || [],
-                                created_at: combined.publish_date || combined.created_at,
+                                created_at: combined.publish_date,
                                 journal: combined.journal,
                                 publisher: combined.publisher,
                                 doi: combined.doi,

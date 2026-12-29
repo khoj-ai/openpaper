@@ -14,14 +14,24 @@ export interface PaperBase {
     doi?: string;
 }
 
+// Split a name on any run of whitespace
+const nameParts = (name: string): string[] => name.trim().split(/\s+/).filter(Boolean);
+
+// A full stop, unless the text already ends in one
+const fullStop = (text: string): string => text.endsWith('.') ? '' : '.';
+
+// The punctuation a style puts after a title: left out after ?, ! or a full stop
+const afterTitle = (title: string, mark: string): string => /[.?!]$/.test(title) ? '' : mark;
+
 // Helper function to format author names based on citation style rules
 export const formatAuthors = (authors: string[] | undefined, style: 'MLA' | 'APA' | 'Harvard' | 'Chicago' | 'IEEE' | 'AMA' | 'AAA'): string => {
     if (!authors || authors.length === 0) return "";
 
     const formatSingleName = (name: string, index: number, total: number, style: string): string => {
-        const parts = name.trim().split(' ');
+        const parts = nameParts(name);
         const lastName = parts.pop() || "";
         const firstNames = parts; // Keep all remaining parts as first/middle names
+        if (firstNames.length === 0) return lastName; // A single name, such as an organization
 
         switch (style) {
             case 'MLA':
@@ -42,8 +52,8 @@ export const formatAuthors = (authors: string[] | undefined, style: 'MLA' | 'APA
                 return `${lastName} ${amaInitials}`;
             case 'IEEE':
                 // All authors: F. M. Last
-                const ieeeInitials = firstNames.map(part => part.charAt(0).toUpperCase() + '.').join('. ');
-                return `${ieeeInitials}. ${lastName}`; // Added period after initials block
+                const ieeeInitials = firstNames.map(part => part.charAt(0).toUpperCase() + '.').join(' ');
+                return `${ieeeInitials} ${lastName}`;
             default:
                 return name; // Should not happen
         }
@@ -126,7 +136,7 @@ export const generateMLA = (paper: PaperBase): string => {
     const year = getYear(paper.created_at);
     const source = paper.journal || paper.publisher || "[Source Placeholder]";
     const doiSuffix = paper.doi ? ` DOI: ${paper.doi}.` : '';
-    return `${authors ? authors + '. ' : ''}"${title}." *${source}*, ${year}.${doiSuffix}`;
+    return `${authors ? authors + fullStop(authors) + ' ' : ''}"${title}${afterTitle(title, '.')}" *${source}*, ${year}${fullStop(year)}${doiSuffix}`;
 };
 
 export const generateHarvard = (paper: PaperBase): string => {
@@ -135,7 +145,7 @@ export const generateHarvard = (paper: PaperBase): string => {
     const title = paper.title || "[Untitled]";
     const source = paper.journal || paper.publisher || "[Source Placeholder]";
     const doiSuffix = paper.doi ? ` DOI: ${paper.doi}.` : '';
-    return `${authors ? authors + ' ' : ''}(${year}). *${title}*. ${source}.${doiSuffix}`;
+    return `${authors ? authors + ' ' : ''}(${year}). *${title}*${afterTitle(title, '.')} ${source}${fullStop(source)}${doiSuffix}`;
 };
 
 export const generateAAA = (paper: PaperBase): string => {
@@ -144,7 +154,7 @@ export const generateAAA = (paper: PaperBase): string => {
     const title = paper.title || "[Untitled]";
     const venue = paper.journal || paper.publisher || "[Publication Venue Placeholder]";
     const doiSuffix = paper.doi ? ` DOI: ${paper.doi}.` : '';
-    return `${authors ? authors + ' ' : ''}${year}. "${title}." *${venue}*.${doiSuffix}`;
+    return `${authors ? authors + ' ' : ''}${year}${fullStop(year)} "${title}${afterTitle(title, '.')}" *${venue}*${fullStop(venue)}${doiSuffix}`;
 };
 
 export const generateIEEE = (paper: PaperBase): string => {
@@ -152,8 +162,8 @@ export const generateIEEE = (paper: PaperBase): string => {
     const title = paper.title || "[Untitled]";
     const year = getYear(paper.created_at);
     const source = paper.journal || paper.publisher || "[Source Abbr. Placeholder]";
-    const doiSuffix = paper.doi ? `, doi: ${paper.doi}.` : '.';
-    return `${authors ? authors + ', ' : ''}"${title}," *${source}*, ${year}${doiSuffix}`;
+    const doiSuffix = paper.doi ? `, doi: ${paper.doi}.` : fullStop(year);
+    return `${authors ? authors + ', ' : ''}"${title}${afterTitle(title, ',')}" *${source}*, ${year}${doiSuffix}`;
 };
 
 export const generateAMA = (paper: PaperBase): string => {
@@ -162,7 +172,7 @@ export const generateAMA = (paper: PaperBase): string => {
     const year = getYear(paper.created_at);
     const journal = paper.journal || "[Journal Abbr. Placeholder]";
     const doiSuffix = paper.doi ? ` doi:${paper.doi}` : '';
-    return `${authors ? authors + '. ' : ''}${title}. *${journal}*. ${year}.${doiSuffix}`;
+    return `${authors ? authors + fullStop(authors) + ' ' : ''}${title}${afterTitle(title, '.')} *${journal}*${fullStop(journal)} ${year}${fullStop(year)}${doiSuffix}`;
 };
 
 export const generateChicago = (paper: PaperBase): string => {
@@ -171,7 +181,7 @@ export const generateChicago = (paper: PaperBase): string => {
     const title = paper.title || "[Untitled]";
     const source = paper.journal || paper.publisher || "[Source Placeholder]";
     const doiSuffix = paper.doi ? ` https://doi.org/${paper.doi}.` : '';
-    return `${authors ? authors + '. ' : ''}${year}. "${title}." *${source}*.${doiSuffix}`;
+    return `${authors ? authors + fullStop(authors) + ' ' : ''}${year}${fullStop(year)} "${title}${afterTitle(title, '.')}" *${source}*${fullStop(source)}${doiSuffix}`;
 };
 
 export const generateAPA = (paper: PaperBase): string => {
@@ -180,22 +190,23 @@ export const generateAPA = (paper: PaperBase): string => {
     const title = paper.title || "[Untitled]";
     const source = paper.journal || paper.publisher || "[Source Placeholder]";
     const doiSuffix = paper.doi ? ` https://doi.org/${paper.doi}` : '';
-    return `${authors ? authors + ' ' : ''}(${year}). *${title}*. ${source}.${doiSuffix}`;
+    return `${authors ? authors + ' ' : ''}(${year}). *${title}*${afterTitle(title, '.')} ${source}${fullStop(source)}${doiSuffix}`;
 };
 
 export const generateBibTeX = (paper: PaperBase): string => {
     // Generate a citation key from first author last name and year
     const firstAuthor = paper.authors?.[0] || "Unknown";
-    const lastName = firstAuthor.trim().split(' ').pop() || "Unknown";
+    const lastName = nameParts(firstAuthor).pop() || "Unknown";
     const year = getYear(paper.created_at);
-    const citeKey = `${lastName.toLowerCase()}${year}`;
+    const yearKnown = year !== "n.d.";
+    const citeKey = `${lastName.toLowerCase()}${yearKnown ? year : ''}`;
 
     // Format authors for BibTeX (Last, First and Last, First and ...)
     const bibtexAuthors = paper.authors?.map(name => {
-        const parts = name.trim().split(' ');
+        const parts = nameParts(name);
         const last = parts.pop() || "";
         const first = parts.join(' ');
-        return `${last}, ${first}`;
+        return first ? `${last}, ${first}` : last;
     }).join(' and ') || "";
 
     const title = paper.title || "[Untitled]";
@@ -206,9 +217,9 @@ export const generateBibTeX = (paper: PaperBase): string => {
     if (bibtexAuthors) bibtex += `  author = {${bibtexAuthors}},\n`;
     bibtex += `  title = {${title}},\n`;
     if (journal) bibtex += `  journal = {${journal}},\n`;
-    bibtex += `  year = {${year}}`;
-    if (doi) bibtex += `,\n  doi = {${doi}}`;
-    bibtex += `\n}`;
+    if (yearKnown) bibtex += `  year = {${year}},\n`;
+    if (doi) bibtex += `  doi = {${doi}},\n`;
+    bibtex = bibtex.replace(/,\n$/, '\n') + `}`;
 
     return bibtex;
 };
